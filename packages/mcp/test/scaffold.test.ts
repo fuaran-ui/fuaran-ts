@@ -94,6 +94,11 @@ describe('fuaran_scaffold fsharp-fable', () => {
     expect(fs).toContain('JsonDecode.decodeNodeObj');
     expect(fs).toContain('Render.renderWithSources BindingResolver.empty');
     expect(fs).toContain('[<ReactComponent>]');
+    // The renderer returns its own element type; a Feliz host converts it through the
+    // Feliz adapter package, which the install line must therefore name.
+    expect(fs).toContain('|> Rendered.toReact');
+    expect(fs).toContain('open Fuaran.UI.Renderer.Feliz');
+    expect(result.install).toContain('Fuaran.UI.Renderer.Feliz');
     // Server-proxied only — no credential ever appears in the Fable emission.
     expect(fs).not.toMatch(/accessToken|providerKey|AccessToken|ByokKey/);
     expect(result.install).toContain('Fuaran.UI.Renderer');
