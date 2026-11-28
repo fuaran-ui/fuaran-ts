@@ -46,6 +46,8 @@ import {
   type DecodePolicy,
 } from '@fuaran-ui/schema';
 import type {
+  KeptMember,
+  KeptPathSegment,
   Accessibility,
   Action,
   Agg,
@@ -181,7 +183,16 @@ import {
   tryNumberText,
 } from './localCodec.js';
 import { type JsonAst, parse } from './parse.js';
-import { keptOp, type KeptOp, type StyleDelta, type TreeOp } from './treeOp.js';
+import {
+  ENVELOPE_ROWS,
+  EMPTY_KEPT,
+  declaredShape,
+  isShaped,
+  mintKept,
+  type KeptOp,
+  type StyleDelta,
+  type TreeOp,
+} from './treeOp.js';
 
 // ─── DecodeError surface ─────────────────────────────────────────────────────
 
@@ -496,9 +507,11 @@ const requireObject = (w: Walk, path: string, j: JsonAst): R<Fields> =>
 const unwrapStaticEnvelope = (j: JsonAst): JsonAst => {
   if (j.kind === 'JObject') {
     const t = j.fields.get('$type');
-    const inner = j.fields.get('value');
-    if (t !== undefined && t.kind === 'JString' && t.value === 'Static' && inner !== undefined) {
-      return inner;
+    // `value` is read only of a Static envelope, so a probe of another object
+    // reads none of its members (Phase 2881, the read log).
+    if (t !== undefined && t.kind === 'JString' && t.value === 'Static') {
+      const inner = j.fields.get('value');
+      if (inner !== undefined) return inner;
     }
   }
   return j;
@@ -673,7 +686,14 @@ const fieldAliased = (
   aliases: readonly string[],
 ): JsonAst | undefined => {
   const v = tryField(fields, canonical);
-  if (v !== undefined) return v;
+  // An alias is a declared spelling of this member, never an undeclared member
+  // to keep (Phase 2881, WIRE_FORMAT §15.8): the read log learns which member
+  // each spells, and a losing alias is read too.
+  if (fields instanceof LoggedFields) for (const a of aliases) fields.aliases.set(a, canonical);
+  if (v !== undefined) {
+    for (const a of aliases) fields.has(a);
+    return v;
+  }
   for (const a of aliases) {
     const under = tryField(fields, a);
     if (under !== undefined) return under;
@@ -707,6 +727,272 @@ const optFieldAliased = <T>(
 ): R<T | undefined> => {
   const v = fieldAliased(fields, canonical, aliases);
   return v === undefined ? ok(undefined) : dec(w, `${path}.${canonical}`, v);
+};
+
+// ─── Phase 2881 — the read log and the kept members (WIRE_FORMAT.md §15.8) ───
+//
+// A member a decoder never reads, on an object whose shape does not declare it,
+// is undeclared, and it is KEPT (the ruling of 2026-11-28; the reference's D45
+// and D46). The decode entry points read the parsed document through objects
+// that log their reads: every member read here is a `get` or a `has` on one, and an
+// object read by iteration (an open map, a payload decoded whole) counts as
+// read in full. When a node has decoded, `keptUnder` walks the node's own JSON
+// against the declared shapes `@fuaran-ui/schema` generates from `idl.json`: a
+// member is kept when its object's shape does not name it AND no decoder read
+// it — the table speaks for the declared spelling, the log for this decoder's
+// own lenient spellings, which the IDL does not list. The walk stops at a child
+// node (its own slot holds its kept members), at a hosted slot (§3.6.26: its
+// owner's codec keeps its own rule), at a rule-12 payload and at a scalar. A
+// member whose value holds a null at any depth is dropped (§15.8 rule 3).
+
+/**
+ * A parsed object, read through a log of which of its members a decoder read.
+ * It wraps the parsed map rather than copying it, so the decoder reads the
+ * caller's document exactly as before (a member map that answers `get` its own
+ * way is a legitimate input, `decodeNodeFromAst`); a child is wrapped when it
+ * is first reached, once, so the walk below meets the same log the decoder wrote.
+ */
+class LoggedFields implements ReadonlyMap<string, JsonAst> {
+  readonly read = new Set<string>();
+  /** Read by iteration: every member counts as read. */
+  whole = false;
+  /** Decoded as a node, which holds its own kept members. */
+  node = false;
+  /** The canonical case a lenient `$type` spelling decoded as, when it differs. */
+  tag: string | undefined = undefined;
+  /** Each member read under a lenient alias, to the declared member it spells. */
+  readonly aliases = new Map<string, string>();
+  private readonly children = new Map<string, JsonAst>();
+
+  constructor(private readonly source: ReadonlyMap<string, JsonAst>) {}
+
+  get size(): number {
+    return this.source.size;
+  }
+
+  /** One member, wrapped, marking none read. */
+  member(key: string): JsonAst | undefined {
+    const seen = this.children.get(key);
+    if (seen !== undefined) return seen;
+    const raw = this.source.get(key);
+    if (raw === undefined) return undefined;
+    const wrapped = logged(raw);
+    this.children.set(key, wrapped);
+    return wrapped;
+  }
+
+  /** Every member, wrapped, in document order, marking none read. */
+  members(): MapIterator<[string, JsonAst]> {
+    const all = new Map<string, JsonAst>();
+    for (const k of this.source.keys()) all.set(k, this.member(k)!);
+    return all.entries();
+  }
+
+  get(key: string): JsonAst | undefined {
+    this.read.add(key);
+    return this.member(key);
+  }
+
+  has(key: string): boolean {
+    this.read.add(key);
+    return this.source.has(key);
+  }
+
+  forEach(
+    f: (value: JsonAst, key: string, map: ReadonlyMap<string, JsonAst>) => void,
+    thisArg?: unknown,
+  ): void {
+    for (const [k, v] of this.entries()) f.call(thisArg, v, k, this);
+  }
+
+  entries(): MapIterator<[string, JsonAst]> {
+    this.whole = true;
+    return this.members();
+  }
+
+  keys(): MapIterator<string> {
+    this.whole = true;
+    return this.source.keys();
+  }
+
+  values(): MapIterator<JsonAst> {
+    this.whole = true;
+    return new Map(this.members()).values();
+  }
+
+  [Symbol.iterator](): MapIterator<[string, JsonAst]> {
+    return this.entries();
+  }
+}
+
+/** The members of a parsed object, marking none read on a logged one. */
+const membersOf = (m: ReadonlyMap<string, JsonAst>): Iterable<[string, JsonAst]> =>
+  m instanceof LoggedFields ? m.members() : m.entries();
+
+/** `j` read through a fresh log: one per decode, so no two decodes share one. */
+const logged = (j: JsonAst): JsonAst => {
+  switch (j.kind) {
+    case 'JArray':
+      return { kind: 'JArray', items: j.items.map(logged) };
+    case 'JObject':
+      return { kind: 'JObject', fields: new LoggedFields(j.fields) };
+    default:
+      return j;
+  }
+};
+
+const holdsNull = (j: JsonAst): boolean => {
+  switch (j.kind) {
+    case 'JNull':
+      return true;
+    case 'JArray':
+      return j.items.some(holdsNull);
+    case 'JObject':
+      for (const [, v] of membersOf(j.fields)) if (holdsNull(v)) return true;
+      return false;
+    default:
+      return false;
+  }
+};
+
+/** Does `j` hold a `$type`-discriminated object at any depth (the §15.8 policy gate)? */
+const holdsDiscriminated = (j: JsonValue): boolean => {
+  if (Array.isArray(j)) return j.some(holdsDiscriminated);
+  if (j === null || typeof j !== 'object') return false;
+  if (Object.prototype.hasOwnProperty.call(j, '$type')) return true;
+  return Object.values(j).some(holdsDiscriminated);
+};
+
+/** The JSON of a kept member's value (it holds no null), on null-prototype records. */
+const keptValue = (j: JsonAst): JsonValue => {
+  switch (j.kind) {
+    case 'JString':
+    case 'JBool':
+    case 'JNumber':
+      return j.value;
+    case 'JArray':
+      return j.items.map(keptValue);
+    case 'JObject': {
+      const o = wireKeyedRecord<JsonValue>();
+      for (const [k, v] of membersOf(j.fields)) o[k] = keptValue(v);
+      return o;
+    }
+    case 'JNull':
+      return null;
+  }
+};
+
+const rowCache = new WeakMap<readonly FieldRow[], ReadonlyMap<string, IdlType>>();
+const rowsOf = (rows: readonly FieldRow[]): ReadonlyMap<string, IdlType> => {
+  let m = rowCache.get(rows);
+  if (m === undefined) {
+    m = new Map(rows.map((r) => [r.name, r.type] as const));
+    rowCache.set(rows, m);
+  }
+  return m;
+};
+
+/** The case an object decoded as: a lenient spelling's canonical case, else its `$type`. */
+const tagOf = (m: LoggedFields): string | undefined => {
+  const t = m.member('$type');
+  return m.tag ?? (t !== undefined && t.kind === 'JString' ? t.value : undefined);
+};
+
+/**
+ * Record that `j` decoded as the case `tag` (a lenient `$type` spelling's
+ * canonical case), so the kept-member walk reads it against that case's shape.
+ */
+const decodedAs = <T extends { readonly kind: string }>(j: JsonAst, r: R<T>): R<T> => {
+  if (r.ok && j.kind === 'JObject' && j.fields instanceof LoggedFields) j.fields.tag = r.value.kind;
+  return r;
+};
+
+/**
+ * The kept members of `root` (a node's object, or a decoded op's), by path
+ * inside it, against `rootRows`, its declared shape. Nothing is kept from a
+ * document that was not decoded through a read log.
+ */
+const keptUnder = (root: JsonAst, rootRows: readonly FieldRow[] | undefined): KeptMember[] => {
+  const kept: KeptMember[] = [];
+  if (root.kind !== 'JObject' || !(root.fields instanceof LoggedFields)) return kept;
+
+  const object = (
+    at: readonly KeptPathSegment[],
+    m: LoggedFields,
+    rows: readonly FieldRow[] | undefined,
+  ): void => {
+    if (rows === undefined && !m.whole && m.read.size === 0) return;
+    const declared = rows === undefined ? undefined : rowsOf(rows);
+    for (const [k, v] of m.members()) {
+      const here = [...at, k];
+      const spelt = m.aliases.get(k);
+      const t = declared?.get(k) ?? (spelt === undefined ? undefined : declared?.get(spelt));
+      if (t !== undefined) value(here, t, v);
+      // A table entry chosen by its `$type` declares the discriminator.
+      else if (k === '$type' && declared !== undefined) continue;
+      else if (m.whole || m.read.has(k)) unnamed(here, v);
+      else if (!holdsNull(v)) kept.push({ path: here, value: keptValue(v) });
+    }
+  };
+
+  const value = (at: readonly KeptPathSegment[], t: IdlType, j: JsonAst): void => {
+    if (j.kind === 'JArray') {
+      if (t.$type === 'list') j.items.forEach((x, i) => value([...at, i], t.of, x));
+      return;
+    }
+    if (j.kind !== 'JObject' || !(j.fields instanceof LoggedFields) || j.fields.node) return;
+    const m = j.fields;
+    if (isShaped(t)) object(at, m, declaredShape(t, tagOf(m)));
+    else if (t.$type === 'map') for (const [k, v] of m.members()) value([...at, k], t.values, v);
+    // Otherwise a node, a hosted slot, a rule-12 payload, a closure or a type
+    // parameter: nothing to walk.
+  };
+
+  // A member read under a name the table does not carry (a lenient alias): its
+  // value's shape is unknown here, so only what a decoder opened inside it is walked.
+  const unnamed = (at: readonly KeptPathSegment[], j: JsonAst): void => {
+    if (j.kind === 'JArray') j.items.forEach((x, i) => unnamed([...at, i], x));
+    else if (j.kind === 'JObject' && j.fields instanceof LoggedFields && !j.fields.node)
+      object(at, j.fields, undefined);
+  };
+
+  object([], root.fields, rootRows);
+  return kept;
+};
+
+/**
+ * The kept members a JSON value brings to the member it is written to, against
+ * that member's declared type (an `UpdateProp` value: WIRE_FORMAT §15.8, an op
+ * that writes a declared member brings the kept members its bytes carry). No
+ * decoder read the value, so the table alone decides. Package-internal.
+ */
+export const keptInValue = (type: IdlType, v: JsonValue): KeptMember[] =>
+  keptUnder(logged({ kind: 'JObject', fields: new Map([['v', valueToAst(v)]]) }), [
+    { name: 'v', opt: 'required', type },
+  ]).map((e) => ({ path: e.path.slice(1), value: e.value }));
+
+/** A kept member's `$`-rooted path below `base` (its node's or its op's own path). */
+const keptPath = (base: string, path: readonly KeptPathSegment[]): string =>
+  base + path.map((s) => (typeof s === 'number' ? `[${s}]` : `.${s}`)).join('');
+
+/**
+ * §15.8's gate under a §23 policy narrower than admit-all: a kept member whose
+ * value holds a `$type`-discriminated object is refused at the member's own
+ * path, attributably (§23.4), because the policy cannot inspect what it holds.
+ * Plain values pass; admit-all promised no closure and refuses nothing.
+ */
+const refuseKept = (w: Walk, base: string, kept: readonly KeptMember[]): R<void> => {
+  if (!narrows(w.policy)) return ok(undefined);
+  const refused = kept.filter((k) => holdsDiscriminated(k.value));
+  if (refused.length === 0) return ok(undefined);
+  return fail(
+    refused.map((k) => ({
+      code: 'KIND_NOT_ADMITTED' as const,
+      path: keptPath(base, k.path),
+      message: `a member its object does not declare holds a discriminated value, which decode policy '${w.policy.identity}' cannot inspect, so it is not admitted (WIRE_FORMAT §15.8)`,
+      expectedShape: policyHint(w.policy),
+    })),
+  );
 };
 
 // ─── obj-erased value decode (port of decodeObj) ─────────────────────────────
@@ -5439,6 +5725,13 @@ const decodeFormFieldKind = (
   autoBind: ControlAutoBind,
   path: string,
   j: JsonAst,
+): R<FormFieldKind<unknown>> => decodedAs(j, decodeFormFieldKindCase(w, autoBind, path, j));
+
+const decodeFormFieldKindCase = (
+  w: Walk,
+  autoBind: ControlAutoBind,
+  path: string,
+  j: JsonAst,
 ): R<FormFieldKind<unknown>> => {
   const fo = requireObject(w, path, j);
   if (!fo.ok) return fo;
@@ -7561,6 +7854,8 @@ const decodeNodeAstInner = (w: Walk, path: string, j: JsonAst): R<Node<unknown>>
   const fo = requireObject(w, path, j);
   if (!fo.ok) return fo;
   const f = fo.value;
+  // A node holds its own kept members, so an enclosing walk stops here (§15.8).
+  if (f instanceof LoggedFields) f.node = true;
   // `id` and `kind` are sibling members; the id carries its own non-empty check (§29.1).
   const idStr = reqField(w, path, f, 'id', 'Node id string', (w2, p, j2) =>
     andThen(requireString(w2, p, j2), (id) =>
@@ -7608,7 +7903,11 @@ const decodeNodeAstInner = (w: Walk, path: string, j: JsonAst): R<Node<unknown>>
     !fallback.ok
   )
     return failed(state, style, idStr, kind, accessibility, tooltip, visible, fallback);
+  const kept = keptUnder(j, ENVELOPE_ROWS);
+  const refused = refuseKept(w, path, kept);
+  if (!refused.ok) return refused;
   return ok({
+    ...(kept.length > 0 ? { keptMembers: mintKept(kept) } : {}),
     id: idStr.value as NodeId,
     kind: kind.value,
     state: state.value,
@@ -7639,6 +7938,25 @@ const decodeTreeOpAst = (w: Walk, path: string, j: JsonAst): R<TreeOp<unknown>> 
   const r = decodeTreeOpAstInner(w, path, j);
   w.opDepth -= 1;
   return r;
+};
+
+/**
+ * A top-level op and its own kept members (§15.8, D46.2): those of its object
+ * and of a value it carries with no node around it. The nodes it carries hold
+ * their own. Under a narrower §23 policy a kept member holding a discriminated
+ * object refuses the op, as it refuses a node.
+ */
+const decodeOpKeptAst = (w: Walk, path: string, j: JsonAst): R<KeptOp<unknown>> => {
+  const r = decodeTreeOpAst(w, path, j);
+  if (!r.ok) return r;
+  const rows =
+    j.kind === 'JObject' && j.fields instanceof LoggedFields
+      ? declaredShape({ $type: 'op' }, tagOf(j.fields))
+      : undefined;
+  const kept = keptUnder(j, rows);
+  const refused = refuseKept(w, path, kept);
+  if (!refused.ok) return refused;
+  return ok({ op: r.value, keptMembers: kept.length > 0 ? mintKept(kept) : EMPTY_KEPT });
 };
 
 // The RETIRED positional slot on `InsertChild` / `MoveNode` (Phase 687, closing
@@ -7930,7 +8248,7 @@ const nodeWalk = (
   ast: JsonAst,
   policy: DecodePolicy | undefined,
 ): Result<Node<unknown>, readonly DecodeError[]> => {
-  const r = decodeNodeAst(newWalk(policy), '$', ast);
+  const r = decodeNodeAst(newWalk(policy), '$', logged(ast));
   return r.ok ? r : { ok: false, error: defectList(r.error) };
 };
 
@@ -8014,9 +8332,8 @@ export const decodeOp = (
   json: string,
   policy?: DecodePolicy,
 ): Result<TreeOp<unknown>, DecodeError> => {
-  const parsed = parse(json);
-  if (!parsed.ok) return single(parseFailure(parsed.error));
-  return single(decodeTreeOpAst(newWalk(policy), '$', parsed.value));
+  const r = decodeOpKept(json, policy);
+  return r.ok ? { ok: true, value: r.value.op } : r;
 };
 
 /**
@@ -8029,8 +8346,9 @@ export const decodeOpKept = (
   json: string,
   policy?: DecodePolicy,
 ): Result<KeptOp<unknown>, DecodeError> => {
-  const r = decodeOp(json, policy);
-  return r.ok ? { ok: true, value: keptOp(r.value) } : r;
+  const parsed = parse(json);
+  if (!parsed.ok) return single(parseFailure(parsed.error));
+  return single(decodeOpKeptAst(newWalk(policy), '$', logged(parsed.value)));
 };
 
 /**
@@ -8075,9 +8393,9 @@ export const decodeOps = (
     // WHICH op. ONE walk serves the batch: the node budget is the batch's, not
     // each op's.
     const path = parsed.value.kind === 'JArray' ? `$[${i}]` : '$';
-    const decoded = decodeTreeOpAst(w, path, entries[i]!);
+    const decoded = decodeOpKeptAst(w, path, logged(entries[i]!));
     if (!decoded.ok) return single(decoded);
-    ops.push(decoded.value);
+    ops.push(decoded.value.op);
   }
   return { ok: true, value: ops };
 };

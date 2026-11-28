@@ -30,8 +30,19 @@ import type {
   SemanticStyle,
   StateBehaviour,
   VisKind,
+  FieldRow,
+  IdlType,
+  KeptMember,
+  KeptPathSegment,
 } from '@fuaran-ui/schema';
-import { BINDING_SLOTS, MAX_NODES, MAX_NODE_DEPTH, idlKindName } from '@fuaran-ui/schema';
+import {
+  BINDING_SLOTS,
+  KIND_FIELDS,
+  MAX_NODES,
+  MAX_NODE_DEPTH,
+  RECORD_FIELDS,
+  idlKindName,
+} from '@fuaran-ui/schema';
 
 import {
   children,
@@ -41,8 +52,8 @@ import {
   Reach,
   withOrderedChildren,
 } from './children.js';
-import { coerce } from './decode.js';
-import type { KeptOp, TreeOp } from './treeOp.js';
+import { coerce, keptInValue } from './decode.js';
+import { keptEntries, mintKept, type KeptOp, type TreeOp } from './treeOp.js';
 
 // ─── Error + result surface ──────────────────────────────────────────────────
 
@@ -918,12 +929,111 @@ const replaceBinding = (
   return entry === undefined ? undefined : withSpecMember(kind, entry.field, b);
 };
 
+// ─── Kept members under an op (WIRE_FORMAT.md §15.8; Phase 2881, D45 q4) ─────
+//
+// A node's kept members are keyed by their path inside the node. An op that
+// writes a declared member replaces its whole value, so the entries under it go,
+// and the op's own value brings the entries its bytes carried: the op's slot
+// (`KeptOp`) for a record or a kind it carries, the value itself for an
+// `UpdateProp`. `EditNode` replaces the kind's entries with the new kind's.
+// `PatchStyle` writes members inside the style and replaces none, so it touches
+// no entry. The structural ops touch no entry of a parent: a child node holds
+// its own, and no structural op rebuilds a list that holds no nodes, so no entry
+// is ever re-keyed. No op names a kept member: `UpdateProp` resolves only
+// declared fields. An op an author built carries the empty slot.
+
+type Kept = readonly KeptMember[];
+
+const startsWith = (
+  path: readonly KeptPathSegment[],
+  prefix: readonly KeptPathSegment[],
+): boolean => path.length >= prefix.length && prefix.every((s, i) => path[i] === s);
+
+/** The op slot's entries under `prefix`, re-rooted at it. */
+const keptBelow = (prefix: readonly KeptPathSegment[], kept: Kept): Kept =>
+  kept.flatMap((e) =>
+    e.path.length > prefix.length && startsWith(e.path, prefix)
+      ? [{ path: e.path.slice(prefix.length), value: e.value }]
+      : [],
+  );
+
+/** `n` with its entries under `prefix` replaced by `brought` (re-rooted at `prefix`). */
+const rekeep = (prefix: readonly KeptPathSegment[], brought: Kept, n: N): N => {
+  const own = keptEntries(n.keptMembers);
+  if (own.length === 0 && brought.length === 0) return n;
+  const next = [
+    ...own.filter((e) => !startsWith(e.path, prefix)),
+    ...brought.map((e) => ({ path: [...prefix, ...e.path], value: e.value })),
+  ];
+  const { keptMembers: _replaced, ...rest } = n;
+  return next.length === 0 ? rest : { ...rest, keptMembers: mintKept(next) };
+};
+
+const wireRow = (rows: readonly FieldRow[], field: string): FieldRow | undefined => {
+  const lower = field.toLowerCase();
+  return rows.find((r) => r.name.toLowerCase() === lower);
+};
+
+/**
+ * The wire path inside the node of the member an `UpdateProp` path (or a
+ * `ReplaceBinding` slot) writes, and that member's declared type, through the
+ * declared-member table from the target's kind: `idl.json`'s own spelling, so
+ * the entries under it are found exactly. `undefined` when a segment is not
+ * declared there.
+ */
+const writtenMember = (
+  kind: NodeKind<unknown>,
+  segs: readonly PathSeg[],
+): { readonly at: readonly KeptPathSegment[]; readonly type: IdlType } | undefined => {
+  let rows: readonly FieldRow[] | undefined = (KIND_FIELDS as Record<string, readonly FieldRow[]>)[
+    idlKindName(kind)
+  ];
+  const at: KeptPathSegment[] = ['kind'];
+  for (let i = 0; i < segs.length; i += 1) {
+    const seg = segs[i]!;
+    const row = rows === undefined ? undefined : wireRow(rows, seg.field);
+    if (row === undefined) return undefined;
+    at.push(row.name);
+    let type: IdlType = row.type;
+    if (seg.index !== undefined) {
+      if (type.$type !== 'list') return undefined;
+      at.push(seg.index);
+      type = type.of;
+    }
+    if (i === segs.length - 1) return { at, type };
+    if (type.$type !== 'record') return undefined;
+    rows = (RECORD_FIELDS as Record<string, readonly FieldRow[]>)[type.name];
+  }
+  return undefined;
+};
+
+/** `n` with its kind replaced and the written member's entries replaced by `brought`. */
+const writeKind = (
+  n: N,
+  kind: NodeKind<unknown>,
+  written: { readonly at: readonly KeptPathSegment[] } | undefined,
+  brought: Kept,
+): N => {
+  const next = { ...n, kind };
+  return written === undefined ? next : rekeep(written.at, brought, next);
+};
+
 // ─── Single-op apply ─────────────────────────────────────────────────────────
 
-const applyOne = (op: TreeOp<unknown>, root: N, telem: OpApplyTelemetryRecord[]): R => {
+const applyOne = (
+  op: TreeOp<unknown>,
+  root: N,
+  telem: OpApplyTelemetryRecord[],
+  kept: Kept = [],
+): R => {
   switch (op.kind) {
     case 'EditNode': {
-      const updatedTree = mapNode(op.target, (n) => ({ ...n, kind: op.newKind }), root);
+      const brought = keptBelow(['newKind'], kept);
+      const updatedTree = mapNode(
+        op.target,
+        (n) => rekeep(['kind'], brought, { ...n, kind: op.newKind }),
+        root,
+      );
       if (updatedTree === undefined)
         return fail('NodeNotFound', `Node '${op.target}' not found in tree.`);
       telem.push({ op: 'EditNode', targetId: op.target });
@@ -937,8 +1047,11 @@ const applyOne = (op: TreeOp<unknown>, root: N, telem: OpApplyTelemetryRecord[])
       if (targetNode === undefined)
         return fail('NodeNotFound', `Node '${op.target}' not found in tree.`);
       const segs = parsed.value;
+      // The written member's entries go, and the value brings its own (§15.8).
+      const written = writtenMember(targetNode.kind, segs);
+      const brought = written === undefined ? [] : keptInValue(written.type, op.value);
       const finish = (kind: NodeKind<unknown>): R => {
-        const newTree = mapNode(op.target, (n) => ({ ...n, kind }), root);
+        const newTree = mapNode(op.target, (n) => writeKind(n, kind, written, brought), root);
         if (newTree === undefined)
           return fail('NodeNotFound', `Node '${op.target}' not found in tree.`);
         telem.push({ op: 'UpdateProp', targetId: op.target });
@@ -1012,14 +1125,21 @@ const applyOne = (op: TreeOp<unknown>, root: N, telem: OpApplyTelemetryRecord[])
       const newKind = replaceBinding(op.slot, op.binding, targetNode.kind);
       if (newKind === undefined)
         return fail('SlotNotFound', `Binding slot '${op.slot}' not found on node '${op.target}'.`);
-      const newTree = mapNode(op.target, (n) => ({ ...n, kind: newKind }), root);
+      const written = writtenMember(targetNode.kind, [{ field: op.slot }]);
+      const brought = keptBelow(['binding'], kept);
+      const newTree = mapNode(op.target, (n) => writeKind(n, newKind, written, brought), root);
       if (newTree === undefined)
         return fail('NodeNotFound', `Node '${op.target}' not found in tree.`);
       telem.push({ op: 'ReplaceBinding', targetId: op.target });
       return ok(newTree);
     }
     case 'UpdateStyle': {
-      const newTree = mapNode(op.target, (n) => ({ ...n, style: op.style as SemanticStyle }), root);
+      const brought = keptBelow(['style'], kept);
+      const newTree = mapNode(
+        op.target,
+        (n) => rekeep(['style'], brought, { ...n, style: op.style as SemanticStyle }),
+        root,
+      );
       if (newTree === undefined)
         return fail('NodeNotFound', `Node '${op.target}' not found in tree.`);
       telem.push({ op: 'UpdateStyle', targetId: op.target });
@@ -1043,7 +1163,11 @@ const applyOne = (op: TreeOp<unknown>, root: N, telem: OpApplyTelemetryRecord[])
     case 'UpdateState': {
       const newTree = mapNode(
         op.target,
-        (n) => ({ ...n, state: op.state as StateBehaviour<unknown> }),
+        (n) =>
+          rekeep(['state'], keptBelow(['state'], kept), {
+            ...n,
+            state: op.state as StateBehaviour<unknown>,
+          }),
         root,
       );
       if (newTree === undefined)
@@ -1059,7 +1183,12 @@ const applyOne = (op: TreeOp<unknown>, root: N, telem: OpApplyTelemetryRecord[])
         op.target,
         (n) => {
           const { accessibility: _replaced, ...rest } = n;
-          return empty ? rest : { ...rest, accessibility: op.accessibility };
+          return empty
+            ? rekeep(['accessibility'], [], rest)
+            : rekeep(['accessibility'], keptBelow(['accessibility'], kept), {
+                ...rest,
+                accessibility: op.accessibility,
+              });
         },
         root,
       );
@@ -1074,7 +1203,9 @@ const applyOne = (op: TreeOp<unknown>, root: N, telem: OpApplyTelemetryRecord[])
         op.target,
         (n) => {
           const { tooltip: _replaced, ...rest } = n;
-          return op.tooltip === undefined ? rest : { ...rest, tooltip: op.tooltip };
+          return op.tooltip === undefined
+            ? rekeep(['tooltip'], [], rest)
+            : rekeep(['tooltip'], keptBelow(['tooltip'], kept), { ...rest, tooltip: op.tooltip });
         },
         root,
       );
@@ -1196,7 +1327,7 @@ const applyOne = (op: TreeOp<unknown>, root: N, telem: OpApplyTelemetryRecord[])
     case 'Batch': {
       let state = root;
       for (let i = 0; i < op.ops.length; i += 1) {
-        const r = applyOne(op.ops[i]!, state, telem);
+        const r = applyOne(op.ops[i]!, state, telem, keptBelow(['ops', i], kept));
         if (!r.ok) {
           // All-or-nothing: discard partial state + telemetry, surface the failure.
           return {
@@ -1374,9 +1505,12 @@ const installedDuplicate = (op: TreeOp<unknown>, tree: N): string | undefined =>
  * `DuplicateNodeId` (WIRE_FORMAT §8.1). A `Batch` is checked once, on the
  * result of the whole batch.
  */
-export const apply = <TMsg>(tree: Node<TMsg>, op: TreeOp<TMsg>): ApplyResult<TMsg> => {
+export const apply = <TMsg>(tree: Node<TMsg>, op: TreeOp<TMsg>): ApplyResult<TMsg> =>
+  applyWith(tree, op, []);
+
+const applyWith = <TMsg>(tree: Node<TMsg>, op: TreeOp<TMsg>, kept: Kept): ApplyResult<TMsg> => {
   const telem: OpApplyTelemetryRecord[] = [];
-  const r = applyOne(op as TreeOp<unknown>, tree as N, telem);
+  const r = applyOne(op as TreeOp<unknown>, tree as N, telem, kept);
   if (!r.ok) return r;
   if (opCanGrow(op as TreeOp<unknown>)) {
     const breach = treeLimitBreach(r.value);
@@ -1399,7 +1533,9 @@ export const apply = <TMsg>(tree: Node<TMsg>, op: TreeOp<TMsg>): ApplyResult<TMs
 
 /**
  * `apply` for a decoded op carried with its own kept members (WIRE_FORMAT.md
- * §15.8, Phase 2881).
+ * §15.8, Phase 2881): the members an op's value brings (a new kind's, a record's
+ * it writes) land in the node's slot, under the member the op writes. `apply`
+ * is this with the empty op slot.
  */
 export const applyKept = <TMsg>(tree: Node<TMsg>, k: KeptOp<TMsg>): ApplyResult<TMsg> =>
-  apply(tree, k.op);
+  applyWith(tree, k.op, keptEntries(k.keptMembers));

@@ -12,6 +12,15 @@
 //  re-casts it against the target slot's expected type.
 // ============================================================================
 
+import {
+  KIND_FIELDS,
+  NODE_FIELDS,
+  OP_FIELDS,
+  RECORD_FIELDS,
+  UNION_CASES,
+  type FieldRow,
+  type IdlType,
+} from '@fuaran-ui/schema';
 import type {
   Accessibility,
   Binding,
@@ -139,6 +148,51 @@ export const EMPTY_KEPT: KeptMembers = mintKept([]);
 /** The entries of a slot; an absent slot is the empty one. */
 export const keptEntries = (k: KeptMembers | undefined): readonly KeptMember[] =>
   k === undefined ? [] : k.entries;
+
+/** The node envelope's declared shape: its two structural members, then the generated rows. */
+export const ENVELOPE_ROWS: readonly FieldRow[] = [
+  { name: 'id', opt: 'required', type: { $type: 'str' } },
+  { name: 'kind', opt: 'required', type: { $type: 'kind' } },
+  ...NODE_FIELDS,
+];
+
+const caseOf = (
+  table: Readonly<Record<string, readonly FieldRow[]>>,
+  tag: string | undefined,
+): readonly FieldRow[] | undefined =>
+  tag !== undefined && Object.prototype.hasOwnProperty.call(table, tag) ? table[tag] : undefined;
+
+/**
+ * The declared shape of an object of IDL type `t` whose `$type` is `tag`, from
+ * the tables `@fuaran-ui/schema` generates from `idl.json`: a record's members,
+ * or the members of the kind, op or union case `tag` names. `undefined` for a
+ * tag the table does not name, and for a type that is no shaped object (a node,
+ * a hosted slot, a rule-12 payload, a scalar). Package-internal: the decoder's
+ * kept-member walk and the encoder's write-back read the same shapes.
+ */
+export const declaredShape = (
+  t: IdlType,
+  tag: string | undefined,
+): readonly FieldRow[] | undefined => {
+  switch (t.$type) {
+    case 'record':
+      return (RECORD_FIELDS as Record<string, readonly FieldRow[]>)[t.name];
+    case 'kind':
+      return caseOf(KIND_FIELDS, tag);
+    case 'op':
+      return caseOf(OP_FIELDS, tag);
+    case 'union': {
+      const cases = (UNION_CASES as Record<string, Record<string, readonly FieldRow[]>>)[t.name];
+      return cases === undefined ? undefined : caseOf(cases, tag);
+    }
+    default:
+      return undefined;
+  }
+};
+
+/** Is `t` the type of an object a declared shape describes? */
+export const isShaped = (t: IdlType): boolean =>
+  t.$type === 'record' || t.$type === 'kind' || t.$type === 'op' || t.$type === 'union';
 
 /** `op` with the empty slot: an authored op keeps nothing. */
 export const keptOp = <TMsg>(op: TreeOp<TMsg>): KeptOp<TMsg> => ({ op, keptMembers: EMPTY_KEPT });

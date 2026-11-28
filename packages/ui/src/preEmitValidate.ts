@@ -269,7 +269,16 @@ export type PreEmitDefect =
       readonly nodeId: string;
       readonly columnLabel: string;
       readonly field: string;
-    };
+    }
+  /**
+   * FUARAN175 (warning, Phase 2881) — the node carries a member its shape does
+   * not declare (WIRE_FORMAT.md §15.8): the decoder kept it, so it re-encodes,
+   * and nothing here reads it. One finding per kept member, naming the node and
+   * the member's `$`-rooted path inside it. A misspelt member (the Phase 2536
+   * `Text` field written like the `Text` node) would otherwise round-trip
+   * unremarked; drop it, or check its spelling against the declared members.
+   */
+  | { readonly code: 'KEPT_MEMBER'; readonly nodeId: string; readonly path: string };
 
 /**
  * Phase 2418 — the canonical pre-emit defect code each finding carries, as a
@@ -304,6 +313,7 @@ export const PRE_EMIT_FUARAN_CODES = {
   GRID_FIELD_UNGROUNDED: 'FUARAN114',
   GRID_PILL_FIELD_UNGROUNDED: 'FUARAN114',
   ACTION_COLUMN_FIELD: 'FUARAN163',
+  KEPT_MEMBER: 'FUARAN175',
 } as const satisfies { readonly [K in PreEmitDefect['code']]: `FUARAN${string}` };
 
 /** A canonical pre-emit defect code this host raises (Phase 2418). */
@@ -685,6 +695,14 @@ function runPreEmit<TMsg>(
     }
 
     recordNodeId(n.id);
+    // FUARAN175 — each kept member, at its `$`-rooted path inside the node.
+    for (const kept of n.keptMembers?.entries ?? []) {
+      defects.push({
+        code: 'KEPT_MEMBER',
+        nodeId: n.id,
+        path: '$' + kept.path.map((s) => (typeof s === 'number' ? `[${s}]` : `.${s}`)).join(''),
+      });
+    }
     // Sited before the per-kind switch because the trait it reads lives on the
     // NODE: one call covers every kind, and a kind the language newly declares
     // interactive is reached with no arm to remember.

@@ -82,6 +82,8 @@ import type {
   HoleValueSpace,
   InputKind,
   JsonValue,
+  KeptMembers,
+  KeptPathSegment,
   LayoutKind,
   LocalFlushTrigger,
   MapMarker,
@@ -113,8 +115,14 @@ import {
 import { canonicalUnit, type FieldChange, type SchemaDelta } from '@fuaran-ui/core-twins';
 import type { Rounding, SchemaEntry } from '@fuaran-ui/schema';
 
-import type { JsonAst } from './parse.js';
-import type { KeptOp, StyleDelta, TreeOp } from './treeOp.js';
+import { parse, type JsonAst } from './parse.js';
+import {
+  ENVELOPE_ROWS,
+  declaredShape,
+  type KeptOp,
+  type StyleDelta,
+  type TreeOp,
+} from './treeOp.js';
 
 // ─── Primitive emitters ──────────────────────────────────────────────────────
 
@@ -2599,7 +2607,103 @@ const isDefaultStyle = (s: SemanticStyle): boolean =>
   // a direction is NOT all-default and the envelope must carry it.
   (s.direction === undefined || s.direction === 'auto');
 
-const node = (n: Node<unknown>): string => {
+// ─── Kept members (WIRE_FORMAT.md §15.8; Phase 2881) ─────────────────────────
+//
+// A node's (or a decoded op's) kept members are written back into its own
+// canonical encoding, each at its ordinal place in the object it was read from,
+// its value re-encoded canonically under rule 12. The encoding is re-read with
+// this package's parser and re-rendered by the canonical renderer, a fixed point
+// on canonical input, so only the kept members change the bytes. A record the
+// encoder omits at its default (an empty `state`, a default `style`) is written
+// again to hold one when it declares no required member, since the decoder reads
+// such a record back as its default; any other place the encoding no longer
+// holds (an op replaced it, or a record that cannot be written empty) leaves nothing.
+
+const valueAst = (v: JsonValue): JsonAst => {
+  if (v === null) return { kind: 'JNull' };
+  if (typeof v === 'string') return { kind: 'JString', value: v };
+  if (typeof v === 'boolean') return { kind: 'JBool', value: v };
+  if (typeof v === 'number') return { kind: 'JNumber', value: v };
+  if (Array.isArray(v)) return { kind: 'JArray', items: v.map(valueAst) };
+  const fields = new Map<string, JsonAst>();
+  for (const k of Object.keys(v)) fields.set(k, valueAst((v as Record<string, JsonValue>)[k]!));
+  return { kind: 'JObject', fields };
+};
+
+type Declared = readonly FieldRow[] | undefined;
+
+/** The declared shape of `j`, an object of type `t`, by its `$type`. */
+const shapeOf = (t: IdlType | undefined, j: JsonAst): Declared => {
+  if (t === undefined || j.kind !== 'JObject') return undefined;
+  const tag = j.fields.get('$type');
+  return declaredShape(t, tag !== undefined && tag.kind === 'JString' ? tag.value : undefined);
+};
+
+/**
+ * A record the decoder reads back as its default when it is written empty: one
+ * that declares no required member. Only such a record is written again to hold
+ * a kept member; any other omitted object leaves the member out (writing it
+ * would make bytes that do not decode).
+ */
+const omittable = (t: IdlType | undefined): boolean => {
+  if (t?.$type !== 'record') return false;
+  const rows = (RECORD_FIELDS as Record<string, readonly FieldRow[]>)[t.name];
+  return rows !== undefined && rows.every((r) => r.opt !== 'required');
+};
+
+/**
+ * `j` (of declared shape `declared`) with `member` set at `path`, the steps to its
+ * object and then its name. A record member the encoding omits is written again
+ * as an empty object to hold it; any other unresolved step leaves `j`.
+ */
+const setKept = (
+  j: JsonAst,
+  shape: Declared,
+  path: readonly KeptPathSegment[],
+  member: JsonAst,
+  itemType?: IdlType,
+  i = 0,
+): JsonAst => {
+  const step = path[i]!;
+  const last = i === path.length - 1;
+  if (typeof step === 'number') {
+    if (last || j.kind !== 'JArray' || step >= j.items.length) return j;
+    const item = j.items[step]!;
+    const items = [...j.items];
+    items[step] = setKept(item, shapeOf(itemType, item), path, member, undefined, i + 1);
+    return { kind: 'JArray', items };
+  }
+  if (j.kind !== 'JObject') return j;
+  if (last) return { kind: 'JObject', fields: new Map(j.fields).set(step, member) };
+  const t = shape?.find((r) => r.name === step)?.type;
+  const present = j.fields.get(step);
+  const inner: JsonAst | undefined =
+    present ?? (omittable(t) ? { kind: 'JObject', fields: new Map() } : undefined);
+  if (inner === undefined) return j;
+  const next =
+    t?.$type === 'list'
+      ? setKept(inner, undefined, path, member, t.of, i + 1)
+      : setKept(inner, shapeOf(t, inner), path, member, undefined, i + 1);
+  return next === inner && present === undefined
+    ? j
+    : { kind: 'JObject', fields: new Map(j.fields).set(step, next) };
+};
+
+/** `encoded` (of declared shape `shape`) with `kept`'s members written back, canonically. */
+const withKept = (encoded: string, shape: Declared, kept: KeptMembers | undefined): string => {
+  if (kept === undefined || kept.entries.length === 0) return encoded;
+  const parsed = parse(encoded);
+  if (!parsed.ok) return encoded;
+  let ast = parsed.value;
+  for (const e of kept.entries) {
+    if (e.path.length > 0) ast = setKept(ast, shape, e.path, valueAst(e.value));
+  }
+  return renderAstCanonical(ast);
+};
+
+const node = (n: Node<unknown>): string => withKept(nodeOwn(n), ENVELOPE_ROWS, n.keptMembers);
+
+const nodeOwn = (n: Node<unknown>): string => {
   const fields: Field[] = [
     ['id', str(n.id)],
     ['kind', nodeKind(n.kind)],
@@ -2706,4 +2810,9 @@ export const encodeOp = <TMsg>(op: TreeOp<TMsg>): string => treeOp(op as TreeOp<
  * Encode a decoded op with its own kept members written back (WIRE_FORMAT.md
  * §15.8, Phase 2881). An op whose slot is empty encodes exactly as `encodeOp`.
  */
-export const encodeOpKept = <TMsg>(k: KeptOp<TMsg>): string => encodeOp(k.op);
+export const encodeOpKept = <TMsg>(k: KeptOp<TMsg>): string =>
+  withKept(
+    treeOp(k.op as TreeOp<unknown>),
+    declaredShape({ $type: 'op' }, k.op.kind),
+    k.keptMembers,
+  );

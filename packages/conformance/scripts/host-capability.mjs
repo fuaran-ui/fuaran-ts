@@ -54,15 +54,16 @@ const HOSTED_OPAQUE =
 
 /** Every corpus family and this host's answer (§27.7), with the suite that runs each covered one. */
 export const HOST_CORPUS_FAMILIES = {
-  'diff/keptMember': pending(
-    'the structural diff has no kept members to compare until this host keeps them (WIRE_FORMAT 15.8)',
+  // Phase 2881 — the floors are a structural diff's, and this host derives no op
+  // script from a (before, after) pair (`diff/treeDiff` below). The family's
+  // Apply(ops, before) == after half runs in packages/conformance/test/kept-member-corpus.test.ts.
+  'diff/keptMember': notApplicable(
+    'this host ships no structural tree diff, so it has no Diff(before, after) for the kept-member floors to lower through; its op streams carry authored ops (diff/treeDiff), and its suite runs the Apply(ops, before) == after half of these goldens',
   ),
   'node-round-trip': 'covered', // packages/ops/test/corpus.test.ts
   'op-round-trip': 'covered', // packages/ops/test/corpus.test.ts
-  // Phase 2880 — keeping an undeclared member (WIRE_FORMAT 15.8) is this host's own adoption.
-  'kept-member': pending(
-    "the codec drops an undeclared member on re-encode; keeping it (WIRE_FORMAT 15.8, the ruling of 2026-11-28) is this host's own adoption, not yet made",
-  ),
+  // Phase 2881 — keeping an undeclared member (WIRE_FORMAT 15.8, the ruling of 2026-11-28).
+  'kept-member': 'covered', // packages/conformance/test/kept-member-corpus.test.ts
   // Phase 2517 — the wire section runs (test/operability-wire-corpus.test.ts); the
   // derivation and the matcher (WIRE_FORMAT 31.3-31.5) are not yet ported.
   operability: pending(
