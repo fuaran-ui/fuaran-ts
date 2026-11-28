@@ -718,6 +718,46 @@ rule change in this surface is fuaran-core Phase 642: a capability states what i
   0.26.2 and `@fuaran-ui/theme-manifest` 0.13.2 are range-only patches (their published ranges exclude the new
   minors). The starter template's pins follow `schema` 0.29.0, `ui` 0.29.0 and `renderer` 0.29.2.
 
+### `@fuaran-ui/schema` 0.30.0, `@fuaran-ui/ops` 0.35.0, `@fuaran-ui/ui` 0.30.0 — an undeclared member is kept on re-encode (Phase 2881)
+
+_Unreleased: minors ahead of the newest tag, `v0.33.6`, which published `schema` 0.29.0, `ops` 0.34.0 and `ui`
+0.29.0. `schema` was a patch draft (0.29.1, Phase 2880) and this change is of the additive class, so the draft
+advances to 0.30.0; `ops` and `ui` advance from the tag. `conformance` rides its 0.30.6 draft._
+
+**Recorded behaviour change.** A member that its object's shape does not declare is KEPT on re-encode
+(`WIRE_FORMAT.md` §15.8, the ruling of 2026-11-28), on the node envelope, every kind, record and union case, and on
+a decoded op. Decode still ignores it: nothing reads, renders, resolves, binds or executes it. It takes its ordinal
+place among its object's declared keys, its value re-encoded canonically (keys sorted at every depth, rule-5
+numbers); a member whose value holds a `null` at any depth is dropped. So `encodeNode(decodeNode(x))` now
+reproduces a producer's bytes for a document carrying a member this host does not know, where it used to drop it
+and change the document's hash. A document with no undeclared member decodes and encodes exactly as before: every
+corpus fixture keeps nothing.
+
+- **`@fuaran-ui/schema` 0.30.0.** `Node` gains one optional, host-only member, `keptMembers?: KeptMembers` (absent is
+  the empty slot, so no node literal breaks), and the types `KeptMembers`, `KeptMember` and `KeptPathSegment`. The
+  slot is branded: no caller can mint an entry, so the typed authoring surface stays closed. It is never a wire
+  member of its own.
+- **`@fuaran-ui/ops` 0.35.0.** The decoder fills the slot: a member is kept when its object's declared shape (the
+  tables generated from `idl.json`) does not name it and no decoder read it, and the walk stops at a child node,
+  which holds its own, and at a hosted slot, whose owner's codec keeps its own rule. The encoder writes each entry
+  back; a record omitted at its default that declares no required member (an empty `state`, a default `style`) is
+  written again to hold one. New: `KeptOp` (a decoded op and its own kept members; `TreeOp` keeps its shape),
+  `keptOp`, `decodeOpKept`, `encodeOpKept` and `applyKept`. `decodeOp` / `encodeOp` / `apply` keep their
+  signatures and carry an empty op slot. Apply follows the ruling: an op that writes a declared member replaces the
+  kept members under it with those its own value brings; `EditNode` replaces the kind's; `RemoveNode` removes the
+  node's; the structural ops and `PatchStyle` touch none; no op names one (`UpdateProp` on an undeclared member is
+  `FieldNotFound`). Under a §23 policy narrower than admit-all, a kept member whose value holds a `$type` object is
+  refused with `KIND_NOT_ADMITTED` at the member's own path, naming the policy; admit-all keeps it.
+- **`@fuaran-ui/ui` 0.30.0.** `PreEmitDefect` gains `KEPT_MEMBER` (FUARAN175, a warning): one per kept member,
+  with the node id and the member's `$`-rooted path. An exhaustive `switch` over the union needs the arm.
+- **`@fuaran-ui/conformance` 0.30.6 (rides).** The host-capability manifest declares `kept-member` covered and
+  `diff/keptMember` not applicable: this host ships no structural tree diff (`diff/treeDiff`), so it has no
+  `Diff(before, after)` for the family's floors; its suite runs the goldens' `Apply(ops, before) == after` half.
+- **Release consistency.** `ai-tools` 0.14.5, `charts` 0.16.1, `client` 0.13.4, `op-stream` 0.12.4, `react` 0.13.4,
+  `renderer` 0.30.1, `renderer-server` 0.27.1 and `theme-manifest` 0.13.3 are range-only patches (their published
+  `schema` / `ops` ranges exclude the new minors). The starter template's pins follow `schema` 0.30.0, `ui` 0.30.0
+  and `renderer` 0.30.1.
+
 ### `@fuaran-ui/schema` 0.29.1, `@fuaran-ui/conformance` 0.30.6, `@fuaran-ui/mcp` 0.14.8 — the host-only `keptMembers` row, and the F# scaffold panel converts the renderer's element (Phase 2880)
 
 _Unreleased: a patch ahead of the newest tag, `v0.33.6`, which published `schema` 0.29.0, `conformance` 0.30.5 and

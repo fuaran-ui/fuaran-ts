@@ -1,7 +1,7 @@
 {
   "$manifest": "fuaran.host-capability/1",
   "host": "fuaran-ts",
-  "hostVersion": "0.34.0",
+  "hostVersion": "0.35.0",
   "corpusAuthority": null,
   "generator": "packages/conformance/scripts/host-capability.mjs",
   "families": {
@@ -49,7 +49,7 @@
     },
     "devtools-relay": "covered",
     "diff/keptMember": {
-      "pending": "the structural diff has no kept members to compare until this host keeps them (WIRE_FORMAT 15.8)"
+      "notApplicable": "this host ships no structural tree diff, so it has no Diff(before, after) for the kept-member floors to lower through; its op streams carry authored ops (diff/treeDiff), and its suite runs the Apply(ops, before) == after half of these goldens"
     },
     "diff/treeDiff": {
       "notApplicable": "this host ships no structural tree diff: its op streams carry authored ops, and it never derives an op-script from a (before, after) pair"
@@ -65,9 +65,7 @@
     },
     "grid-edit": "covered",
     "grid-window-writer": "covered",
-    "kept-member": {
-      "pending": "the codec drops an undeclared member on re-encode; keeping it (WIRE_FORMAT 15.8, the ruling of 2026-11-28) is this host's own adoption, not yet made"
-    },
+    "kept-member": "covered",
     "laws/canonicalFormLaws": {
       "pending": "this host's decoder is written for the UI vocabulary alone and reads no other, so its suite does not run these vectors over the fixture vocabulary they carry; the UI vocabulary declares no presence condition or alias list until Phase 2340 (WIRE_FORMAT 3.6)"
     },
