@@ -54,8 +54,15 @@ const HOSTED_OPAQUE =
 
 /** Every corpus family and this host's answer (§27.7), with the suite that runs each covered one. */
 export const HOST_CORPUS_FAMILIES = {
+  'diff/keptMember': pending(
+    'the structural diff has no kept members to compare until this host keeps them (WIRE_FORMAT 15.8)',
+  ),
   'node-round-trip': 'covered', // packages/ops/test/corpus.test.ts
   'op-round-trip': 'covered', // packages/ops/test/corpus.test.ts
+  // Phase 2880 — keeping an undeclared member (WIRE_FORMAT 15.8) is this host's own adoption.
+  'kept-member': pending(
+    "the codec drops an undeclared member on re-encode; keeping it (WIRE_FORMAT 15.8, the ruling of 2026-11-28) is this host's own adoption, not yet made",
+  ),
   // Phase 2517 — the wire section runs (test/operability-wire-corpus.test.ts); the
   // derivation and the matcher (WIRE_FORMAT 31.3-31.5) are not yet ported.
   operability: pending(

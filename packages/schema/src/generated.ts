@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = 'eaad6e14392daebcec074a5d63b312977a484f2711eb88c6bf3340d26d8dbc6f';
+export const IDL_SHA256 = '845dd130d6ae7cbcbea4126d4db697ebba4864f4467ab18feaa303a2362fd7a3';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -1184,6 +1184,7 @@ export const NODE_FIELDS = [
   { name: 'accessibility', opt: 'optional', type: T_record_Accessibility },
   { name: 'extraAttributes', opt: 'hostOnly', type: T_fn },
   { name: 'fallback', opt: 'optional', type: T_node },
+  { name: 'keptMembers', opt: 'hostOnly', type: T_fn },
   { name: 'motion', opt: 'hostOnly', type: T_fn },
   { name: 'state', opt: 'optional', type: T_record_StateBehaviour },
   { name: 'style', opt: 'optional', type: T_record_SemanticStyle },
