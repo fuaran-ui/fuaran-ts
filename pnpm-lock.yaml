@@ -636,7 +636,7 @@ importers:
         specifier: ^0.30.0
         version: link:../../packages/renderer
       '@fuaran-ui/schema':
-        specifier: ^0.29.0
+        specifier: ^0.29.1
         version: link:../../packages/schema
       '@fuaran-ui/ui':
         specifier: ^0.29.0

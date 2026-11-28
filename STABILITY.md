@@ -718,6 +718,26 @@ rule change in this surface is fuaran-core Phase 642: a capability states what i
   0.26.2 and `@fuaran-ui/theme-manifest` 0.13.2 are range-only patches (their published ranges exclude the new
   minors). The starter template's pins follow `schema` 0.29.0, `ui` 0.29.0 and `renderer` 0.29.2.
 
+### `@fuaran-ui/schema` 0.29.1, `@fuaran-ui/conformance` 0.30.6, `@fuaran-ui/mcp` 0.14.8 — the host-only `keptMembers` row, and the F# scaffold panel converts the renderer's element (Phase 2880)
+
+_Unreleased: a patch ahead of the newest tag, `v0.33.6`, which published `schema` 0.29.0, `conformance` 0.30.5 and
+`mcp` 0.14.7, so the change advances all three rather than riding a draft._
+
+**Fix in behaviour**, no exported type, function or signature moves.
+
+- **`@fuaran-ui/schema` 0.29.1.** `generated.ts` is regenerated from the corpus `idl.json`, which gains the node
+  envelope's host-only `keptMembers` row (`WIRE_FORMAT.md` §15.8), so `NODE_FIELDS` carries one more `hostOnly`
+  row and `IDL_SHA256` moves. A host-only row is never on the wire: no document decodes or encodes differently.
+- **`@fuaran-ui/conformance` 0.30.6.** The bundled snapshot is re-synced to corpus commit `d63c56d`: only the
+  `corpus/snapshot.json` sentinel moves. The host-capability manifest names the two new families, `kept-member`
+  and `diff/keptMember`, both `pending`: keeping an undeclared member on re-encode is this host's own adoption,
+  not yet made.
+- **`@fuaran-ui/mcp` 0.14.8.** The scaffold tool's `fsharp-fable` panel compiles again against fuaran-dotnet
+  0.110.0, whose client renderer returns its own opaque `RenderedElement` rather than a Feliz `ReactElement`: the
+  panel opens `Fuaran.UI.Renderer.Feliz` and pipes the rendered tree through `Rendered.toReact` (identity at
+  runtime), and its install line adds that package. The text stays byte-identical to the .NET CLI's panel.
+- **Release consistency.** The starter template's `schema` pin follows 0.29.1.
+
 ### The announced breaking cut — `@fuaran-ui/schema` 0.29.0, `@fuaran-ui/ops` 0.34.0, `@fuaran-ui/ui` 0.29.0 (Phase 2303)
 
 _Named for the cut, cut at release. Each version is that package's next minor after its newest published version
