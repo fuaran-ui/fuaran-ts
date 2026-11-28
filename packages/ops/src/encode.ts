@@ -114,7 +114,7 @@ import { canonicalUnit, type FieldChange, type SchemaDelta } from '@fuaran-ui/co
 import type { Rounding, SchemaEntry } from '@fuaran-ui/schema';
 
 import type { JsonAst } from './parse.js';
-import type { StyleDelta, TreeOp } from './treeOp.js';
+import type { KeptOp, StyleDelta, TreeOp } from './treeOp.js';
 
 // ─── Primitive emitters ──────────────────────────────────────────────────────
 
@@ -2701,3 +2701,9 @@ export const encodeNode = <TMsg>(n: Node<TMsg>): string => node(n as Node<unknow
 
 /** Encode a `TreeOp<TMsg>` to its canonical-JSON string (WIRE_FORMAT.md). */
 export const encodeOp = <TMsg>(op: TreeOp<TMsg>): string => treeOp(op as TreeOp<unknown>);
+
+/**
+ * Encode a decoded op with its own kept members written back (WIRE_FORMAT.md
+ * §15.8, Phase 2881). An op whose slot is empty encodes exactly as `encodeOp`.
+ */
+export const encodeOpKept = <TMsg>(k: KeptOp<TMsg>): string => encodeOp(k.op);

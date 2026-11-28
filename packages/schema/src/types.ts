@@ -1085,6 +1085,37 @@ export interface Accessibility {
   readonly speak?: TextSource;
 }
 
+// ─── Kept members (WIRE_FORMAT.md §15.8; Phase 2881) ─────────────────────────
+
+/** One step of a kept member's place: a member name, or an index into an array. */
+export type KeptPathSegment = string | number;
+
+/**
+ * A member that its object's shape does not declare, kept on re-encode
+ * (WIRE_FORMAT.md §15.8, the ruling of 2026-11-28). `path` is its place inside
+ * the node (or decoded op) that holds it: the steps to its object, then its own
+ * name. `value` is its JSON, re-encoded canonically; it never holds a null.
+ */
+export interface KeptMember {
+  readonly path: readonly KeptPathSegment[];
+  readonly value: JsonValue;
+}
+
+declare const keptMembersBrand: unique symbol;
+
+/**
+ * The host-only slot of a node's (or a decoded op's) kept members. Only the
+ * decoder fills one, and the apply engine carries it: the type has no public
+ * way to add an entry, so the typed authoring surface stays closed. Nothing
+ * reads, renders, resolves or binds a kept member; the encoder writes each back
+ * at its ordinal place.
+ */
+export interface KeptMembers {
+  readonly [keptMembersBrand]: true;
+  /** The kept members, in canonical path order. */
+  readonly entries: readonly KeptMember[];
+}
+
 // ─── The tree ────────────────────────────────────────────────────────────────
 
 export interface Node<TMsg> {
@@ -1095,6 +1126,13 @@ export interface Node<TMsg> {
   readonly accessibility?: Accessibility;
   readonly motion?: Motion;
   readonly extraAttributes?: Readonly<Record<string, string>>;
+  /**
+   * The members of this node's own JSON that their objects' shapes do not
+   * declare (WIRE_FORMAT.md §15.8), kept on re-encode; stops at child nodes,
+   * which hold their own. Host-only: never a wire member of its own. Absent is
+   * the empty slot, so an authored node has none.
+   */
+  readonly keptMembers?: KeptMembers;
   /**
    * The node-level tooltip trait (Phase 1112) — a supplementary HINT about this
    * node, revealed by the renderer's own hover / focus / long-press affordance

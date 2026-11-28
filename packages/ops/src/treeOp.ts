@@ -28,6 +28,9 @@ import type {
   TextSource,
   ToneVariant,
   JsonValue,
+  KeptMember,
+  KeptMembers,
+  KeptPathSegment,
 } from '@fuaran-ui/schema';
 
 /**
@@ -90,3 +93,52 @@ export type TreeOp<TMsg> =
     }
   | { readonly kind: 'ReplaceRoot'; readonly node: Node<TMsg> }
   | { readonly kind: 'Batch'; readonly ops: readonly TreeOp<TMsg>[] };
+
+// ─── The decoded op's kept members (WIRE_FORMAT.md §15.8; Phase 2881) ────────
+//
+// `TreeOp` keeps its shape (the reference's D46.2): a decoded op's own kept
+// members — those of its own object, and of a value it carries that has no node
+// around it (`EditNode`'s new kind, `UpdateAccessibility`'s record) — ride
+// beside it in a `KeptOp`, filled only by `decodeOpKept`, written by
+// `encodeOpKept`, applied by `applyKept`. A node the op carries holds its own in
+// its own slot. The existing entry points carry an empty op slot.
+
+/** A decoded `TreeOp` and its own kept members. */
+export interface KeptOp<TMsg> {
+  readonly op: TreeOp<TMsg>;
+  readonly keptMembers: KeptMembers;
+}
+
+const compareSegment = (a: KeptPathSegment, b: KeptPathSegment): number => {
+  if (typeof a === 'number' && typeof b === 'number') return a - b;
+  const x = String(a);
+  const y = String(b);
+  return x < y ? -1 : x > y ? 1 : 0;
+};
+
+const comparePath = (a: readonly KeptPathSegment[], b: readonly KeptPathSegment[]): number => {
+  for (let i = 0; i < Math.min(a.length, b.length); i += 1) {
+    const c = compareSegment(a[i]!, b[i]!);
+    if (c !== 0) return c;
+  }
+  return a.length - b.length;
+};
+
+/**
+ * A slot over `entries`, in canonical path order. Package-internal: the decoder
+ * and the apply engine are the only producers, and the index does not export it.
+ */
+export const mintKept = (entries: readonly KeptMember[]): KeptMembers =>
+  Object.freeze({
+    entries: Object.freeze([...entries].sort((a, b) => comparePath(a.path, b.path))),
+  }) as unknown as KeptMembers;
+
+/** The empty slot. */
+export const EMPTY_KEPT: KeptMembers = mintKept([]);
+
+/** The entries of a slot; an absent slot is the empty one. */
+export const keptEntries = (k: KeptMembers | undefined): readonly KeptMember[] =>
+  k === undefined ? [] : k.entries;
+
+/** `op` with the empty slot: an authored op keeps nothing. */
+export const keptOp = <TMsg>(op: TreeOp<TMsg>): KeptOp<TMsg> => ({ op, keptMembers: EMPTY_KEPT });

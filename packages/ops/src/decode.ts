@@ -181,7 +181,7 @@ import {
   tryNumberText,
 } from './localCodec.js';
 import { type JsonAst, parse } from './parse.js';
-import type { StyleDelta, TreeOp } from './treeOp.js';
+import { keptOp, type KeptOp, type StyleDelta, type TreeOp } from './treeOp.js';
 
 // ─── DecodeError surface ─────────────────────────────────────────────────────
 
@@ -8017,6 +8017,20 @@ export const decodeOp = (
   const parsed = parse(json);
   if (!parsed.ok) return single(parseFailure(parsed.error));
   return single(decodeTreeOpAst(newWalk(policy), '$', parsed.value));
+};
+
+/**
+ * `decodeOp`, keeping the op's own undeclared members in its `KeptOp`
+ * (WIRE_FORMAT.md §15.8, Phase 2881): a host that replicates ops decodes with
+ * this and re-encodes with `encodeOpKept`, so the producer's bytes, and the
+ * hash chain over them, are reproduced.
+ */
+export const decodeOpKept = (
+  json: string,
+  policy?: DecodePolicy,
+): Result<KeptOp<unknown>, DecodeError> => {
+  const r = decodeOp(json, policy);
+  return r.ok ? { ok: true, value: keptOp(r.value) } : r;
 };
 
 /**

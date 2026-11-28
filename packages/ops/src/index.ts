@@ -10,7 +10,7 @@
 // ../wire-format-fixtures/ corpus. Operates on the typed shapes from
 // @fuaran-ui/schema (a peer dependency).
 
-export { encodeNode, encodeOp } from './encode.js';
+export { encodeNode, encodeOp, encodeOpKept } from './encode.js';
 export { encodeRows, RowCellRefusedError, type RowCellRefusalCode } from './encode.js';
 export { encodeDataSource, encodeCell, encodeColExpr, encodePipeline } from './encode.js';
 // Phase 2207 — a schema entry's field metadata (unit, label, description, ext): the entry's and
@@ -59,6 +59,7 @@ export {
   decodeNodeWithDefects,
   orderDefects,
   decodeOp,
+  decodeOpKept,
   decodeOps,
   coerce,
   liveValueToTable,
@@ -103,12 +104,15 @@ export type {
 } from '@fuaran-ui/schema';
 export {
   apply,
+  applyKept,
   type ApplyError,
   type ApplyErrorCode,
   type ApplyResult,
   type OpApplyTelemetryRecord,
 } from './apply.js';
 export type { StyleDelta, TreeOp } from './treeOp.js';
+// Phase 2881 — a decoded op's own kept members (WIRE_FORMAT.md §15.8) ride beside it.
+export { keptOp, type KeptOp } from './treeOp.js';
 export {
   // The one child enumeration (Phase 2046): what a node's children are, with
   // the reach a walker means stated explicitly.

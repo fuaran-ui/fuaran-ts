@@ -42,7 +42,7 @@ import {
   withOrderedChildren,
 } from './children.js';
 import { coerce } from './decode.js';
-import type { TreeOp } from './treeOp.js';
+import type { KeptOp, TreeOp } from './treeOp.js';
 
 // ─── Error + result surface ──────────────────────────────────────────────────
 
@@ -1396,3 +1396,10 @@ export const apply = <TMsg>(tree: Node<TMsg>, op: TreeOp<TMsg>): ApplyResult<TMs
     };
   return { ok: true, value: { newTree: r.value as Node<TMsg>, emittedTelemetry: telem } };
 };
+
+/**
+ * `apply` for a decoded op carried with its own kept members (WIRE_FORMAT.md
+ * §15.8, Phase 2881).
+ */
+export const applyKept = <TMsg>(tree: Node<TMsg>, k: KeptOp<TMsg>): ApplyResult<TMsg> =>
+  apply(tree, k.op);
