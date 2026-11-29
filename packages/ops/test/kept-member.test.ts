@@ -8,6 +8,8 @@
 //      empty; a slot that is not is a declared member this host would write
 //      twice and warn about.
 //   2. A record the encoder omits at its default still holds a kept member.
+//      An object a hand-written reader decodes against a closed table keeps
+//      one, one case per family of those positions (Phase 2908).
 //   3. One property per op family: apply then encode keeps every entry not
 //      under a member the op writes, and the op's own value brings its own.
 //   4. The default decoder never refuses an undeclared member: every node
@@ -117,6 +119,62 @@ describe('a record omitted at its default still holds a kept member', () => {
   ])('%s', (_name, doc) => {
     const r = decodeNode(doc);
     expect(r.ok).toBe(true);
+    if (r.ok) expect(encodeNode(r.value)).toBe(doc);
+  });
+});
+
+// ─── 2b. The hand-decoded positions (Phase 2908, ruled 2026-11-29) ───────────
+//
+// An object this host's own hand-written reader decodes against a closed table
+// is an ordinary §15.8 position, though the generated table types its member
+// `hosted` or by a type parameter. One case per family of those positions; each
+// document is canonical, so keeping is the bytes coming back unchanged.
+
+describe('an object a hand-written reader decodes against a closed table keeps a member', () => {
+  const form = (field: string): string =>
+    `{"id":"f","kind":{"$type":"Form","fields":[${field}],"onSubmit":{"$type":"Chain","ops":[]},"submitLabel":"Save"}}`;
+  it.each([
+    [
+      'a Binding case in a form-field value',
+      form(
+        '{"id":"n","kind":{"$type":"Text","value":{"$type":"State","defaultValue":"","key":"name","zzz":1}},"label":"Name"}',
+      ),
+    ],
+    [
+      'a Binding case in a filter value',
+      '{"id":"f","kind":{"$type":"Filters","items":[{"kind":{"$type":"RangedNumber","value":{"$type":"Filter","defaultValue":0,"name":"p","zzz":1}},"label":"P","name":"p"}]}}',
+    ],
+    [
+      "a Local binding's flushOn, codec and initialFrom",
+      form(
+        '{"id":"u","kind":{"$type":"Number","value":{"$type":"Local","codec":{"$type":"Number","decimals":2,"zc":2},"commitTo":"price","flushOn":{"$type":"OnBlur","zf":1},"format":"<closure>","initialFrom":{"$type":"State","defaultValue":0,"key":"price","zi":3},"parse":"<closure>","zl":4}},"label":"Price"}',
+      ),
+    ],
+    [
+      'a Static option row, its labels and the binding inside Bound',
+      '{"id":"s","kind":{"$type":"Select","label":"Region","source":{"$type":"Static","value":[{"label":"UK","value":"uk","zr":1},{"label":{"$type":"Bound","binding":{"$type":"State","defaultValue":"France","key":"fr","zb":3},"zl":2},"value":"fr"},{"label":{"$type":"I18n","args":{},"key":"region.de","zi":4},"value":"de"}]},"value":{"$type":"Static","value":"uk"}}}',
+    ],
+    [
+      'a Static map-marker row',
+      '{"id":"m","kind":{"$type":"Map","centreLatitude":51.5,"centreLongitude":2.35,"source":{"$type":"Static","value":[{"label":"London","latitude":51.5,"longitude":-0.12,"zzz":1}]},"zoom":4}}',
+    ],
+    [
+      'an I18n argument written as a binding',
+      '{"id":"t","kind":{"$type":"Markdown","text":{"$type":"I18n","args":{"count":{"$type":"State","key":"cartCount","zzz":1}},"key":"cart.remaining"}}}',
+    ],
+    [
+      'a bare Range value',
+      '{"id":"f","kind":{"$type":"Filters","items":[{"kind":{"$type":"Range","value":{"max":100,"min":0,"zzz":1}},"label":"Age","name":"age"}]}}',
+    ],
+    [
+      'a DateTimeRange State default',
+      form(
+        '{"id":"s","kind":{"$type":"DateTimeRange","value":{"$type":"State","defaultValue":{"from":"08:00","to":"17:00","zd":1},"key":"shift","zs":2},"variant":"Time"},"label":"Shift"}',
+      ),
+    ],
+  ])('%s', (_name, doc) => {
+    const r = decodeNode(doc);
+    expect(r.ok, JSON.stringify(r)).toBe(true);
     if (r.ok) expect(encodeNode(r.value)).toBe(doc);
   });
 });
