@@ -220,6 +220,23 @@ const metricValue = (input: string | NumberInput): Binding<number> => {
 
 // ─── Per-Node postfix modifiers (the `node` namespace) ───────────────────────
 
+/**
+ * `n` without the kept members under its envelope member `member`
+ * (WIRE_FORMAT.md §15.8). A modifier that REPLACES a member's value takes the
+ * entries that sat under the old value with it, and an authored value brings
+ * none, as the apply engine's write does. A node-valued member (`fallback`, a
+ * state placeholder) needs none of this: a child node holds its own.
+ */
+const dropKeptUnder = <TMsg>(member: string, n: Node<TMsg>): Node<TMsg> => {
+  const kept = n.keptMembers;
+  if (kept === undefined || !kept.entries.some((e) => e.path[0] === member)) return n;
+  const entries = kept.entries.filter((e) => e.path[0] !== member);
+  const { keptMembers: _replaced, ...rest } = n;
+  return entries.length === 0
+    ? rest
+    : { ...rest, keptMembers: Object.freeze({ ...kept, entries: Object.freeze(entries) }) };
+};
+
 export const node = {
   onLoading<TMsg>(placeholder: Node<TMsg>, n: Node<TMsg>): Node<TMsg> {
     return { ...n, state: { ...n.state, onLoading: placeholder } };
@@ -251,7 +268,7 @@ export const node = {
     return { ...n, style: { ...n.style, voice } };
   },
   withAccessibility<TMsg>(a11y: Accessibility, n: Node<TMsg>): Node<TMsg> {
-    return { ...n, accessibility: a11y };
+    return { ...dropKeptUnder('accessibility', n), accessibility: a11y };
   },
 
   /**
@@ -265,7 +282,7 @@ export const node = {
    * description and no name at all.
    */
   withTooltip<TMsg>(hint: TextSource, n: Node<TMsg>): Node<TMsg> {
-    return { ...n, tooltip: hint };
+    return { ...dropKeptUnder('tooltip', n), tooltip: hint };
   },
   /**
    * Attach an author-declared fallback (Phase 1812) -- a full node a reader

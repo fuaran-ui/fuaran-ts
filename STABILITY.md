@@ -750,6 +750,9 @@ corpus fixture keeps nothing.
   refused with `KIND_NOT_ADMITTED` at the member's own path, naming the policy; admit-all keeps it.
 - **`@fuaran-ui/ui` 0.30.0.** `PreEmitDefect` gains `KEPT_MEMBER` (FUARAN175, a warning): one per kept member,
   with the node id and the member's `$`-rooted path. An exhaustive `switch` over the union needs the arm.
+  `node.withAccessibility` and `node.withTooltip` replace the member's value, so they drop the kept members under
+  the old value, as an op's write does (a fix riding this draft); `node.withFallback` replaces a child node, which
+  holds its own.
 - **`@fuaran-ui/conformance` 0.30.6 (rides).** The host-capability manifest declares `kept-member` covered and
   `diff/keptMember` not applicable: this host ships no structural tree diff (`diff/treeDiff`), so it has no
   `Diff(before, after)` for the family's floors; its suite runs the goldens' `Apply(ops, before) == after` half.
