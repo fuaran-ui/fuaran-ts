@@ -761,6 +761,18 @@ corpus fixture keeps nothing.
   `schema` / `ops` ranges exclude the new minors). The starter template's pins follow `schema` 0.30.0, `ui` 0.30.0
   and `renderer` 0.30.1.
 
+### Rides `@fuaran-ui/ui` 0.30.0 — a fragment reference's slot arguments are validated in the document's one id space (Phase 2858)
+
+**Recorded behaviour change.** `preEmitValidate` walks the tree a `FragmentRef` passes as each slot argument
+(`args.<name>.tree`), in ordinal key order, with every rule, as `WIRE_FORMAT.md` §8.1 rules (one id space; the
+ruling of 2026-11-29). It walked none of them, so an id held by a slot argument and by another node of the
+document, or by two slot arguments, raised nothing, and nor did a defect inside an argument; both are now reported
+(`DUPLICATE_NODE_ID`, and the rule's own code). A tree that passed before can therefore fail. A `Mount`'s `inputs`
+are not walked; §8.1 leaves them unstated. No type or signature moves, and the change rides the untagged `ui`
+0.30.0 draft. `packages/conformance/test/validate-corpus.test.ts` runs the corpus vectors that pin it
+(`validate-duplicate-id-between-the-document-and-a-slot-argument`, `validate-duplicate-id-between-two-slot-arguments`,
+`validate-switch-empty-statekey-in-a-slot-argument`); all three were red before the change.
+
 ### `@fuaran-ui/schema` 0.29.1, `@fuaran-ui/conformance` 0.30.6, `@fuaran-ui/mcp` 0.14.8 — the host-only `keptMembers` row, and the F# scaffold panel converts the renderer's element (Phase 2880)
 
 _Unreleased: a patch ahead of the newest tag, `v0.33.6`, which published `schema` 0.29.0, `conformance` 0.30.5 and

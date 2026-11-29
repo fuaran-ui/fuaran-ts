@@ -903,6 +903,14 @@ function runPreEmit<TMsg>(
         walk(k.spec.body);
         break;
       case 'FragmentRef':
+        // A slot argument's tree is part of the document that carries it
+        // (WIRE_FORMAT 8.1, Phase 2858): its ids share the document's one id
+        // space and every rule judges it. Walked in ordinal key order, the
+        // wire's member order; a value argument holds no node.
+        for (const name of Object.keys(k.spec.args).sort((x, y) => (x < y ? -1 : x > y ? 1 : 0))) {
+          const arg = k.spec.args[name];
+          if (arg?.kind === 'slot') walk(arg.tree);
+        }
         break;
     }
     // The envelope's nodes (WIRE_FORMAT 8.1): the author-declared `fallback`
