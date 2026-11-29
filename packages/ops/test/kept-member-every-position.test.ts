@@ -32,17 +32,10 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import {
-  KIND_FIELDS,
-  NODE_FIELDS,
-  OP_FIELDS,
-  RECORD_FIELDS,
-  UNION_CASES,
-  type FieldRow,
-  type IdlType,
-} from '@fuaran-ui/schema';
+import type { IdlType } from '@fuaran-ui/schema';
 
 import { decodeNode, encodeNode, parse, renderAstCanonical, type JsonAst } from '../src/index.js';
+import { ENVELOPE_ROWS, declaredShape } from '../src/treeOp.js';
 
 import { wireCorpusRoot } from '../../../dev-scripts/corpus-root.mjs';
 
@@ -109,35 +102,6 @@ const inHostedSlot = (doc: JsonAst, path: readonly Step[]): boolean =>
     ['Transform', 'Expr'].includes(tagOf(at(doc, path.slice(0, n))) ?? ''),
   );
 
-const caseOf = (
-  cases: Record<string, readonly FieldRow[]> | undefined,
-  j: JsonAst,
-): readonly FieldRow[] | undefined => {
-  const t = tagOf(j);
-  return cases === undefined || t === undefined ? undefined : cases[t];
-};
-
-/** The declared rows of an object of type `t`, read by its `$type`. */
-const rowsOf = (t: IdlType, j: JsonAst): readonly FieldRow[] | undefined => {
-  switch (t.$type) {
-    case 'node':
-      return NODE_FIELDS.concat([{ name: 'kind', opt: 'required', type: { $type: 'kind' } }]);
-    case 'kind':
-      return caseOf(KIND_FIELDS as Record<string, readonly FieldRow[]>, j);
-    case 'op':
-      return caseOf(OP_FIELDS as Record<string, readonly FieldRow[]>, j);
-    case 'record':
-      return (RECORD_FIELDS as Record<string, readonly FieldRow[]>)[t.name];
-    case 'union':
-      return caseOf(
-        (UNION_CASES as Record<string, Record<string, readonly FieldRow[]>>)[t.name],
-        j,
-      );
-    default:
-      return undefined;
-  }
-};
-
 /**
  * The declared type of the value at `path`, walked from the node envelope by the
  * generated tables; `undefined` below a member no table types (a `hosted` or `var`
@@ -150,7 +114,10 @@ const declaredTypeAt = (doc: JsonAst, path: readonly Step[]): IdlType | undefine
     if (t === undefined) return undefined;
     if (t.$type === 'list') t = t.of;
     else if (t.$type === 'map') t = t.values;
-    else if (typeof s === 'string') t = rowsOf(t, j)?.find((r) => r.name === s)?.type;
+    else if (typeof s === 'string')
+      t = (t.$type === 'node' ? ENVELOPE_ROWS : declaredShape(t, tagOf(j)))?.find(
+        (r) => r.name === s,
+      )?.type;
     else return undefined;
     j = at(j, [s]);
   }

@@ -742,9 +742,12 @@ const optFieldAliased = <T>(
 // member is kept when its object's shape does not name it AND no decoder read
 // it — the table speaks for the declared spelling, the log for this decoder's
 // own lenient spellings, which the IDL does not list. The walk stops at a child
-// node (its own slot holds its kept members), at a hosted slot (§3.6.26: its
-// owner's codec keeps its own rule), at a rule-12 payload and at a scalar. A
-// member whose value holds a null at any depth is dropped (§15.8 rule 3).
+// node (its own slot holds its kept members), at the hosted slot (§3.6.26: its
+// owner's codec keeps its own rule), at a rule-12 payload and at a scalar. At any
+// other `hosted` member or type parameter it reads an object against the table
+// the hand-written reader recorded for it (`readAgainst`, Phase 2908), and stops
+// where none did. A member whose value holds a null at any depth is dropped
+// (§15.8 rule 3).
 
 /**
  * A parsed object, read through a log of which of its members a decoder read.
