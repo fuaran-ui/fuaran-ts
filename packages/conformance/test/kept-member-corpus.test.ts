@@ -41,7 +41,13 @@ import {
   encodeOpKept,
   keptOp,
 } from '@fuaran-ui/ops';
-import { CLOSED_PROFILE, admitAll, type DecodePolicy, type Node } from '@fuaran-ui/schema';
+import {
+  CLOSED_PROFILE,
+  admitAll,
+  pathExtends,
+  type DecodePolicy,
+  type Node,
+} from '@fuaran-ui/schema';
 import { fuaranCodeOf, preEmitValidate, type PreEmitDefect } from '@fuaran-ui/ui';
 import { describe, expect, it } from 'vitest';
 
@@ -190,7 +196,7 @@ describe('kept-member — the enumerated refusals stay refusals', () => {
     expect(r.ok).toBe(false);
     if (r.ok) return;
     expect(r.error.code).toBe(v.expectedErrorCode);
-    expect(r.error.path.startsWith(v.expectedPath), `${r.error.path}`).toBe(true);
+    expect(pathExtends(r.error.path, v.expectedPath), `${r.error.path}`).toBe(true);
   });
 });
 

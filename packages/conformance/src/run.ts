@@ -38,6 +38,7 @@
 // The named class export is the one binding ajv's CJS dist exposes identically
 // under every loader (NodeNext ESM, CJS require, bundlers) — the default-import
 // interop differs per loader and is avoided deliberately.
+import { pathExtends } from '@fuaran-ui/schema';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 
 import type { AdapterDecodeResult, ConformanceAdapter, ImplementationInfo } from './adapter.js';
@@ -78,15 +79,6 @@ const firstDiff = (expected: string, actual: string): string => {
     `  host      …${win(actual)}…`
   );
 };
-
-/**
- * WIRE_FORMAT §6: an `expectedPath` is a prefix of the reported path at a SEGMENT boundary, so it
- * matches the whole path or the path followed by `.` or `[` — `$.kind.map.40` never accepts
- * `$.kind.map.404`, and `$.kind.items` never accepts `$.kind.itemsX`.
- */
-const pathExtends = (path: string, expected: string): boolean =>
-  path === expected ||
-  (path.startsWith(expected) && (path[expected.length] === '.' || path[expected.length] === '['));
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 

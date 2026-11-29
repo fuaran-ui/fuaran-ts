@@ -14,6 +14,7 @@ import {
   decodeElicitationOutcome,
   encodeElicitationOutcome,
 } from '@fuaran-ui/ops';
+import { pathExtends } from '@fuaran-ui/schema';
 
 import {
   buildAnswerPage,
@@ -75,7 +76,7 @@ describe('fuaran_ask — envelope codec is fixture-certified', () => {
       expect(decoded.ok).toBe(false);
       if (!decoded.ok) {
         expect(decoded.error.code).toBe(f.expectedErrorCode);
-        expect(decoded.error.path.startsWith(f.expectedPath ?? '$')).toBe(true);
+        expect(pathExtends(decoded.error.path, f.expectedPath ?? '$')).toBe(true);
       }
     },
   );

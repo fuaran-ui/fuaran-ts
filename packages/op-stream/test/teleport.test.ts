@@ -32,7 +32,7 @@ import {
   type TeleportLimits,
 } from '../src/index.js';
 import type { JsonAst } from '@fuaran-ui/ops';
-import type { Node } from '@fuaran-ui/schema';
+import { pathExtends, type Node } from '@fuaran-ui/schema';
 
 import { wireCorpusRoot } from '../../../dev-scripts/corpus-root.mjs';
 
@@ -220,7 +220,7 @@ describe.skipIf(!corpusPresent)('decodeTeleport — corpus reject vectors', () =
       expect(result.error.code, f.description).toBe(f.expectedErrorCode);
       // Prefix matching, per §12 — a host may name a position deeper than the
       // corpus's stated slot and is then more precise, not divergent.
-      expect(pathOf(result.error).startsWith(f.expectedPath as string)).toBe(true);
+      expect(pathExtends(pathOf(result.error), f.expectedPath as string)).toBe(true);
     });
   }
 });

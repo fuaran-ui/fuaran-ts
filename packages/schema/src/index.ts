@@ -20,3 +20,4 @@ export * from './kindPolicy.js';
 export * from './instant.js';
 export * from './idl.js';
 export * from './generated.js';
+export * from './jsonPath.js';

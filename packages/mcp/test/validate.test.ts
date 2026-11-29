@@ -7,6 +7,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { pathExtends } from '@fuaran-ui/schema';
+
 import { runValidate } from '../src/index.js';
 
 import { wireCorpusRoot } from '../../../dev-scripts/corpus-root.mjs';
@@ -49,10 +51,10 @@ describe('fuaran_validate vs the canonical corpus', () => {
       expect(diag.code).toBe(f.expectedErrorCode);
     }
     if (f.expectedPath !== undefined) {
-      // The corpus contract is prefix-match on the path (a host may report a
-      // deeper position within the offending value) — same assertion the
+      // The corpus contract is a segment-bounded prefix match on the path (a host
+      // may report a deeper position within the offending value) — same assertion the
       // canonical conformance suite makes.
-      expect(diag.path.startsWith(f.expectedPath)).toBe(true);
+      expect(pathExtends(diag.path, f.expectedPath)).toBe(true);
     }
   });
 
