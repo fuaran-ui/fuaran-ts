@@ -134,6 +134,19 @@ Every chart the registered lowering draws now carries a "View as table" disclosu
 - Rides with `@fuaran-ui/charts` `0.16.0`, which adds `tableModel`, `ChartTable` and `TABLE_ROW_LIMIT`, certified against the corpus's `chart-lowering/table-model/` goldens.
 - **Fix, `sanitizeMarkdownHtml` (and so the Trusted Types policy's `createHTML`)**: the event-handler strip reads attribute NAMES with an HTML-tokenizer-shaped scan instead of matching ` on<letter>` anywhere inside a tag, so a quoted attribute value or text that merely contains " online", " Ontario" or " on sale" is left intact (a chart series named "online" no longer loses its name, and its value's closing quote, from the drawing's `aria-label`), and a `<` that opens no tag no longer starts a tag. Every `on…` attribute name, in any case and with or without spaces around `=`, is still removed with its value; a quoted value that runs into a `<` is not trusted as a value, so the strip can only remove more than a browser would parse, never less.
 
+#### Unreleased — a declared grid edit is written as its `GridEdit` record (Phase 2750; additive)
+
+A `DataGrid` declaring the new optional wire member `editOpKey` writes each committed typed cell edit as its
+`GridEdit` payload (`@fuaran-ui/ops` `encodeGridEdit`, canonical JSON) to that key through `SetState`, then the
+whole-rows write, which does not change — only where the edit destination is the grid's own `State` source. The op
+addresses the resolved rows in source order (never the sorted, paged or windowed index), types the cell by its
+column, and is applied first: a non-finite or mistyped entry writes neither. A block paste, a reorder and a transfer
+end write no record. A grid without the member commits exactly as before. New: `gridEditRecordKey`, `cellOfEntry`,
+`gridEditRecordOf` and `gridEditRecordValue` in `src/gridEditRecord.ts`, parity-locked with the F# renderer's
+`GridEdit.recordKey` / `GridEdit.ofCellEdit` by one pinned literal (`test/gridEditRecord.test.tsx`).
+`@fuaran-ui/schema` gains `DataGridSpec.editOpKey?: string` (optional, so additive for a consumer that constructs the
+record) and the regenerated structural layer; the bundled corpus snapshot is re-synced.
+
 ### `@fuaran-ui/renderer-server`
 
 The **`renderToHtml` body-fragment output is stable**, subject to the same class-name + ARIA forward-coupling rule as `@fuaran-ui/renderer` – the server renderer is a pure-string twin of the F# `Fuaran.UI.Renderer.Server` that emits the same `fuaran-*` class vocabulary the React client renderer does, with no React and no DOM. This covers:

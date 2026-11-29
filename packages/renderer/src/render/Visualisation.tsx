@@ -54,6 +54,7 @@ import { runAction, writeBackTo } from '../context.js';
 import { drawingSvg } from '../drawingSvg.js';
 import { sanitizeUrlForEgress } from '../egress.js';
 import { trustedHtml } from '../trustedTypes.js';
+import { gridEditRecordKey, gridEditRecordOf, gridEditRecordValue } from '../gridEditRecord.js';
 import { renderNode } from './core.js';
 
 // Phase 534 tail / Phase 636–638 — the render dispatch consults the lowering's
@@ -216,15 +217,50 @@ const renderGrid = <TMsg,>(
   // `editStateKey` wins, else the 663 floor, else no destination and no input.
   // Parity-locked with the F# renderer's `editCommit`.
   const editTarget = editDestination(spec.editable, spec.editStateKey, spec.source);
+  // Phase 2750 — the edit RECORD (`editOpKey`): beside the whole-rows write,
+  // which does not change, the committed cell edit as its `GridEdit` payload,
+  // only where the destination is the grid's own `State` source. The op is
+  // applied first; a refusal makes NEITHER write. The record goes first, on the
+  // route a tree-originated `SetState` takes (the transfer record's).
+  // Parity-locked with the F# renderer's `gridCellCommit`.
+  const editRecordKey = gridEditRecordKey(spec.editOpKey, spec.editStateKey, spec.source);
   const editCommit: ((rowIndex: number, field: string, value: unknown) => void) | undefined =
     editTarget === undefined
       ? undefined
       : (rowIndex, field, value) => {
           const absolute = rowOffset + rowIndex;
-          const newRows = rows.map((row, i) =>
-            i === absolute ? updateRowField(row, field, value) : row,
+          const writeRows = (): void => {
+            const newRows = rows.map((row, i) =>
+              i === absolute ? updateRowField(row, field, value) : row,
+            );
+            writeBackTo(ctx, editTarget, newRows as unknown as JsonValue);
+          };
+          if (
+            editRecordKey === undefined ||
+            editTarget.kind !== 'State' ||
+            editTarget.key === undefined
+          ) {
+            writeRows();
+            return;
+          }
+          const edited = rows[absolute];
+          const sourceRow = edited === undefined ? -1 : resolvedRows.indexOf(edited);
+          if (sourceRow < 0) return;
+          const record = gridEditRecordOf(
+            editTarget.key,
+            spec.rowKeyField,
+            resolvedRows,
+            sourceRow,
+            field,
+            value,
           );
-          writeBackTo(ctx, editTarget, newRows as unknown as JsonValue);
+          if (!record.ok) return;
+          runAction(ctx, {
+            kind: 'SetState',
+            key: editRecordKey,
+            value: gridEditRecordValue(record.value),
+          });
+          writeRows();
         };
 
   // Phase 934 — declarative row reorder, resolving through the same
