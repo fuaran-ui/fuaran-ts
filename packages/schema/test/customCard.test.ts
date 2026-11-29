@@ -33,6 +33,7 @@ import {
   encodeCardBundle,
   encodeContractCard,
   parsePropTypeTag,
+  pathExtends,
   validateAgainstCard,
   type ContractCard,
 } from '../src/index.js';
@@ -102,7 +103,7 @@ describe.skipIf(!present)('contract cards — corpus conformance (WIRE_FORMAT.md
       const result = decodeReencode(e.decoder, payload(e));
       if (result.ok) throw new Error(`${e.id}: expected a refusal; decode accepted it`);
       expect(result.error.code, `${e.id} — ${e.description}`).toBe(e.expectedErrorCode);
-      expect(result.error.path.startsWith(e.expectedPath ?? '$'), `${e.id} path`).toBe(true);
+      expect(pathExtends(result.error.path, e.expectedPath ?? '$'), `${e.id} path`).toBe(true);
     }
   });
 

@@ -786,6 +786,16 @@ are not walked; §8.1 leaves them unstated. No type or signature moves, and the 
 (`validate-duplicate-id-between-the-document-and-a-slot-argument`, `validate-duplicate-id-between-two-slot-arguments`,
 `validate-switch-empty-statekey-in-a-slot-argument`); all three were red before the change.
 
+### Rides `@fuaran-ui/conformance` 0.30.6 — the snapshot follows the style and `FragmentDecl` kept-member vectors (Phase 2893)
+
+_Unreleased: `conformance` 0.30.6 is already a patch ahead of the newest tag, `v0.33.6`, and untagged, so this rides it._
+
+**No exported type, function or signature moves.** The bundled snapshot is re-synced to the corpus commit that adds
+`kept-member` vectors for an undeclared member inside a `style` object, the `PatchStyle` and `UpdateStyle` payloads
+and their apply rules (ruled 2026-11-29), and a `FragmentDecl` body, with `WIRE_FORMAT.md` §15.8's text: only the
+`corpus/snapshot.json` sentinel moves, since the snapshot does not bundle the `kept-member` family. This host already
+keeps a member at each of those positions.
+
 ### `@fuaran-ui/schema` 0.29.1, `@fuaran-ui/conformance` 0.30.6, `@fuaran-ui/mcp` 0.14.8 — the host-only `keptMembers` row, and the F# scaffold panel converts the renderer's element (Phase 2880)
 
 _Unreleased: a patch ahead of the newest tag, `v0.33.6`, which published `schema` 0.29.0, `conformance` 0.30.5 and
