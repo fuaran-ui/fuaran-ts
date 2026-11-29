@@ -774,6 +774,18 @@ corpus fixture keeps nothing.
   `schema` / `ops` ranges exclude the new minors). The starter template's pins follow `schema` 0.30.0, `ui` 0.30.0
   and `renderer` 0.30.1.
 
+### Rides `@fuaran-ui/ops` 0.35.0 and `@fuaran-ui/conformance` 0.30.6 — `exportable`'s near misses are refused (Phase 2902)
+
+_Unreleased: `ops` 0.35.0 is a minor and `conformance` 0.30.6 a patch ahead of the newest tag, `v0.33.6`, and both are
+untagged, so this rides them._
+
+**No exported type, function or signature moves.** The decoder refuses `export`, `exportable_csv` and `downloadable` on
+a `DataGrid` by name, as `WRONG_TYPE` at `$.kind.<name>` naming `exportable`, the way it already refuses `currentPage`
+or `behaviour` (WIRE_FORMAT §3.1's near-miss table, which now lists them). Until now this host decoded a grid carrying
+one of them and dropped the member, so an `export: true` rendered a grid with no export control while the reference host
+refused the same bytes. A grid carrying none of the three decodes exactly as before. The bundled snapshot is re-synced
+with the three `reject-nearmiss-grid-*` vectors that pin it and the schema that forbids them.
+
 ### Rides `@fuaran-ui/conformance` 0.30.6 — the snapshot follows the style and `FragmentDecl` kept-member vectors (Phase 2893)
 
 _Unreleased: `conformance` 0.30.6 is already a patch ahead of the newest tag, `v0.33.6`, and untagged, so this rides it._
