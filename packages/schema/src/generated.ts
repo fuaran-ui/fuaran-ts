@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = '845dd130d6ae7cbcbea4126d4db697ebba4864f4467ab18feaa303a2362fd7a3';
+export const IDL_SHA256 = 'b71362a5005ced13aa365d0e390016fc243963b6d903f9d0faca7ca1945045f9';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -751,6 +751,7 @@ export const KIND_FIELDS = {
     { name: 'pageStateKey', opt: 'optional', type: T_str },
     { name: 'defaultSort', opt: 'optional', type: T_record_DefaultSort },
     { name: 'editStateKey', opt: 'optional', type: T_str },
+    { name: 'editOpKey', opt: 'optional', type: T_str },
     {
       name: 'reorderable',
       opt: 'omitDefault',

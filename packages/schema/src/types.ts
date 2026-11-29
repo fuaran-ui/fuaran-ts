@@ -2925,6 +2925,13 @@ export interface GridSpec<TMsg> extends IdlSpec<'DataGrid', TMsg> {
   // the destination explicitly — what census row #27 asked for, since the only
   // previous spelling was a closure erasing to "<closure>".
   readonly editStateKey?: string;
+  // Phase 2750 — the edit RECORD: the State key to which the renderer writes
+  // each committed cell edit as its `GridEdit` payload, beside the whole-rows
+  // write to the edit destination, which does not change. Written only where
+  // the destination is the grid's own `State` source (the op addresses the
+  // table that key holds). Not `-StateKey`: the grid writes it and never reads
+  // it. Omitted on the wire when absent; any other type is WRONG_TYPE.
+  readonly editOpKey?: string;
   // Phase 934 — declarative row reorder. Omit-when-false, matching `editable`:
   // for an affordance flag "not stated" and "explicitly off" are the same
   // state. The reordered rows commit to the same destination an edit does

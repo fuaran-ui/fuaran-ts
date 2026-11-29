@@ -1751,6 +1751,13 @@ export interface DataGridOptions<TRow, TMsg> {
   readonly editable?: boolean;
   /** Phase 863 — the State key an edit commits the whole updated rows value to. */
   readonly editStateKey?: string;
+  /**
+   * Phase 2750 — the edit RECORD key: the State key to which the renderer writes
+   * each committed cell edit as its `GridEdit` payload, beside the whole-rows
+   * write. Written only where the edit destination is the grid's own `State`
+   * source. Omitted when absent.
+   */
+  readonly editOpKey?: string;
   /** Phase 818 — the State key carrying `{"column", "direction"}`; sortable headers. */
   readonly sortStateKey?: string;
   /** Phase 861 — the initial order while the sort key carries nothing. */
@@ -2713,6 +2720,7 @@ export const fuaran = {
             ...(o.rowKeyField !== undefined ? { rowKeyField: o.rowKeyField } : {}),
             editable: o.editable ?? false,
             ...(o.editStateKey !== undefined ? { editStateKey: o.editStateKey } : {}),
+            ...(o.editOpKey !== undefined ? { editOpKey: o.editOpKey } : {}),
             ...(o.sortStateKey !== undefined ? { sortStateKey: o.sortStateKey } : {}),
             ...(o.defaultSort !== undefined ? { defaultSort: o.defaultSort } : {}),
             ...(o.pageSize !== undefined ? { pageSize: o.pageSize } : {}),
