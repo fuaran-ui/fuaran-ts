@@ -18,6 +18,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { decodeNode, encodeNode } from '@fuaran-ui/ops';
+import { pathExtends } from '@fuaran-ui/schema';
 import { describe, expect, it } from 'vitest';
 
 import { wireCorpusRoot } from '../../../dev-scripts/corpus-root.mjs';
@@ -64,7 +65,7 @@ describe.skipIf(!present)('operability/ â€” the affordance member on the wire (Â
       expect(decoded.ok).toBe(false);
       if (decoded.ok) return;
       expect(decoded.error.code).toBe(v.expectedErrorCode);
-      expect(decoded.error.path.startsWith(v.expectedPath)).toBe(true);
+      expect(pathExtends(decoded.error.path, v.expectedPath)).toBe(true);
     });
   }
 });

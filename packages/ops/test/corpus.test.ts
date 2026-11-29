@@ -10,7 +10,7 @@
 //     canonical form (expectedFile). The cross-implementation parity check —
 //     the load-bearing "no silent drift between sibling implementations" gate.
 //   - reject : decode(input) fails with the manifest's expectedErrorCode at a
-//     path starting with expectedPath, byte-identical to the F# decoder.
+//     path at or beneath expectedPath (a segment-bounded prefix), byte-identical to the F# decoder.
 //
 //  The corpus is the canonical artefact; this harness is the TS host asserting
 //  conformance against it.
@@ -34,7 +34,7 @@ import {
   negotiateEnvelope,
   validateAnswerDocument,
 } from '../src/index.js';
-import { FORM_FIELD_KIND_NAMES, NODE_KIND_NAMES } from '@fuaran-ui/schema';
+import { FORM_FIELD_KIND_NAMES, NODE_KIND_NAMES, pathExtends } from '@fuaran-ui/schema';
 import { WRONG_FORM_FIELD_KIND_HINT, WRONG_NODE_KIND_HINT } from '../src/decode.js';
 
 import { wireCorpusRoot } from '../../../dev-scripts/corpus-root.mjs';
@@ -168,7 +168,7 @@ describe('wire-format corpus — defect lists (WIRE_FORMAT §29)', () => {
     } else {
       expect(got.length, `${f.id}: a fixture without expectedDefects holds one defect`).toBe(1);
       expect(got[0]!.code).toBe(f.expectedErrorCode);
-      expect(got[0]!.path.startsWith(f.expectedPath ?? '$')).toBe(true);
+      expect(pathExtends(got[0]!.path, f.expectedPath ?? '$')).toBe(true);
     }
     const single = decodeNode(input);
     expect(single.ok).toBe(false);
@@ -183,7 +183,7 @@ describe('wire-format corpus — reject fixtures surface the F# error code + pat
     expect(decoded.ok).toBe(false);
     if (!decoded.ok) {
       expect(decoded.error.code).toBe(f.expectedErrorCode);
-      expect(decoded.error.path.startsWith(f.expectedPath ?? '$')).toBe(true);
+      expect(pathExtends(decoded.error.path, f.expectedPath ?? '$')).toBe(true);
 
       // Phase 1073 — the ruled bare-enum reject-path spelling, pinned.
       //
@@ -260,7 +260,7 @@ describe('wire-format corpus — envelope/tolerance (WIRE_FORMAT.md §15) parity
       expect(out.ok).toBe(false);
       if (!out.ok) {
         expect(out.error.code).toBe(f.expectedErrorCode);
-        expect(out.error.path.startsWith(f.expectedPath ?? '$')).toBe(true);
+        expect(pathExtends(out.error.path, f.expectedPath ?? '$')).toBe(true);
       }
     },
   );
@@ -304,7 +304,7 @@ describe('wire-format corpus — elicitation envelope (WIRE_FORMAT.md §18) pari
       expect(out.ok).toBe(false);
       if (!out.ok) {
         expect(out.error.code).toBe(f.expectedErrorCode);
-        expect(out.error.path.startsWith(f.expectedPath ?? '$')).toBe(true);
+        expect(pathExtends(out.error.path, f.expectedPath ?? '$')).toBe(true);
       }
     },
   );
@@ -327,7 +327,7 @@ describe('wire-format corpus — elicitation envelope (WIRE_FORMAT.md §18) pari
       expect(out.ok).toBe(false);
       if (!out.ok) {
         expect(out.error.code).toBe(f.expectedErrorCode);
-        expect(out.error.path.startsWith(f.expectedPath ?? '$')).toBe(true);
+        expect(pathExtends(out.error.path, f.expectedPath ?? '$')).toBe(true);
       }
     },
   );
