@@ -731,6 +731,21 @@ rule change in this surface is fuaran-core Phase 642: a capability states what i
   0.26.2 and `@fuaran-ui/theme-manifest` 0.13.2 are range-only patches (their published ranges exclude the new
   minors). The starter template's pins follow `schema` 0.29.0, `ui` 0.29.0 and `renderer` 0.29.2.
 
+### Rides `@fuaran-ui/ops` 0.35.0 — a member is kept where a hand-written reader decodes a closed table (Phase 2908)
+
+_Unreleased: `ops` 0.35.0 is a minor ahead of the newest tag, `v0.33.6`, and untagged, and this change is of the
+additive class it already carries, so it rides it. No other package moves._
+
+**Recorded behaviour change, additive on the wire.** An object this host's own codec decodes against a closed table
+is an ordinary position of `WIRE_FORMAT.md` §15.8 (ruled 2026-11-29), though `idl.json` types its member `hosted` or
+by a type parameter: a `Binding` or `TextSource` case in a form-field or filter `value`; a `Local` binding's
+`flushOn`, `codec` and `initialFrom`; a `Static` option, source or suggestion row (`SelectOption`, `MapMarker`) and
+its labels; an `I18n` argument written as a binding; and a `Range` or `DateTimeRange` value, bare, bound, or a
+`State` default. An undeclared member there was dropped on re-encode; it is now kept, through the same slot and walk
+as every other position. Each of those readers records the table it decoded the object against. The hosted slot is
+unchanged: a `Transform` or `Expr` binding, and everything inside one, keeps the column codec's rule. A document
+with no undeclared member decodes and encodes exactly as before. No exported type, function or signature moves.
+
 ### `@fuaran-ui/schema` 0.30.0, `@fuaran-ui/ops` 0.35.0, `@fuaran-ui/ui` 0.30.0 — an undeclared member is kept on re-encode (Phase 2881)
 
 _Unreleased: minors ahead of the newest tag, `v0.33.6`, which published `schema` 0.29.0, `ops` 0.34.0 and `ui`
@@ -785,6 +800,18 @@ are not walked; §8.1 leaves them unstated. No type or signature moves, and the 
 0.30.0 draft. `packages/conformance/test/validate-corpus.test.ts` runs the corpus vectors that pin it
 (`validate-duplicate-id-between-the-document-and-a-slot-argument`, `validate-duplicate-id-between-two-slot-arguments`,
 `validate-switch-empty-statekey-in-a-slot-argument`); all three were red before the change.
+
+### Rides `@fuaran-ui/ops` 0.35.0 and `@fuaran-ui/conformance` 0.30.6 — `exportable`'s near misses are refused (Phase 2902)
+
+_Unreleased: `ops` 0.35.0 is a minor and `conformance` 0.30.6 a patch ahead of the newest tag, `v0.33.6`, and both are
+untagged, so this rides them._
+
+**No exported type, function or signature moves.** The decoder refuses `export`, `exportable_csv` and `downloadable` on
+a `DataGrid` by name, as `WRONG_TYPE` at `$.kind.<name>` naming `exportable`, the way it already refuses `currentPage`
+or `behaviour` (WIRE_FORMAT §3.1's near-miss table, which now lists them). Until now this host decoded a grid carrying
+one of them and dropped the member, so an `export: true` rendered a grid with no export control while the reference host
+refused the same bytes. A grid carrying none of the three decodes exactly as before. The bundled snapshot is re-synced
+with the three `reject-nearmiss-grid-*` vectors that pin it and the schema that forbids them.
 
 ### Rides `@fuaran-ui/conformance` 0.30.6 — the snapshot follows the style and `FragmentDecl` kept-member vectors (Phase 2893)
 
