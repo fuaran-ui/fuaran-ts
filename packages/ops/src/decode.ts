@@ -27,6 +27,7 @@ import {
   NODE_KIND_GROUPS,
   NODE_KIND_NAMES,
   RECORD_FIELDS,
+  UNION_CASES,
   defaultValue,
   wireRows,
   controlValueDefaults,
@@ -760,6 +761,12 @@ class LoggedFields implements ReadonlyMap<string, JsonAst> {
   node = false;
   /** The canonical case a lenient `$type` spelling decoded as, when it differs. */
   tag: string | undefined = undefined;
+  /**
+   * The closed table a hand-written reader decoded this object against, where
+   * the generated table types its position `hosted` or by a type parameter
+   * (Phase 2908, ruled 2026-11-29: such an object is an ordinary position).
+   */
+  shape: readonly FieldRow[] | undefined = undefined;
   /** Each member read under a lenient alias, to the declared member it spells. */
   readonly aliases = new Map<string, string>();
   private readonly children = new Map<string, JsonAst>();
@@ -907,6 +914,30 @@ const decodedAs = <T extends { readonly kind: string }>(j: JsonAst, r: R<T>): R<
   return r;
 };
 
+/** The `Binding` cases, by name: the table its hand-written reader decodes each against. */
+const BINDING_CASES: Readonly<Record<string, readonly FieldRow[]>> = UNION_CASES.Binding;
+
+/**
+ * The hosted slot (§15.8, §3.6.26): a `Transform` binding and an `Expr` binding
+ * are decoded by the column codec, which keeps its own rule, so neither is
+ * recorded below a hosted position and the walk descends neither's hosted members.
+ */
+const HOSTED_SLOT_ROWS: ReadonlySet<readonly FieldRow[]> = new Set([
+  BINDING_CASES['Transform']!,
+  BINDING_CASES['Expr']!,
+]);
+
+/**
+ * Record, on a successful read, that a hand-written reader decoded `j` against
+ * `rows`, a closed table: at a position the generated table types `hosted` or by
+ * a type parameter, the kept-member walk reads the object against it (Phase 2908).
+ */
+const readAgainst = <T>(j: JsonAst, rows: readonly FieldRow[] | undefined, r: R<T>): R<T> => {
+  if (r.ok && rows !== undefined && j.kind === 'JObject' && j.fields instanceof LoggedFields)
+    j.fields.shape = rows;
+  return r;
+};
+
 /**
  * The kept members of `root` (a node's object, or a decoded op's), by path
  * inside it, against `rootRows`, its declared shape. Nothing is kept from a
@@ -923,10 +954,13 @@ const keptUnder = (root: JsonAst, rootRows: readonly FieldRow[] | undefined): Ke
   ): void => {
     if (rows === undefined && !m.whole && m.read.size === 0) return;
     const declared = rows === undefined ? undefined : rowsOf(rows);
+    const hostedSlot = rows !== undefined && HOSTED_SLOT_ROWS.has(rows);
     for (const [k, v] of m.members()) {
       const here = [...at, k];
       const spelt = m.aliases.get(k);
       const t = declared?.get(k) ?? (spelt === undefined ? undefined : declared?.get(spelt));
+      // The hosted slot keeps the column codec's rule (§15.8): its hosted members are not walked.
+      if (t !== undefined && hostedSlot && t.$type === 'hosted') continue;
       if (t !== undefined) value(here, t, v);
       // A table entry chosen by its `$type` declares the discriminator.
       else if (k === '$type' && declared !== undefined) continue;
@@ -936,16 +970,21 @@ const keptUnder = (root: JsonAst, rootRows: readonly FieldRow[] | undefined): Ke
   };
 
   const value = (at: readonly KeptPathSegment[], t: IdlType, j: JsonAst): void => {
+    const handRead = t.$type === 'hosted' || t.$type === 'var';
     if (j.kind === 'JArray') {
       if (t.$type === 'list') j.items.forEach((x, i) => value([...at, i], t.of, x));
+      else if (handRead) j.items.forEach((x, i) => value([...at, i], t, x));
       return;
     }
     if (j.kind !== 'JObject' || !(j.fields instanceof LoggedFields) || j.fields.node) return;
     const m = j.fields;
     if (isShaped(t)) object(at, m, declaredShape(t, tagOf(m)));
     else if (t.$type === 'map') for (const [k, v] of m.members()) value([...at, k], t.values, v);
-    // Otherwise a node, a hosted slot, a rule-12 payload, a closure or a type
-    // parameter: nothing to walk.
+    // At a `hosted` member or a type parameter, the table a hand-written reader
+    // decoded the object against, when one did (`readAgainst`).
+    else if (handRead && m.shape !== undefined) object(at, m, m.shape);
+    // Otherwise a node, a hosted slot, a rule-12 payload, a closure, or a value
+    // no reader decoded against a table: nothing to walk.
   };
 
   // A member read under a name the table does not carry (a lenient alias): its
@@ -3334,12 +3373,29 @@ const decodeExprParams = (
  * the generic behaviour exactly (faithful AST value; `"<opaque>"` fallback);
  * the enumerated slot-typed wrappers below supply the typed pair.
  */
+/**
+ * A `Binding`, recorded against its case's table (`readAgainst`) wherever it
+ * sits, so a case below a `hosted` member or a type parameter keeps its
+ * undeclared members (Phase 2908). The hosted slot's two cases are not recorded.
+ */
 const decodeBinding = (
   w: Walk,
   path: string,
   j: JsonAst,
   parseStatic: Decoder<unknown> = (_w, _p, v) => ok(decodeAstValue(v)),
   placeholder: unknown = OPAQUE,
+): R<Binding<unknown>> => {
+  const r = decodeBindingCase(w, path, j, parseStatic, placeholder);
+  const rows = r.ok ? BINDING_CASES[r.value.kind] : undefined;
+  return readAgainst(j, rows !== undefined && HOSTED_SLOT_ROWS.has(rows) ? undefined : rows, r);
+};
+
+const decodeBindingCase = (
+  w: Walk,
+  path: string,
+  j: JsonAst,
+  parseStatic: Decoder<unknown>,
+  placeholder: unknown,
 ): R<Binding<unknown>> => {
   // Lenient AI-ingest shape coercion (WIRE_FORMAT.md §3.6): a bare JSON array
   // where a Binding is expected is accepted as `Static` with the array as its
@@ -4084,9 +4140,17 @@ const decodeI18nArgMap = (
       const raw = v.fields.get('value');
       if (tag !== undefined && tag.kind === 'JString' && tag.value === 'Static') {
         if (raw === undefined || raw.kind === 'JNull')
-          return ok<Binding<JsonValue>>({ kind: 'Static', value: null });
-        return andThen(decodeJVal(w, `${argPath}.value`, raw), (lit) =>
-          ok<Binding<JsonValue>>({ kind: 'Static', value: lit }),
+          return readAgainst(
+            v,
+            BINDING_CASES['Static'],
+            ok<Binding<JsonValue>>({ kind: 'Static', value: null }),
+          );
+        return readAgainst(
+          v,
+          BINDING_CASES['Static'],
+          andThen(decodeJVal(w, `${argPath}.value`, raw), (lit) =>
+            ok<Binding<JsonValue>>({ kind: 'Static', value: lit }),
+          ),
         );
       }
       return decodeBinding(w, argPath, v) as R<Binding<JsonValue>>;
@@ -4161,7 +4225,11 @@ const decodeSelectOption = (w: Walk, path: string, j: JsonAst): R<SelectOption> 
   const value = reqField(w, path, fo.value, 'value', 'option value string', requireString);
   const label = reqField(w, path, fo.value, 'label', 'option label TextSource', decodeTextSource);
   if (!value.ok || !label.ok) return failed(value, label);
-  return ok<SelectOption>({ value: value.value, label: label.value });
+  return readAgainst(
+    j,
+    RECORD_FIELDS.SelectOption,
+    ok<SelectOption>({ value: value.value, label: label.value }),
+  );
 };
 
 const parseStaticSelectOptions = (w: Walk, p: string, v: JsonAst): R<unknown> => {
@@ -4200,7 +4268,7 @@ const parseStaticFloatPair = (w: Walk, p: string, v: JsonAst): R<unknown> => {
       const a = requireFloat(w, `${p}.min`, mn);
       const b = requireFloat(w, `${p}.max`, mx);
       if (!a.ok || !b.ok) return failed(a, b);
-      return ok([a.value, b.value] as const);
+      return readAgainst(v, RECORD_FIELDS.RangePair, ok([a.value, b.value] as const));
     }
     return wrongType(p, 'object with min and max numbers');
   }
@@ -4262,7 +4330,7 @@ const parseStaticStringPair = (w: Walk, p: string, v: JsonAst): R<unknown> => {
       const a = requireString(w, `${p}.from`, from);
       const b = requireString(w, `${p}.to`, to);
       if (!a.ok || !b.ok) return failed(a, b);
-      return ordered(a.value, b.value);
+      return readAgainst(v, RECORD_FIELDS.DateTimeRangePair, ordered(a.value, b.value));
     }
     return wrongType(p, 'object with from and to ISO-8601 strings');
   }
@@ -4353,11 +4421,15 @@ const decodeMapMarker = (w: Walk, path: string, j: JsonAst): R<MapMarker> => {
     requireFloat,
   );
   if (!label.ok || !latitude.ok || !longitude.ok) return failed(label, latitude, longitude);
-  return ok<MapMarker>({
-    label: label.value,
-    latitude: latitude.value,
-    longitude: longitude.value,
-  });
+  return readAgainst(
+    j,
+    RECORD_FIELDS.MapMarker,
+    ok<MapMarker>({
+      label: label.value,
+      latitude: latitude.value,
+      longitude: longitude.value,
+    }),
+  );
 };
 
 const parseStaticMarkerSeq = (w: Walk, p: string, v: JsonAst): R<unknown> => {
