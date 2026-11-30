@@ -70,9 +70,9 @@ describe('server semantics', () => {
 
   it('renders a Custom node as an inert labelled placeholder', () => {
     const html = render('custom-1.json');
-    expect(html).toContain('fuaran-custom-placeholder');
-    expect(html).toContain('fuaran-custom-label');
-    expect(html).toContain('fuaran-custom-props');
+    expect(html).toContain('fuaran-kind-custom-placeholder');
+    expect(html).toContain('data-fuaran-custom-module="analytics"');
+    expect(html).toContain('[fuaran:custom analytics.trend-card]');
   });
 
   it('renders Tabs with the ARIA tablist / tab / tabpanel roles', () => {

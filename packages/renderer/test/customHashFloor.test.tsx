@@ -195,7 +195,7 @@ describe('Custom content-hash floor — through the renderer (Phase 1021)', () =
 
     expect(invoked).toEqual([]);
     expect(html).not.toContain('the-registered-renderer');
-    expect(html).toContain('fuaran-custom-placeholder');
+    expect(html).toContain('data-fuaran-custom-hash-mismatch="strict"');
     expect(warn).toHaveBeenCalled();
   });
 
@@ -213,7 +213,7 @@ describe('Custom content-hash floor — through the renderer (Phase 1021)', () =
 
     expect(invoked).toEqual([]);
     expect(html).not.toContain('the-registered-renderer');
-    expect(html).toContain('fuaran-custom-placeholder');
+    expect(html).toContain('data-fuaran-custom-hash-mismatch="strict"');
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('FuaranCustomHashMismatch'));
   });
 
@@ -248,7 +248,7 @@ describe('Custom content-hash floor — through the renderer (Phase 1021)', () =
     );
 
     expect(invoked).toEqual([]);
-    expect(html).toContain('fuaran-custom-placeholder');
+    expect(html).toContain('data-fuaran-custom-hash-mismatch="strict"');
   });
 
   it('omitting the hash entirely is refused under a StrictReplay floor', () => {
@@ -263,7 +263,7 @@ describe('Custom content-hash floor — through the renderer (Phase 1021)', () =
     );
 
     expect(invoked).toEqual([]);
-    expect(html).toContain('fuaran-custom-placeholder');
+    expect(html).toContain('data-fuaran-custom-hash-mismatch="strict"');
     expect(warn).toHaveBeenCalled();
   });
 

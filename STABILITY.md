@@ -147,6 +147,31 @@ end write no record. A grid without the member commits exactly as before. New: `
 `@fuaran-ui/schema` gains `DataGridSpec.editOpKey?: string` (optional, so additive for a consumer that constructs the
 record) and the regenerated structural layer; the bundled corpus snapshot is re-synced.
 
+#### Unreleased — a `Custom` node emits the reference host's markup (Phase 2898; breaking: rendered output)
+
+The `Custom` arm emits the elements the F# reference host's two renderers agree on (its `RenderParity` plans), so a
+page that host server-rendered hydrates here without its `Custom` markup being discarded:
+
+- **The wrapper.** A registered renderer's body is wrapped in
+  `<div class="fuaran-custom-wrapper fuaran-custom-<module>-<component>">` when the node declares exposed ids
+  (`data-fuaran-exposed-node-ids`, space-separated) or the body renders past an ADVISORY hash mismatch
+  (`data-fuaran-custom-hash-mismatch="advisory"`), in that order, and never otherwise. A registry-side absence is not
+  marked.
+- **The unregistered placeholder** is
+  `<div class="fuaran-kind-custom-placeholder fuaran-custom-<module>-<component>" data-fuaran-custom-module data-fuaran-custom-component>[fuaran:custom <module>.<component>]</div>`,
+  replacing the labelled `fuaran-custom-placeholder` / `fuaran-custom-label` / `fuaran-custom-props` form. It is
+  reached BEFORE any hash verdict, so a declared hash an empty registry cannot verify no longer reaches the refusal or
+  `state.onError`.
+- **The strict refusal** (a refused content hash, no `onError`) is
+  `<div class="fuaran-custom-hash-mismatch fuaran-custom-<module>-<component>" data-fuaran-custom-hash-mismatch="strict">`
+  with the text `[fuaran:custom <module>.<component> — content-hash mismatch (StrictReplay)]`. A node declaring
+  `onError` still renders its slot there, as the reference client does.
+
+A registered renderer that THROWS keeps the labelled `fuaran-custom-placeholder` form; it is not one of the reference
+host's planned routes. The reference CSS styles both placeholder class families. Consumer CSS or DOM queries keyed to
+the old labelled placeholder need the new classes. Pinned by `test/customMarkupParity.test.tsx`, whose expected values
+are copied from the reference host's parity tests. Rides the untagged 0.30.1 draft (pre-1.0, see the caveat above).
+
 ### `@fuaran-ui/renderer-server`
 
 The **`renderToHtml` body-fragment output is stable**, subject to the same class-name + ARIA forward-coupling rule as `@fuaran-ui/renderer` – the server renderer is a pure-string twin of the F# `Fuaran.UI.Renderer.Server` that emits the same `fuaran-*` class vocabulary the React client renderer does, with no React and no DOM. This covers:
@@ -157,6 +182,14 @@ The **`renderToHtml` body-fragment output is stable**, subject to the same class
 - The **markdown body**, from `0.10.0`: `DisplayKind.Markdown` renders through the same deterministic renderer the client uses (re-exported here as `toHtml` / `toHtmlWithEgress`), so the emitted bytes are governed by the shared markdown corpus and are byte-identical to the client's for the same source. `test/markdownCorpus.test.tsx` locks both halves — the corpus leg and an end-to-end `renderToHtml` vs `<FuaranRenderer>` comparison over every corpus source.
 
 `@fuaran-ui/schema` + `@fuaran-ui/renderer` are peer dependencies (the latter for its React-free `/sanitize` and `/markdown` subpaths + the packaged reference CSS); `react` / `react-dom` are **not** runtime dependencies, and as of `0.10.0` the package declares **no runtime dependencies at all**. The HTML-escaping floor (`escapeText` / `escapeAttr`) and the binding / class-name helpers are re-exported for hosts.
+
+#### Unreleased — a `Custom` node emits the reference host's placeholder (Phase 2898; breaking: rendered output)
+
+The server twin of the `@fuaran-ui/renderer` note above: every `Custom` node (this tier has no registry seam) emits
+the reference host's identity-only placeholder, byte for byte the React client's unregistered placeholder, and the
+§25.4 carded degradation keeps those identity attributes before `data-fuaran-custom-card`, as the reference server
+does. The uncarded placeholder no longer carries a `fuaran-custom-label` / `fuaran-custom-props` child. Pinned by
+`test/customMarkupParity.test.ts`. Rides the untagged 0.27.1 draft.
 
 #### `0.27.0` — a bound grid is the reference server renderer's table (breaking: rendered output)
 
