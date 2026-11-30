@@ -19,12 +19,35 @@ import type { Node } from '@fuaran-ui/schema';
 import type { BindingSources } from '../src/index.js';
 import { FuaranRenderer, type FuaranRuntime } from '../src/index.js';
 import { cellOfEntry, gridEditRecordKey, gridEditRecordOf } from '../src/gridEditRecord.js';
+import {
+  editRowsInSourceOrder,
+  sortIndexedByDescriptor,
+  sortRowsByDescriptor,
+} from '../src/render/Visualisation.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 /** The F# twin's literal, byte for byte. */
 const RECORD =
   '{"$type":"GridEdit","key":"orders","op":{"$type":"setCell","col":"qty","row":1,"value":{"$type":"Int","v":21}},"rowKeyField":"id"}';
+
+/**
+ * The F# twin's rows literal (Phase 2900): one sorted edit (display index 2,
+ * row "b", qty 21) writes the rows back in SOURCE order with one cell changed.
+ */
+const ROWS_AFTER_SORTED_EDIT = '[{"id":"a","qty":5},{"id":"b","qty":21},{"id":"c","qty":9}]';
+
+/** JSON with object members in ordinal order, the F# canonical writer's order. */
+const canonical = (v: unknown): string =>
+  JSON.stringify(v, (_k, x: unknown) =>
+    x !== null && typeof x === 'object' && !Array.isArray(x)
+      ? Object.fromEntries(
+          Object.entries(x as Record<string, unknown>).sort(([a], [b]) =>
+            a < b ? -1 : a > b ? 1 : 0,
+          ),
+        )
+      : x,
+  );
 
 /** Source order a, b, c; sorted by qty descending the grid shows c, a, b. */
 const rows = [
@@ -118,6 +141,40 @@ describe('a declared grid edit is written as its GridEdit record (Phase 2750)', 
     const declared = await edit(gridWire({ editOpKey: 'orders.edits' }), 2, '21');
     expect(plain.map(([k]) => k)).toEqual(['orders']);
     expect(plain[0]![1]).toEqual(declared[1]![1]);
+  });
+
+  it('an edit under a sort changes that cell and leaves the stored row order unchanged (Phase 2900)', async () => {
+    for (const extra of [{}, { editOpKey: 'orders.edits' }]) {
+      const calls = await edit(gridWire(extra), 2, '21');
+      const written = calls.find(([k]) => k === 'orders');
+      // The F# twin's rows literal, byte for byte.
+      expect(canonical(written?.[1])).toBe(ROWS_AFTER_SORTED_EDIT);
+      // And the record, where declared, addresses the same row (source index 1).
+      const record = calls.find(([k]) => k === 'orders.edits');
+      if (record !== undefined) expect((record[1] as { op: { row: number } }).op.row).toBe(1);
+      if (root) act(() => root!.unmount());
+      container?.remove();
+      root = undefined;
+      container = undefined;
+    }
+  });
+
+  it('the indexed sort is the sort, and with no sort the write is the source as before (Phase 2900)', () => {
+    const columns = [{ field: 'qty', kind: { kind: 'Text' }, label: 'Qty' }] as never[];
+    const descriptors: (readonly [number, 'asc' | 'desc'] | undefined)[] = [
+      undefined,
+      [0, 'asc'],
+      [0, 'desc'],
+      [5, 'asc'],
+    ];
+    for (const d of descriptors) {
+      const indexed = sortIndexedByDescriptor(columns, d, rows);
+      expect(indexed.map(([, r]) => r)).toEqual(sortRowsByDescriptor(columns, d, rows));
+      for (const [i, r] of indexed) expect(rows[i]).toBe(r);
+    }
+    expect(editRowsInSourceOrder(undefined, (r) => r, rows)).toEqual(rows);
+    const edited = editRowsInSourceOrder(1, (r) => ({ ...(r as object), qty: 21 }), rows);
+    expect(canonical(edited)).toBe(ROWS_AFTER_SORTED_EDIT);
   });
 
   it('a grid whose destination is not its own State source writes no record', async () => {

@@ -151,7 +151,11 @@ const renderGrid = <TMsg,>(
   // `defaultSort` fills only the not-yet-sorted case. Parity-locked with F#
   // `BindingResolver.effectiveSortDescriptor`.
   const sortDescriptor = effectiveSortDescriptor(spec.sortStateKey, spec.defaultSort, ctx.sources);
-  const rows = sortRowsByDescriptor(spec.columns, sortDescriptor, resolvedRows);
+  // Phase 2900 — the sort is a VIEW: each displayed row carries its index in
+  // `resolvedRows`, so a writer that changes rows addresses the source and
+  // writes them back in the order the source holds. Parity-locked with F#.
+  const displayed = sortIndexedByDescriptor(spec.columns, sortDescriptor, resolvedRows);
+  const rows = displayed.map(([, r]) => r);
   // Phase 862 — `pageStateKey` + `pageSize`: the grid shows one page at a time
   // and owns the pager that moves between them. `hostPages` is the source-shape
   // rule (a `Query` depending on the page key returns the page itself), in
@@ -218,7 +222,8 @@ const renderGrid = <TMsg,>(
   // Parity-locked with the F# renderer's `editCommit`.
   const editTarget = editDestination(spec.editable, spec.editStateKey, spec.source);
   // Phase 2750 — the edit RECORD (`editOpKey`): beside the whole-rows write,
-  // which does not change, the committed cell edit as its `GridEdit` payload,
+  // and addressing the same source row it changes (Phase 2900), the committed
+  // cell edit as its `GridEdit` payload,
   // only where the destination is the grid's own `State` source. The op is
   // applied first; a refusal makes NEITHER write. The record goes first, on the
   // route a tree-originated `SetState` takes (the transfer record's).
@@ -228,10 +233,14 @@ const renderGrid = <TMsg,>(
     editTarget === undefined
       ? undefined
       : (rowIndex, field, value) => {
-          const absolute = rowOffset + rowIndex;
+          // Phase 2900 — the edited row addressed by its SOURCE index; the
+          // rows are written back in source order, so the sort stays a view.
+          const sourceRow = displayed[rowOffset + rowIndex]?.[0];
           const writeRows = (): void => {
-            const newRows = rows.map((row, i) =>
-              i === absolute ? updateRowField(row, field, value) : row,
+            const newRows = editRowsInSourceOrder(
+              sourceRow,
+              (row) => updateRowField(row, field, value),
+              resolvedRows,
             );
             writeBackTo(ctx, editTarget, newRows as unknown as JsonValue);
           };
@@ -243,9 +252,7 @@ const renderGrid = <TMsg,>(
             writeRows();
             return;
           }
-          const edited = rows[absolute];
-          const sourceRow = edited === undefined ? -1 : resolvedRows.indexOf(edited);
-          if (sourceRow < 0) return;
+          if (sourceRow === undefined) return;
           const record = gridEditRecordOf(
             editTarget.key,
             spec.rowKeyField,
@@ -1143,18 +1150,22 @@ const compareCells = (a: CellValue, b: CellValue): number => {
 // its callers have always imported it.
 export { dataFieldOf };
 
-export const sortRowsByDescriptor = <TMsg,>(
+// The one sort, generic over what carries the row, so the plain view and the
+// indexed view (Phase 2900) are the same ordering rather than two that agree.
+// Parity-locked with F# `GridModel.sortByDescriptorOn`.
+const sortByDescriptorOn = <TMsg, T>(
+  rowOf: (item: T) => unknown,
   columns: readonly ColumnErased<TMsg>[],
   descriptor: readonly [number, SortDirection] | undefined,
-  rows: readonly unknown[],
-): readonly unknown[] => {
-  if (descriptor === undefined) return rows;
+  items: readonly T[],
+): readonly T[] => {
+  if (descriptor === undefined) return items;
   const [colIndex, direction] = descriptor;
   const col = columns[colIndex];
   // Phase 1909 — an action column sorts nothing, whatever field it declares.
   const field = col === undefined ? undefined : dataFieldOf(col);
-  if (field === undefined) return rows;
-  const keyed = rows.map((r) => [projectRowFieldValue(r, field), r] as const);
+  if (field === undefined) return items;
+  const keyed = items.map((x) => [projectRowFieldValue(rowOf(x), field), x] as const);
   keyed.sort(([ka], [kb]) => {
     if (ka.kind === 'Empty' && kb.kind === 'Empty') return 0;
     if (ka.kind === 'Empty') return 1;
@@ -1162,8 +1173,47 @@ export const sortRowsByDescriptor = <TMsg,>(
     const c = compareCells(ka, kb);
     return direction === 'asc' ? c : -c;
   });
-  return keyed.map(([, r]) => r);
+  return keyed.map(([, x]) => x);
 };
+
+export const sortRowsByDescriptor = <TMsg,>(
+  columns: readonly ColumnErased<TMsg>[],
+  descriptor: readonly [number, SortDirection] | undefined,
+  rows: readonly unknown[],
+): readonly unknown[] => sortByDescriptorOn((r: unknown) => r, columns, descriptor, rows);
+
+/**
+ * Phase 2900 — the sort as a VIEW: the rows in the order the descriptor
+ * displays them, each beside its index in `rows`, the order the source holds
+ * them in. It is the same sort `sortRowsByDescriptor` performs, so the display
+ * order and the index that addresses a displayed row in the source cannot
+ * disagree. Parity-locked with F# `GridModel.sortIndexedByDescriptor`.
+ */
+export const sortIndexedByDescriptor = <TMsg,>(
+  columns: readonly ColumnErased<TMsg>[],
+  descriptor: readonly [number, SortDirection] | undefined,
+  rows: readonly unknown[],
+): readonly (readonly [number, unknown])[] =>
+  sortByDescriptorOn(
+    ([, r]: readonly [number, unknown]) => r,
+    columns,
+    descriptor,
+    rows.map((r, i) => [i, r] as const),
+  );
+
+/**
+ * Phase 2900 — a cell edit's whole-rows write, in SOURCE order: the row at
+ * `sourceRow` is replaced by `update(row)` and every other row, and the order
+ * the source holds them in, is written back as it was. A sort is a view, so an
+ * edit made under one changes the cell and nothing else, and the rows written
+ * and a `GridEdit` record addressing the same source index describe the same
+ * row. Parity-locked with F# `GridModel.editRowsInSourceOrder`.
+ */
+export const editRowsInSourceOrder = (
+  sourceRow: number | undefined,
+  update: (row: unknown) => unknown,
+  sourceRows: readonly unknown[],
+): unknown[] => sourceRows.map((row, i) => (i === sourceRow ? update(row) : row));
 
 // Phase 425 — the row-field projection contract (parity-locked with F# `projectRowFieldValue`):
 // read a named property off a row object and coerce it to a `CellValue`. Missing field → Empty.
