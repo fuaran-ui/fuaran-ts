@@ -16,6 +16,7 @@ import type {
   ClipboardEvent,
   DragEvent,
   KeyboardEvent,
+  PointerEvent as ReactPointerEvent,
   ReactElement,
   ReactNode,
 } from 'react';
@@ -39,7 +40,25 @@ import type {
   Orientation,
   SelectOption,
   SelectSpec,
+  CurveKnot,
+  CurveMethod,
+  CurveScale,
 } from '@fuaran-ui/schema';
+import { readKnots } from '@fuaran-ui/schema';
+import {
+  curveFigure,
+  curveFromView,
+  curveHeight,
+  curveKeyIntent,
+  curveKnotLabel,
+  curvePad,
+  curvePath,
+  curveToView,
+  curveValueText,
+  curveWidth,
+  moveKnot,
+  shownKnots,
+} from '../curveModel.js';
 
 import {
   asArray,
@@ -716,6 +735,32 @@ const renderFormControl = <TMsg,>(ctx: RenderContext<TMsg>, field: FormField<TMs
           tokens={asArray<string>(tryResolve(ctx.sources, k.value) ?? [])}
           commit={(next) => {
             handle(tokensOnChange, k.value, next as unknown as JsonValue, next);
+          }}
+        />
+      );
+    }
+    // Phase 2755 — the curve input: knot handles over the drawn curve, and the
+    // table of figures beside it (WIRE_FORMAT.md §3.6.39). Every judgement is in
+    // `curveModel`, shared with the server renderer; the component holds the
+    // pointer drag and the keys. The value is written back WHOLE on every move,
+    // as the `[[x, y], …]` array a pipeline's knot parameter reads.
+    case 'Curve': {
+      const curveOnChange = k.onChange;
+      const read = readKnots(tryResolve(ctx.sources, k.value));
+      const knots = shownKnots(k.x, k.y, 'knots' in read ? read.knots : []);
+      const writable = curveOnChange !== undefined || isWriteBackTarget(k.value);
+      return (
+        <CurveControl
+          fieldId={field.id}
+          label={renderText(ctx.sources, field.label)}
+          method={k.method}
+          xs={k.x}
+          ys={k.y}
+          knots={knots}
+          writable={writable}
+          commit={(next) => {
+            const stored = next.map(([x, y]) => [x, y]);
+            handle(curveOnChange, k.value, stored as unknown as JsonValue, next);
           }}
         />
       );
@@ -1543,6 +1588,154 @@ const renderFileUpload = <TMsg,>(
     <label className="fuaran-file-upload">{children}</label>
   );
 };
+
+// ─── `Curve` (Phase 2755) ────────────────────────────────────────────────────
+
+/** The pointer's position in the plot's drawing units, read off the handle's owning `<svg>`. */
+const pointerInView = (e: ReactPointerEvent<SVGCircleElement>): CurveKnot => {
+  const svg = e.currentTarget.ownerSVGElement;
+  const r = (svg ?? e.currentTarget).getBoundingClientRect();
+  return [
+    ((e.clientX - r.left) / r.width) * curveWidth,
+    ((e.clientY - r.top) / r.height) * curveHeight,
+  ];
+};
+
+/**
+ * The curve control. A press on a knot CAPTURES the pointer on that handle, so
+ * every move until release is delivered to it — the capture is the drag's state,
+ * held by the browser, and the component needs no hook. Every write goes through
+ * `moveKnot`'s clamp, so neither the drag, the keys nor the table can break the
+ * knot rule.
+ */
+function CurveControl({
+  fieldId,
+  label,
+  method,
+  xs,
+  ys,
+  knots,
+  writable,
+  commit,
+}: {
+  fieldId: string;
+  label: string;
+  method: CurveMethod;
+  xs: CurveScale;
+  ys: CurveScale;
+  knots: readonly CurveKnot[];
+  writable: boolean;
+  commit: (next: readonly CurveKnot[]) => void;
+}): ReactElement {
+  const n = knots.length;
+  const apply = (next: readonly CurveKnot[] | undefined): void => {
+    if (next !== undefined && JSON.stringify(next) !== JSON.stringify(knots)) commit(next);
+  };
+  return (
+    <span className="fuaran-curve" data-fuaran-field={fieldId}>
+      <span className="fuaran-curve-drawing">
+        <svg
+          className="fuaran-curve-plot"
+          viewBox={`0 0 ${curveWidth} ${curveHeight}`}
+          role="group"
+          aria-label={label === '' ? undefined : label}
+        >
+          <rect
+            className="fuaran-curve-frame"
+            x={curvePad}
+            y={curvePad}
+            width={curveWidth - 2 * curvePad}
+            height={curveHeight - 2 * curvePad}
+          />
+          <path className="fuaran-curve-line" d={curvePath(method, xs, ys, knots)} />
+          {knots.map((p, k) => {
+            const [px, py] = curveToView(xs, ys, p);
+            return writable ? (
+              <circle
+                key={k}
+                className="fuaran-curve-knot"
+                cx={px}
+                cy={py}
+                r={6}
+                role="slider"
+                tabIndex={0}
+                aria-label={curveKnotLabel(label, k, n)}
+                aria-valuemin={ys.min}
+                aria-valuemax={ys.max}
+                aria-valuenow={p[1]}
+                aria-valuetext={curveValueText(p)}
+                onKeyDown={(e) => {
+                  const next = curveKeyIntent(xs, ys, knots, k, e.key);
+                  if (next === undefined) return;
+                  // Only OUR keys are swallowed: Tab and the host's chords pass through.
+                  e.preventDefault();
+                  apply(next);
+                }}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                }}
+                onPointerMove={(e) => {
+                  if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                  apply(moveKnot(xs, ys, knots, k, curveFromView(xs, ys, pointerInView(e))));
+                }}
+              />
+            ) : (
+              <circle key={k} className="fuaran-curve-knot" cx={px} cy={py} r={5} />
+            );
+          })}
+        </svg>
+      </span>
+      <table className="fuaran-curve-table">
+        <thead>
+          <tr>
+            <th scope="col">x</th>
+            <th scope="col">y</th>
+          </tr>
+        </thead>
+        <tbody>
+          {knots.map((p, k) => (
+            <tr key={k}>
+              {(['x', 'y'] as const).map((axis) => {
+                const scale = axis === 'x' ? xs : ys;
+                const v = axis === 'x' ? p[0] : p[1];
+                return (
+                  <td key={axis}>
+                    <input
+                      className="fuaran-form-input fuaran-curve-figure"
+                      type="number"
+                      min={scale.min}
+                      max={scale.max}
+                      step="any"
+                      aria-label={`${curveKnotLabel(label, k, n)}, ${axis}`}
+                      data-fuaran-curve-knot={k}
+                      data-fuaran-curve-axis={axis}
+                      value={curveFigure(v)}
+                      readOnly={!writable}
+                      onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                        const parsed = Number(e.target.value);
+                        if (!writable || e.target.value === '' || !Number.isFinite(parsed)) return;
+                        apply(
+                          moveKnot(
+                            xs,
+                            ys,
+                            knots,
+                            k,
+                            axis === 'x' ? [parsed, p[1]] : [p[0], parsed],
+                          ),
+                        );
+                      }}
+                    />
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </span>
+  );
+}
 
 // ─── `Tokens` (Phase 1121) ───────────────────────────────────────────────────
 //

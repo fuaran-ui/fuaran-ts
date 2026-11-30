@@ -31,6 +31,11 @@ import {
   defaultValue,
   wireRows,
   controlValueDefaults,
+  checkKnots,
+  isCurveScale,
+  seededCurve,
+  type CurveKnot,
+  type CurveScale,
   defaults,
   projectSelectionField,
   MAX_EXPR_NODES,
@@ -1214,6 +1219,9 @@ const decodeTrackKind = enumOf('TrackKind');
 const decodeTextDirection = enumOf('TextDirection');
 
 const decodeDateTimeVariant = enumOf('DateTimeVariant');
+
+// Phase 2755 — a `Curve` field's method: `Interpolate`'s own `kind` tags.
+const decodeCurveMethod = enumOf('CurveMethod');
 
 /**
  * Phase 1811 — the `variant` of a `DateTime` / `DateTimeRange` field, read through the §16
@@ -4381,6 +4389,32 @@ const parseStaticStringList = (w: Walk, p: string, v: JsonAst): R<unknown> => {
 const decodeBindingStringList = (w: Walk, p: string, j: JsonAst): R<Binding<readonly string[]>> =>
   decodeBinding(w, p, j, parseStaticStringList, [OPAQUE]) as R<Binding<readonly string[]>>;
 
+// Phase 2755 — a `Curve` field's knot list. A `Static` literal is held to the
+// compute layer's knot rule HERE, every refusal reported at the value slot with
+// the rule's own sentence: a member that is not a pair of numbers is the same
+// mistake as two knots out of order (a value no `Interpolate` reads), so it is
+// one refusal at one path rather than a type error at an element.
+const parseStaticKnots = (w: Walk, p: string, v: JsonAst): R<unknown> => {
+  const refused = (why: string): R<never> =>
+    wrongType(p, `a knot list an Interpolate accepts (${why})`);
+  if (v.kind !== 'JArray') return refused('a knot list is an array of [x, y] pairs');
+  const knots: CurveKnot[] = [];
+  for (let k = 0; k < v.items.length; k++) {
+    const item = v.items[k]!;
+    if (item.kind !== 'JArray' || item.items.length !== 2)
+      return refused(`knot ${k} is not an [x, y] pair of numbers`);
+    const a = requireFloat(w, p, item.items[0]!);
+    const b = requireFloat(w, p, item.items[1]!);
+    if (!a.ok || !b.ok) return refused(`knot ${k} is not an [x, y] pair of numbers`);
+    knots.push([a.value, b.value]);
+  }
+  const why = checkKnots(knots);
+  return why === undefined ? ok(knots) : refused(why);
+};
+
+const decodeBindingKnots = (w: Walk, p: string, j: JsonAst): R<Binding<readonly CurveKnot[]>> =>
+  decodeBinding(w, p, j, parseStaticKnots, []) as R<Binding<readonly CurveKnot[]>>;
+
 const parseStaticFloatSeq = (w: Walk, p: string, v: JsonAst): R<unknown> => {
   if (v.kind === 'JNull') return ok([]); // pre-429 read-compat: empty list-backed seq boxed to `null`
   if (v.kind === 'JString' && v.value === OPAQUE) return ok([]);
@@ -6040,6 +6074,46 @@ const decodeFormFieldKindCase = (
         allowFreeText: allowFreeText.value,
         value: value.value,
         ...(suggestions.value !== undefined ? { suggestions: suggestions.value } : {}),
+        ...onChangeField,
+      });
+    }
+    case 'Curve': {
+      // Phase 2755 — the curve input (WIRE_FORMAT.md §3.6.39). `x` and `y` are
+      // REQUIRED and each must be a scale (finite ends, `min` below `max`),
+      // refused rather than widened: a control with no extent has nothing to
+      // draw its knots between. A `Static` value is held to `Interpolate`'s own
+      // knot rule by `decodeBindingKnots`; a knot OUTSIDE the scales is a
+      // property of the value, left to the validator and the submission floor.
+      const scale = (name: 'x' | 'y'): R<CurveScale> =>
+        andThen(requireField(path, f, name, 'Curve scale {max, min}'), (sj) =>
+          andThen(requireObject(w, `${path}.${name}`, sj), (sf) => {
+            const min = reqField(w, `${path}.${name}`, sf, 'min', 'float min', requireFloat);
+            const max = reqField(w, `${path}.${name}`, sf, 'max', 'float max', requireFloat);
+            if (!min.ok || !max.ok) return failed(min, max);
+            return isCurveScale(min.value, max.value)
+              ? ok<CurveScale>({ min: min.value, max: max.value })
+              : wrongType(
+                  `${path}.${name}`,
+                  'a scale {max, min} with finite ends and min below max (a curve needs an extent to draw its knots in)',
+                );
+          }),
+        );
+      const method = optField(w, path, f, 'method', decodeCurveMethod);
+      const x = scale('x');
+      const y = scale('y');
+      if (!method.ok || !x.ok || !y.ok) return failed(method, x, y);
+      const value = valueOr(
+        decodeBindingKnots as Decoder<Binding<unknown>>,
+        seededCurve(x.value, y.value),
+        'Curve Binding<knot list> value',
+      ) as R<Binding<readonly CurveKnot[]>>;
+      if (!value.ok) return value;
+      return ok({
+        kind: 'Curve',
+        method: method.value ?? 'linear',
+        value: value.value,
+        x: x.value,
+        y: y.value,
         ...onChangeField,
       });
     }

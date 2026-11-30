@@ -23,6 +23,7 @@ import {
   KIND_FIELDS,
   RECORD_FIELDS,
   controlValueDefaults,
+  seededCurve,
   defaultValue,
   isDecimalCell,
   stateDefaultDeclared,
@@ -1810,6 +1811,25 @@ const formFieldKind = (autoBind: ControlAutoBind, k: FormFieldKind<unknown>): st
         ...valueField(k.value, controlValueDefaults.tokens, (v) => binding(v, staticStringList)),
       );
       return caseObj('Tokens', fields);
+    }
+    case 'Curve': {
+      // Phase 2755 — `method` omits at `linear`; `x` and `y` always ride (they
+      // are the scales). The auto-binding's placeholder is the straight line
+      // across those scales. Ordinal key order: method < onChange < value < x < y.
+      const scale = (s: { readonly min: number; readonly max: number }): string =>
+        jObject([
+          ['max', num(s.max)],
+          ['min', num(s.min)],
+        ]);
+      const staticKnots = (v: readonly (readonly [number, number])[]): string =>
+        jArray(v.map(([x, y]) => jArray([num(x), num(y)])));
+      const fields: Field[] = [];
+      if (k.method !== 'linear') fields.push(['method', str(k.method)]);
+      fields.push(...handlerField('onChange', k.onChange));
+      fields.push(...valueField(k.value, seededCurve(k.x, k.y), (v) => binding(v, staticKnots)));
+      fields.push(['x', scale(k.x)]);
+      fields.push(['y', scale(k.y)]);
+      return caseObj('Curve', fields);
     }
     case 'Rating': {
       // Phase 1130 — `max` always rides (it is the scale); `allowHalf` omits at

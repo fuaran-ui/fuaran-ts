@@ -137,6 +137,14 @@ import {
   // own, over the shared child enumeration, so the two tiers resolve and
   // rename fragments over the same positions (this tier used to carry a copy).
   collectFragments,
+  curveFigure,
+  curveHeight,
+  curveKnotLabel,
+  curvePad,
+  curvePath,
+  curveToView,
+  curveWidth,
+  shownKnots,
   dataFieldOf,
   drawingSvg,
   gridHostWindows,
@@ -184,6 +192,7 @@ import {
   stylesheetText,
 } from './csp.js';
 import { type Attr, el, escapeText, textEl, voidEl } from './html.js';
+import { readKnots } from '@fuaran-ui/schema';
 import { toHtmlCited } from './markdown.js';
 
 const EM_DASH = '—';
@@ -2345,6 +2354,95 @@ const renderFormControl = (ctx: ServerContext, field: FormField<unknown>): strin
     // positions a reader can choose, not the average; the exact figure rides as
     // `data-fuaran-rating-value` so it is visibly not dropped, and it is NOT
     // claimed as coverage.
+    // Phase 2755 — THE SSR FLOOR FOR A CURVE: the drawing (the method's own
+    // curve through the knots, the knots as plain dots — zero-JS there is no
+    // gesture that moves one) above the table of number inputs that is both the
+    // assistive-technology reading of the value and the form-submittable one.
+    // One `[x, y]` row per knot, each input bounded by its scale. The geometry is
+    // the client control's (`curveModel`), so the two draw the same curve.
+    case 'Curve': {
+      const read = readKnots(tryResolve(ctx.sources, k.value));
+      const knots = shownKnots(k.x, k.y, 'knots' in read ? read.knots : []);
+      const label = renderText(ctx.sources, field.label);
+      const n = knots.length;
+      const dots = knots
+        .map((p) => {
+          const [px, py] = curveToView(k.x, k.y, p);
+          return el('circle', [
+            ['class', 'fuaran-curve-knot'],
+            ['cx', curveFigure(px)],
+            ['cy', curveFigure(py)],
+            ['r', '5'],
+          ]);
+        })
+        .join('');
+      const svg = el(
+        'svg',
+        [
+          ['class', 'fuaran-curve-plot'],
+          ['viewBox', `0 0 ${curveWidth} ${curveHeight}`],
+          ['aria-hidden', 'true'],
+          ['focusable', 'false'],
+        ],
+        el('rect', [
+          ['class', 'fuaran-curve-frame'],
+          ['x', String(curvePad)],
+          ['y', String(curvePad)],
+          ['width', String(curveWidth - 2 * curvePad)],
+          ['height', String(curveHeight - 2 * curvePad)],
+        ]) +
+          el('path', [
+            ['class', 'fuaran-curve-line'],
+            ['d', curvePath(k.method, k.x, k.y, knots)],
+          ]) +
+          dots,
+      );
+      const cell = (kk: number, axis: 'x' | 'y', v: number): string => {
+        const scale = axis === 'x' ? k.x : k.y;
+        return el(
+          'td',
+          [],
+          voidEl('input', [
+            ['class', 'fuaran-form-input fuaran-curve-figure'],
+            ['type', 'number'],
+            ['name', `${field.id}[${kk}][${axis}]`],
+            ['min', curveFigure(scale.min)],
+            ['max', curveFigure(scale.max)],
+            ['step', 'any'],
+            ['aria-label', `${curveKnotLabel(label, kk, n)}, ${axis}`],
+            ['data-fuaran-curve-knot', String(kk)],
+            ['data-fuaran-curve-axis', axis],
+            ['value', curveFigure(v)],
+          ]),
+        );
+      };
+      const table = el(
+        'table',
+        [['class', 'fuaran-curve-table']],
+        el(
+          'thead',
+          [],
+          el(
+            'tr',
+            [],
+            textEl('th', [['scope', 'col']], 'x') + textEl('th', [['scope', 'col']], 'y'),
+          ),
+        ) +
+          el(
+            'tbody',
+            [],
+            knots.map(([x, y], kk) => el('tr', [], cell(kk, 'x', x) + cell(kk, 'y', y))).join(''),
+          ),
+      );
+      return el(
+        'span',
+        [
+          ['class', 'fuaran-curve'],
+          ['data-fuaran-field', field.id],
+        ],
+        el('span', [['class', 'fuaran-curve-drawing']], svg) + table,
+      );
+    }
     case 'Rating': {
       const shown = ratingClamp(k.max, Number(tryResolve(ctx.sources, k.value) ?? 0));
       const starRow = ratingFills(k.max, shown)

@@ -32,6 +32,9 @@ import {
   withDefaults,
 } from '@fuaran-ui/schema';
 import type {
+  CurveKnot,
+  CurveMethod,
+  CurveScale,
   Accessibility,
   Action,
   ApiEndpoint,
@@ -964,6 +967,24 @@ export const formFieldKind = {
     };
   },
   /**
+   * `Curve` (Phase 2755) — a response curve the reader SHAPES by moving its
+   * knots; the value is the knot list an `Interpolate` expression reads through
+   * a named list parameter. Use `rangedNumber` for one quantity the reader
+   * drags, and a `Chart` for a curve the reader only reads.
+   *
+   * `x` and `y` are the declared domain and range (`min` below `max`); the
+   * knots hold to `Interpolate`'s rule — at least two, `x` strictly increasing.
+   */
+  curve<TMsg>(
+    x: CurveScale,
+    y: CurveScale,
+    value: Binding<readonly CurveKnot[]>,
+    onChange: (value: readonly CurveKnot[]) => Action<TMsg>,
+    method: CurveMethod = 'linear',
+  ): FormFieldKind<TMsg> {
+    return { kind: 'Curve', method, value, x, y, onChange };
+  },
+  /**
    * `Rating` (Phase 1130) — a SUBJECTIVE SCORE on a small ordinal scale. Use
    * `rangedNumber` for a numeric QUANTITY the reader reports; a rating is a
    * judgement they give.
@@ -1081,6 +1102,16 @@ export const formFieldKind = {
       ...(suggestions !== undefined ? { suggestions } : {}),
     };
   },
+  /** Handler-free `Curve` (Phase 2755) — writes the WHOLE knot list back on
+   *  every move, the shape a pipeline's knot parameter reads. */
+  curveDeclarative<TMsg>(
+    x: CurveScale,
+    y: CurveScale,
+    value: Binding<readonly CurveKnot[]>,
+    method: CurveMethod = 'linear',
+  ): FormFieldKind<TMsg> {
+    return { kind: 'Curve', method, value, x, y };
+  },
   /** Handler-free `Rating` (Phase 1130) — writes the chosen score back to the
    *  value slot. A rating over a slot the write-back cannot reach is a DISPLAY,
    *  and both renderers emit it as one. */
@@ -1155,6 +1186,16 @@ export const filterField = {
       value: { kind: 'Filter', name },
       ...(suggestions !== undefined ? { suggestions } : {}),
     };
+  },
+  /** Curve chip bound to its own filter key (Phase 2755) — a response curve a
+   *  pipeline reads as its knots. */
+  curve<TMsg>(
+    name: string,
+    x: CurveScale,
+    y: CurveScale,
+    method: CurveMethod = 'linear',
+  ): FormFieldKind<TMsg> {
+    return { kind: 'Curve', method, value: { kind: 'Filter', name }, x, y };
   },
   /** Rating chip bound to its own filter key (Phase 1130) — "at least this
    *  many stars". */

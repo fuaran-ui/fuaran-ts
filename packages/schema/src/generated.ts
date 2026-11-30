@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = 'b71362a5005ced13aa365d0e390016fc243963b6d903f9d0faca7ca1945045f9';
+export const IDL_SHA256 = '85f110c35a5f4085ce7fcf602e704e6179c21a4e7302e43332229e0a379d1548';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -389,6 +389,8 @@ const T_enum_DateTimeVariant = {
   $type: 'enum',
   name: 'DateTimeVariant',
 } as const satisfies IdlType;
+const T_enum_CurveMethod = { $type: 'enum', name: 'CurveMethod' } as const satisfies IdlType;
+const T_record_RangePair = { $type: 'record', name: 'RangePair' } as const satisfies IdlType;
 const T_enum_DateStyle = { $type: 'enum', name: 'DateStyle' } as const satisfies IdlType;
 const T_enum_TimeStyle = { $type: 'enum', name: 'TimeStyle' } as const satisfies IdlType;
 const T_union_HoleValueSpace = {
@@ -442,6 +444,7 @@ export const ENUM_CASES = {
   ChartLegendPosition: ['Top', 'Right', 'Bottom', 'None'],
   ChartXScale: ['Category', 'Temporal'],
   CompareOp: ['eq', 'neq', 'lt', 'lte', 'gt', 'gte'],
+  CurveMethod: ['linear', 'step', 'monotoneCubic'],
   DateStyle: ['Short', 'Medium', 'Long', 'Full'],
   DateTimeVariant: ['Date', 'Time', 'DateTime'],
   DeterminismSource: ['Deterministic', 'Clock', 'Random', 'Network'],
@@ -1852,6 +1855,18 @@ export const UNION_CASES = {
       { name: 'onChange', opt: 'optional', type: T_fn },
       { name: 'suggestions', opt: 'optional', type: T_union_Binding_list_record_SelectOption },
       { name: 'value', opt: 'optional', type: T_hosted },
+    ],
+    Curve: [
+      {
+        name: 'method',
+        opt: 'omitDefault',
+        type: T_enum_CurveMethod,
+        dflt: { $type: 'enum', case: 'linear' },
+      },
+      { name: 'onChange', opt: 'optional', type: T_fn },
+      { name: 'value', opt: 'optional', type: T_hosted },
+      { name: 'x', opt: 'required', type: T_record_RangePair },
+      { name: 'y', opt: 'required', type: T_record_RangePair },
     ],
   },
   Format: {

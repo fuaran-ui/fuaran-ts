@@ -48,6 +48,7 @@ import {
   type RECORD_FIELDS,
 } from './generated.js';
 import type { FieldRow } from './idl.js';
+import type { CurveKnot, CurveScale } from './knots.js';
 
 // ─── Branded primitives ─────────────────────────────────────────────────────
 //
@@ -170,6 +171,12 @@ export type ScrollOrientation = EnumCase<'ScrollOrientation'>;
  * a time of day, or both; the three cases did not move.
  */
 export type DateTimeVariant = EnumCase<'DateTimeVariant'>;
+
+/**
+ * `FormFieldKind.Curve`'s interpolation (Phase 2755): `linear` | `step` | `monotoneCubic`, the
+ * compute layer's own `Interpolate` `kind` tags. Bare-string enum, omitted on the wire at `linear`.
+ */
+export type CurveMethod = EnumCase<'CurveMethod'>;
 
 /**
  * `DisplayKind.Math` presentation mode (Phase 293). `Inline` flows the equation
@@ -2665,6 +2672,27 @@ export type FormFieldKind<TMsg> =
       // not the wire's.
       readonly value: Binding<string>;
       readonly onChange?: (value: string) => Action<TMsg>;
+    }
+  | {
+      // Phase 2755 — a response curve the reader SHAPES by moving its knots,
+      // whose value is the knot list an `Interpolate` expression reads through a
+      // named list parameter. The line an emitter has to hold: a curve the reader
+      // shapes is a `Curve`; a curve the reader only reads is a `Chart`; one
+      // quantity the reader drags is a `RangedNumber` (WIRE_FORMAT.md §3.6.39).
+      readonly kind: 'Curve';
+      // Omits at `linear`. The tokens are `Interpolate`'s own `kind` tags, so the
+      // control and the pipeline reading its value name one method one way.
+      readonly method: CurveMethod;
+      // `[[x, y], …]` in the document's own order — at least two knots, every
+      // coordinate finite, `x` strictly increasing. A `Static` literal that
+      // breaks the rule is `WRONG_TYPE` at the value slot and is refused.
+      readonly value: Binding<readonly CurveKnot[]>;
+      // The declared domain and range, both REQUIRED: a control that draws needs
+      // its two scales, and a scale read off the knots would move under the drag.
+      readonly x: CurveScale;
+      readonly y: CurveScale;
+      // The WHOLE knot list on every move.
+      readonly onChange?: (value: readonly CurveKnot[]) => Action<TMsg>;
     };
 
 /**

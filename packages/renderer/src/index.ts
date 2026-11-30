@@ -186,6 +186,22 @@ export {
 } from './classNames.js';
 export { accessibilityAttributes } from './accessibility.js';
 export { drawingSvg } from './drawingSvg.js';
+// Phase 2755 — the curve control's model, shared with renderer-server's SSR floor.
+export {
+  curveFigure,
+  curveFromView,
+  curveHeight,
+  curveKeyIntent,
+  curveKnotLabel,
+  curvePad,
+  curvePath,
+  curveSlopes,
+  curveToView,
+  curveValueText,
+  curveWidth,
+  moveKnot,
+  shownKnots,
+} from './curveModel.js';
 export { mathMl } from './mathMl.js';
 // Phase 1854 — the deterministic CodeBlock highlighting tier, shared with renderer-server.
 export {
