@@ -1,11 +1,14 @@
 // ============================================================================
 //  @fuaran-ui/renderer/render/Custom — NodeKind.Custom bounded escape (Phase 70).
 //  Dispatches to the per-instance custom-renderer registry, with:
+//    0. an UNREGISTERED renderer is the placeholder, whatever the node declares
+//       (Phase 2898): with no registered body there is nothing to refuse, so
+//       the hash verdict, the refusal and state.onError are not reached.
 //    1. content-hash verification (pre-dispatch), under the HOST'S FLOOR
 //       (`customHash.ts`, Phase 1021): Match / NoTreeHash → render;
 //       RegistryNoHash / MismatchAdvisory → warn + render; MismatchStrict /
-//       Unverifiable → warn + route through state.onError (or placeholder when
-//       absent).
+//       Unverifiable → warn + route through state.onError (or the refusal
+//       element when absent).
 //    2. post-paint DOM walk for declared exposedNodeIds (browser only) — warns
 //       when a declared interior id never appears in the rendered subtree.
 //    3. OnError-routing when the registered React component throws, via a
@@ -15,6 +18,13 @@
 //  live here (`treeHash.strictness === 'StrictReplay' ? … : …`). Strictness is
 //  a host floor a tree may only TIGHTEN; the join lives in `customHash.ts` so
 //  this arm and the reference host reach the same verdict from the same rule.
+//
+//  Phase 2898 — the markup is the reference host's (its `RenderParity` module,
+//  which both of its renderers emit): the wrapper around a registered body
+//  (exposed ids declared, or an advisory mismatch), the unregistered
+//  placeholder and the strict refusal element. A page a server rendered
+//  hydrates here without its Custom markup being discarded. The pinned goldens
+//  are `test/customMarkupParity.test.tsx`.
 // ============================================================================
 
 import { useEffect } from 'react';
@@ -41,6 +51,69 @@ const formatHashMismatchPayload = (
   `{ "kind": "FuaranCustomHashMismatch", "moduleId": "${moduleId}", "componentId": "${componentId}", "expected": "${renderHash(
     expected,
   )}", "actual": "${renderHash(actual)}" }`;
+
+// ─── The reference host's plans (`RenderParity`, Phases 2885 and 2897) ──────
+
+const customClass = (moduleId: string, componentId: string): string =>
+  `fuaran-custom-${moduleId}-${componentId}`;
+
+/** The placeholder for an unregistered renderer: identity only, since this
+ *  tier holds no contract-card store. */
+const CustomPlaceholder = ({
+  moduleId,
+  componentId,
+}: {
+  moduleId: string;
+  componentId: string;
+}): ReactElement => (
+  <div
+    className={`fuaran-kind-custom-placeholder ${customClass(moduleId, componentId)}`}
+    data-fuaran-custom-module={moduleId}
+    data-fuaran-custom-component={componentId}
+  >
+    {`[fuaran:custom ${moduleId}.${componentId}]`}
+  </div>
+);
+
+/** The element in place of a registered body whose content hash is refused. */
+const CustomStrictRefusal = ({
+  moduleId,
+  componentId,
+}: {
+  moduleId: string;
+  componentId: string;
+}): ReactElement => (
+  <div
+    className={`fuaran-custom-hash-mismatch ${customClass(moduleId, componentId)}`}
+    data-fuaran-custom-hash-mismatch="strict"
+  >
+    {`[fuaran:custom ${moduleId}.${componentId} — content-hash mismatch (StrictReplay)]`}
+  </div>
+);
+
+/** The wrapper around a registered body: emitted when the node declares exposed
+ *  ids or the body renders past an ADVISORY mismatch, and never otherwise.
+ *  Exposed ids come first, then the advisory marker. */
+const wrapBody = (
+  moduleId: string,
+  componentId: string,
+  exposedNodeIds: readonly string[],
+  advisoryMismatch: boolean,
+  body: ReactNode,
+): ReactNode => {
+  if (exposedNodeIds.length === 0 && !advisoryMismatch) return body;
+  return (
+    <div
+      className={`fuaran-custom-wrapper ${customClass(moduleId, componentId)}`}
+      {...(exposedNodeIds.length > 0
+        ? { 'data-fuaran-exposed-node-ids': exposedNodeIds.join(' ') }
+        : {})}
+      {...(advisoryMismatch ? { 'data-fuaran-custom-hash-mismatch': 'advisory' } : {})}
+    >
+      {body}
+    </div>
+  );
+};
 
 let counter = 0;
 const correlationId = (): string => {
@@ -70,7 +143,6 @@ function CustomNodeView<TMsg>({
 }): ReactElement {
   const { moduleId, componentId, props, contentHash, exposedNodeIds } = kind;
   const entry = ctx.runtime.registry?.get(moduleId, componentId);
-  const outcome = classifyCustomHashUnder(customHashFloorOf(ctx), contentHash, entry?.contentHash);
 
   // Post-paint exposed-NodeIds verification (browser only; no-op under SSR / .NET parity).
   // Phase 2074 — it runs when what it checks can have changed: the node's
@@ -99,7 +171,18 @@ function CustomNodeView<TMsg>({
     return () => window.clearTimeout(id);
   }, [exposedNodeIds, parentNodeId, entry, runtime]);
 
-  const placeholder = (): ReactElement => {
+  // Phase 2898 — the unregistered check precedes any hash verdict, as on the
+  // reference host: a declared hash an empty registry cannot verify reaches
+  // neither the refusal element nor the `onError` slot.
+  if (entry === undefined) {
+    return <CustomPlaceholder moduleId={moduleId} componentId={componentId} />;
+  }
+  const outcome = classifyCustomHashUnder(customHashFloorOf(ctx), contentHash, entry.contentHash);
+
+  /** A registered renderer that THREW. Not one of the reference host's planned
+   *  routes (it routes a throw through its per-node guard), so this keeps the
+   *  labelled form it always had. */
+  const rendererThrew = (): ReactElement => {
     const propKeys = Object.keys(props).join(', ');
     return (
       <div className="fuaran-custom-placeholder">
@@ -109,10 +192,13 @@ function CustomNodeView<TMsg>({
     );
   };
 
-  const dispatchToRenderer = (): ReactNode => {
-    if (entry === undefined) return placeholder();
+  const dispatchToRenderer = (advisoryMismatch: boolean): ReactNode => {
     const Comp = entry.render;
-    return (
+    return wrapBody(
+      moduleId,
+      componentId,
+      exposedNodeIds,
+      advisoryMismatch,
       <GenericErrorBoundary
         fallback={() => {
           if (state.onError !== undefined) {
@@ -125,23 +211,23 @@ function CustomNodeView<TMsg>({
               }),
             );
           }
-          return placeholder();
+          return rendererThrew();
         }}
       >
         <Comp moduleId={moduleId} componentId={componentId} props={props} />
-      </GenericErrorBoundary>
+      </GenericErrorBoundary>,
     );
   };
 
   /**
    * Refuse the node: warn, then route through `state.onError` when the consumer
-   * supplied one, else the labelled placeholder so the failure stays visible
+   * supplied one, else the reference host's refusal element, so the failure stays visible
    * rather than becoming a blank box. The registered renderer is NOT invoked.
    */
   const refuse = (reason: string): ReactElement => {
     if (ctx.runtime.warn)
       ctx.runtime.warn(
-        formatHashMismatchPayload(moduleId, componentId, contentHash, entry?.contentHash),
+        formatHashMismatchPayload(moduleId, componentId, contentHash, entry.contentHash),
       );
     if (state.onError !== undefined) {
       return (
@@ -157,20 +243,22 @@ function CustomNodeView<TMsg>({
         </>
       );
     }
-    return placeholder();
+    return <CustomStrictRefusal moduleId={moduleId} componentId={componentId} />;
   };
 
   switch (outcome) {
     case 'Match':
     case 'NoTreeHash':
-      return <>{dispatchToRenderer()}</>;
+      return <>{dispatchToRenderer(false)}</>;
     case 'RegistryNoHash':
     case 'MismatchAdvisory':
       if (ctx.runtime.warn)
         ctx.runtime.warn(
-          formatHashMismatchPayload(moduleId, componentId, contentHash, entry?.contentHash),
+          formatHashMismatchPayload(moduleId, componentId, contentHash, entry.contentHash),
         );
-      return <>{dispatchToRenderer()}</>;
+      // Only a MISMATCH is marked, as on the reference host: a registry-side
+      // absence renders unmarked on both of its tiers.
+      return <>{dispatchToRenderer(outcome === 'MismatchAdvisory')}</>;
     case 'MismatchStrict':
       return refuse(
         "the registered renderer's hash differs from the declared ContentHash (StrictReplay)",
