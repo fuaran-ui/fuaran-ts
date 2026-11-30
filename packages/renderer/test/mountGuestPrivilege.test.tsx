@@ -179,7 +179,7 @@ describe('Mount — no seam means UNPRIVILEGED (Phase 1021)', () => {
     expect(html).toContain('fuaran-mount-boundary'); // the guest DID render…
     expect(invoked).toEqual([]); // …and reached nothing.
     expect(html).not.toContain('host-owned-renderer');
-    expect(html).toContain('fuaran-custom-placeholder');
+    expect(html).toContain('fuaran-kind-custom-placeholder');
   });
 
   it('a seam that returns the host runtime grants it — deliberately, and by name', () => {

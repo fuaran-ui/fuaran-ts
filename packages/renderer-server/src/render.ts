@@ -17,8 +17,9 @@
 //      from host-supplied `sources` or the em-dash placeholder.
 //    - client-library visualisations (`Chart` / `Map`) render a deterministic
 //      labelled placeholder, never a blank.
-//    - `Custom` renders the same inert labelled placeholder the client emits when
-//      no renderer is registered (the server ships no registry seam).
+//    - `Custom` renders the reference host's unregistered placeholder, which the
+//      client emits when no renderer is registered (the server ships no
+//      registry seam; Phase 2898).
 //
 //  The host owns the document shell (`<html>` / `<head>` / the `<link>` to the
 //  packaged `@fuaran-ui/renderer/css`); this renderer emits the body fragment.
@@ -3384,25 +3385,26 @@ const renderCustom = (
   contentHash: ContentHash | undefined,
 ): string => {
   // The server ships no custom-renderer registry seam, so a Custom node always
-  // renders the inert labelled placeholder the client emits when no renderer is
-  // registered. The host owns + escapes its own Custom output on the client path.
+  // renders the placeholder the client emits when no renderer is registered.
+  // The host owns + escapes its own Custom output on the client path.
   //
-  // WIRE_FORMAT.md §25.4 — TWO shapes, and the first is byte-for-byte what
-  // shipped before. A host holding no card for this identity emits exactly the
-  // placeholder it always emitted; a host holding one emits the card-derived
-  // degradation. That the uncarded path is untouched is not a courtesy: it is
-  // what makes the obligation safe to declare on a kind every host renders.
+  // Phase 2898 — the placeholder is the reference host's
+  // (`RenderParity.customPlaceholderAttributes` / `customPlaceholderText`), the
+  // attributes in its emission order. Pinned by `test/customMarkupParity.test.ts`.
+  //
+  // WIRE_FORMAT.md §25.4 — TWO shapes. A host holding no card for this
+  // identity emits the identity-only placeholder; a host holding one emits the
+  // card-derived degradation, which keeps the identity attributes and adds the
+  // card's verdict, as the reference server does.
+  const identity: readonly (readonly [string, string])[] = [
+    ['class', `fuaran-kind-custom-placeholder fuaran-custom-${moduleId}-${componentId}`],
+    ['data-fuaran-custom-module', moduleId],
+    ['data-fuaran-custom-component', componentId],
+  ];
   const card = ctx.cards?.get(moduleId, componentId);
 
   if (card === undefined) {
-    const propKeys = Object.keys(props).join(', ');
-    const label = textEl(
-      'div',
-      [['class', 'fuaran-custom-label']],
-      `Custom ${moduleId}.${componentId}`,
-    );
-    const propsDiv = textEl('div', [['class', 'fuaran-custom-props']], `props: ${propKeys}`);
-    return el('div', [['class', 'fuaran-custom-placeholder']], label + propsDiv);
+    return textEl('div', identity, `[fuaran:custom ${moduleId}.${componentId}]`);
   }
 
   const described = describeFromCard(contentHash, props, card);
@@ -3440,12 +3442,7 @@ const renderCustom = (
 
   return el(
     'div',
-    [
-      ['class', 'fuaran-custom-placeholder'],
-      ['data-fuaran-custom-module', moduleId],
-      ['data-fuaran-custom-component', componentId],
-      ['data-fuaran-custom-card', cardVerdictMarker(described.verdict)],
-    ],
+    [...identity, ['data-fuaran-custom-card', cardVerdictMarker(described.verdict)]],
     label + summary + propRows + defects,
   );
 };

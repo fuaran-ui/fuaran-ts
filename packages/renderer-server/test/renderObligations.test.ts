@@ -331,14 +331,14 @@ const customNode = (contentHash?: ContentHash): Node<never> =>
 const checkUnregisteredCustomLabelled = (): void => {
   const cards = CardStore.of([SPARKLINE_CARD]);
 
-  // (1) NO CARD — the pre-§25 path, byte-for-byte. First, because it is the leg
-  // the obligation must NOT have changed: an obligation that quietly rewrote
-  // every existing host's output would be a breaking change wearing a
-  // conformance claim.
+  // (1) NO CARD — the identity-only path (the reference host's placeholder since
+  // Phase 2898). First, because it is the leg the obligation must NOT change: an
+  // obligation that quietly rewrote every existing host's output would be a
+  // breaking change wearing a conformance claim.
   const bare = renderToHtml(customNode());
 
   expect(bare, 'the identity-only placeholder still names the component').toContain(
-    'Custom analytics.sparkline',
+    '[fuaran:custom analytics.sparkline]',
   );
   expect(bare, 'a host with no card claims nothing about a card').not.toContain(
     'data-fuaran-custom-card',
