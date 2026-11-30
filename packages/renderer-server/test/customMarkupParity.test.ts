@@ -27,12 +27,13 @@ const gauge = (
   id: string,
   contentHash?: ContentHash,
   exposed: readonly string[] = [],
+  componentId = 'gauge',
 ): Node<string> => ({
   id: nodeId(id),
   kind: {
     kind: 'Custom',
     moduleId: 'widgets',
-    componentId: 'gauge',
+    componentId,
     props: {},
     ...(contentHash !== undefined ? { contentHash } : {}),
     exposedNodeIds: exposed.map(nodeId),
@@ -88,6 +89,27 @@ describe('Custom markup parity — the server placeholder (reference Phase 2897)
     expect(
       insideNodeWrapper('c1', html).startsWith(
         '<div class="fuaran-kind-custom-placeholder fuaran-custom-widgets-gauge" data-fuaran-custom-module="widgets" data-fuaran-custom-component="gauge" data-fuaran-custom-card=',
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('Custom markup parity — the placeholder’s class is sanitised (reference Phase 2916)', () => {
+  it('an id needing sanitising: the placeholder’s class is the kind class’s fragment, its attributes raw', () => {
+    // SsrParityTests.fs "an id needing sanitising: the placeholder's class is the sanitised
+    // fragment, its attributes the raw ids". The reference host's fragment keeps case
+    // (`Gauge-Face`) and this host's sanitiser lowercases, so the class value is not copied: the
+    // case pins that the placeholder's per-component class is the node wrapper's own fragment.
+    const html = renderToHtml(gauge('f1', undefined, [], 'Gauge Face'));
+    const at = html.indexOf('data-fuaran-node-id="f1"');
+    const wrapperTag = html.slice(html.lastIndexOf('<', at), html.indexOf('>', at));
+    const fragment = (/class="([^"]*)"/.exec(wrapperTag)?.[1]?.split(' ') ?? []).find((c) =>
+      c.startsWith('fuaran-custom-'),
+    );
+    expect(fragment).toBeDefined();
+    expect(
+      insideNodeWrapper('f1', html).startsWith(
+        `<div class="fuaran-kind-custom-placeholder ${fragment}" data-fuaran-custom-module="widgets" data-fuaran-custom-component="Gauge Face">[fuaran:custom widgets.Gauge Face]</div>`,
       ),
     ).toBe(true);
   });

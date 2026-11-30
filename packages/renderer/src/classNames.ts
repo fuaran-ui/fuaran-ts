@@ -311,11 +311,16 @@ export const styleClassName = (style: SemanticStyle): string => {
 };
 
 /**
- * Sanitize a moduleId / componentId fragment for use inside a class name.
- * Mirrors the F# `sanitiseClassFragment` — lowercases, replaces any
- * non-`[a-z0-9-]` run with a single `-`.
+ * Sanitize a moduleId / componentId fragment for use inside a class name:
+ * lowercases, replaces any non-`[a-z0-9-]` run with a single `-`. The reference
+ * host's `sanitiseClassFragment` keeps case and replaces per character, so the
+ * two spell an upper-case id's fragment differently.
+ *
+ * Exported for the `Custom` arm's plans (Phase 2916), which build their
+ * per-component class with it, as `kindClass` does; not re-exported by the
+ * package.
  */
-const sanitiseClassFragment = (raw: string): string =>
+export const sanitiseClassFragment = (raw: string): string =>
   raw.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
 
 const layoutKindClass: Record<string, string> = {

@@ -7,7 +7,8 @@
 //  re-enables the per-node guard). Mirrors the F# boundary's try/catch shape.
 //
 //  `GenericErrorBoundary` is the reusable primitive the NodeKind.Custom
-//  dispatch wraps registered components in for OnError-routing (Phase 70).
+//  dispatch wraps a registered component in outside any ErrorBoundary, so a
+//  throw shows the per-node guard's failure element (Phases 2041, 2916).
 // ============================================================================
 
 import { Component, type ReactNode } from 'react';

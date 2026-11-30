@@ -11,8 +11,9 @@
 //       element when absent).
 //    2. post-paint DOM walk for declared exposedNodeIds (browser only) — warns
 //       when a declared interior id never appears in the rendered subtree.
-//    3. OnError-routing when the registered React component throws, via a
-//       wrapping error boundary that falls back to state.onError / placeholder.
+//    3. a registered React component that THROWS reaches the render-failure
+//       route (Phase 2916): the enclosing ErrorBoundary's fallback when one
+//       encloses the node, else the per-node guard's failure element.
 //
 //  Phase 1021 removed the TREE-RECORD-AUTHORITATIVE strictness read that used to
 //  live here (`treeHash.strictness === 'StrictReplay' ? … : …`). Strictness is
@@ -25,6 +26,11 @@
 //  placeholder and the strict refusal element. A page a server rendered
 //  hydrates here without its Custom markup being discarded. The pinned goldens
 //  are `test/customMarkupParity.test.tsx`.
+//
+//  Phase 2916 — the refusal's text names the verdict's reason, a mismatch or a
+//  hash the enforcing floor cannot verify, never a policy; every plan builds its
+//  per-component class from the ids sanitised as the node's kind class is, and
+//  keeps the raw ids in its data attributes and text.
 // ============================================================================
 
 import { useEffect } from 'react';
@@ -32,10 +38,12 @@ import type { ReactElement, ReactNode } from 'react';
 
 import type { ContentHash, NodeKind, StateBehaviour } from '@fuaran-ui/schema';
 
+import { sanitiseClassFragment } from '../classNames.js';
 import type { RenderContext } from '../context.js';
 import { classifyCustomHashUnder, customHashFloorOf } from '../customHash.js';
+import type { CustomHashOutcome } from '../customHash.js';
 import { GenericErrorBoundary } from './ErrorBoundary.js';
-import { renderNode } from './core.js';
+import { nodeKindName, renderFailure, renderNode } from './core.js';
 
 type CustomKind<TMsg> = Extract<NodeKind<TMsg>, { kind: 'Custom' }>;
 
@@ -54,8 +62,10 @@ const formatHashMismatchPayload = (
 
 // ─── The reference host's plans (`RenderParity`, Phases 2885 and 2897) ──────
 
+/** The per-component class, from the ids sanitised as `kindClass` sanitises
+ *  them (Phase 2916), so it names the component as the node wrapper does. */
 const customClass = (moduleId: string, componentId: string): string =>
-  `fuaran-custom-${moduleId}-${componentId}`;
+  `fuaran-custom-${sanitiseClassFragment(moduleId)}-${sanitiseClassFragment(componentId)}`;
 
 /** The placeholder for an unregistered renderer: identity only, since this
  *  tier holds no contract-card store. */
@@ -75,19 +85,27 @@ const CustomPlaceholder = ({
   </div>
 );
 
-/** The element in place of a registered body whose content hash is refused. */
+/** The element in place of a registered body whose content hash is refused.
+ *  Its text names the verdict's reason (`customStrictRefusalText`): a hash the
+ *  enforcing floor cannot verify, or a mismatch. */
 const CustomStrictRefusal = ({
   moduleId,
   componentId,
+  verdict,
 }: {
   moduleId: string;
   componentId: string;
+  verdict: CustomHashOutcome;
 }): ReactElement => (
   <div
     className={`fuaran-custom-hash-mismatch ${customClass(moduleId, componentId)}`}
     data-fuaran-custom-hash-mismatch="strict"
   >
-    {`[fuaran:custom ${moduleId}.${componentId} — content-hash mismatch (StrictReplay)]`}
+    {`[fuaran:custom ${moduleId}.${componentId} — ${
+      verdict === 'Unverifiable'
+        ? 'content hash unverifiable under the enforcing floor'
+        : 'content-hash mismatch'
+    }]`}
   </div>
 );
 
@@ -179,43 +197,31 @@ function CustomNodeView<TMsg>({
   }
   const outcome = classifyCustomHashUnder(customHashFloorOf(ctx), contentHash, entry.contentHash);
 
-  /** A registered renderer that THREW. Not one of the reference host's planned
-   *  routes (it routes a throw through its per-node guard), so this keeps the
-   *  labelled form it always had. */
-  const rendererThrew = (): ReactElement => {
-    const propKeys = Object.keys(props).join(', ');
-    return (
-      <div className="fuaran-custom-placeholder">
-        <div className="fuaran-custom-label">{`Custom ${moduleId}.${componentId}`}</div>
-        <div className="fuaran-custom-props">{`props: ${propKeys}`}</div>
-      </div>
-    );
-  };
-
+  /**
+   * The registered component, rendered where a throw reaches the render-failure
+   * route, as the reference host routes it (Phase 2916): inside an
+   * ErrorBoundary the throw propagates to it and its fallback shows; outside
+   * one, the per-node guard's failure element shows. React renders the
+   * component after `renderNode` has returned, so the guard's own try/catch
+   * cannot see the throw and this boundary emits the guard's element for it.
+   */
   const dispatchToRenderer = (advisoryMismatch: boolean): ReactNode => {
     const Comp = entry.render;
+    const body = <Comp moduleId={moduleId} componentId={componentId} props={props} />;
     return wrapBody(
       moduleId,
       componentId,
       exposedNodeIds,
       advisoryMismatch,
-      <GenericErrorBoundary
-        fallback={() => {
-          if (state.onError !== undefined) {
-            return renderNode(
-              ctx,
-              state.onError({
-                kind: 'BindingResolution',
-                message: `Custom renderer ${moduleId}.${componentId} threw during render.`,
-                correlationId: correlationId(),
-              }),
-            );
-          }
-          return rendererThrew();
-        }}
-      >
-        <Comp moduleId={moduleId} componentId={componentId} props={props} />
-      </GenericErrorBoundary>,
+      ctx.inErrorBoundary ? (
+        body
+      ) : (
+        <GenericErrorBoundary
+          fallback={(error) => renderFailure(parentNodeId, nodeKindName(kind), error)}
+        >
+          {body}
+        </GenericErrorBoundary>
+      ),
     );
   };
 
@@ -224,7 +230,7 @@ function CustomNodeView<TMsg>({
    * supplied one, else the reference host's refusal element, so the failure stays visible
    * rather than becoming a blank box. The registered renderer is NOT invoked.
    */
-  const refuse = (reason: string): ReactElement => {
+  const refuse = (verdict: CustomHashOutcome, reason: string): ReactElement => {
     if (ctx.runtime.warn)
       ctx.runtime.warn(
         formatHashMismatchPayload(moduleId, componentId, contentHash, entry.contentHash),
@@ -243,7 +249,7 @@ function CustomNodeView<TMsg>({
         </>
       );
     }
-    return <CustomStrictRefusal moduleId={moduleId} componentId={componentId} />;
+    return <CustomStrictRefusal moduleId={moduleId} componentId={componentId} verdict={verdict} />;
   };
 
   switch (outcome) {
@@ -261,13 +267,15 @@ function CustomNodeView<TMsg>({
       return <>{dispatchToRenderer(outcome === 'MismatchAdvisory')}</>;
     case 'MismatchStrict':
       return refuse(
-        "the registered renderer's hash differs from the declared ContentHash (StrictReplay)",
+        outcome,
+        "the registered renderer's hash differs from the declared ContentHash",
       );
     // Phase 1021 — under an enforcing host floor, a hash that cannot be verified
     // is a refusal. Omitting the hash was the cheapest bypass: `NoTreeHash`
     // shared a branch with `Match` and rendered silently.
     case 'Unverifiable':
       return refuse(
+        outcome,
         'the content hash could not be verified (the tree declared none, or the registry recorded none) and the host is enforcing',
       );
   }
