@@ -136,6 +136,40 @@ describe('a declared grid edit is written as its GridEdit record (Phase 2750)', 
     expect(calls).toEqual([]);
   });
 
+  it('a non-finite entry typed into a numeric cell commits nothing, with and without editOpKey (Phase 2901)', async () => {
+    // A numeric cell holding no value is a text input committed when the entry
+    // parses numerically: the path `Infinity`, `-Infinity` and `1e400` reach
+    // (`NaN` is refused at the input; the shared rule holds it too).
+    const empty = [{ id: 'a' }, { id: 'b' }];
+    for (const extra of [{}, { editOpKey: 'orders.edits' }]) {
+      for (const typed of ['NaN', 'Infinity', '-Infinity', '1e400']) {
+        const calls: [string, unknown][] = [];
+        const wire = gridWire(extra).replace(/"sortStateKey":"orders.sort",/, '');
+        container = document.createElement('div');
+        document.body.appendChild(container);
+        root = createRoot(container);
+        await act(async () => {
+          root!.render(
+            <FuaranRenderer
+              tree={decode(wire)}
+              runtime={{ setState: (k, v) => calls.push([k, v]), canDispatch: () => true }}
+              sources={{ state: { orders: empty } }}
+            />,
+          );
+        });
+        const qty = Array.from(
+          container.querySelectorAll<HTMLInputElement>('input.fuaran-grid-cell-editable'),
+        )[1]!;
+        await act(async () => setNativeValue(qty, typed));
+        expect(calls, `${typed} with ${JSON.stringify(extra)}`).toEqual([]);
+        act(() => root!.unmount());
+        container.remove();
+        root = undefined;
+        container = undefined;
+      }
+    }
+  });
+
   it('a grid without the member writes the rows exactly as before, and no record', async () => {
     const plain = await edit(gridWire({}), 2, '21');
     const declared = await edit(gridWire({ editOpKey: 'orders.edits' }), 2, '21');

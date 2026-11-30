@@ -45,6 +45,16 @@ export interface GridEditRecordRefusal {
 }
 
 /**
+ * Phase 2901 — whether an entry may be committed at all: a NaN or an infinite
+ * number never is. The ONE rule, whatever the grid declares: the wire has no
+ * non-finite float, and a NaN cell would silently flatten every chart reading
+ * the key, so the cell commit asks this before any write and `cellOfEntry`
+ * before any op exists. Parity-locked with F# `GridEdit.isCommittable`.
+ */
+export const isCommittableEntry = (entry: unknown): boolean =>
+  typeof entry !== 'number' || Number.isFinite(entry);
+
+/**
  * The cell an entry commits, typed by the column it lands in: an integral number
  * in an `int` column is an `Int`, any other number a `Float`, text a `Str`. A
  * non-finite number is refused here, before any op exists — the wire has no
@@ -56,7 +66,7 @@ export const cellOfEntry = (
   entry: unknown,
 ): { readonly ok: true; readonly value: Cell } | GridEditRecordRefusal => {
   if (typeof entry === 'number') {
-    if (!Number.isFinite(entry))
+    if (!isCommittableEntry(entry))
       return { ok: false, detail: `column '${column}': a non-finite number cannot be committed` };
     if (columnType === 'int' && Number.isInteger(entry) && Math.abs(entry) <= 2147483647)
       return { ok: true, value: { kind: 'Int', value: entry } };

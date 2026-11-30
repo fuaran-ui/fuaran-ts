@@ -54,7 +54,12 @@ import { runAction, writeBackTo } from '../context.js';
 import { drawingSvg } from '../drawingSvg.js';
 import { sanitizeUrlForEgress } from '../egress.js';
 import { trustedHtml } from '../trustedTypes.js';
-import { gridEditRecordKey, gridEditRecordOf, gridEditRecordValue } from '../gridEditRecord.js';
+import {
+  gridEditRecordKey,
+  gridEditRecordOf,
+  gridEditRecordValue,
+  isCommittableEntry,
+} from '../gridEditRecord.js';
 import { renderNode } from './core.js';
 
 // Phase 534 tail / Phase 636–638 — the render dispatch consults the lowering's
@@ -233,6 +238,9 @@ const renderGrid = <TMsg,>(
     editTarget === undefined
       ? undefined
       : (rowIndex, field, value) => {
+          // Phase 2901 — a non-finite entry commits nothing, declared record or
+          // not: the cell keeps its value. Parity-locked with F# `gridCellCommit`.
+          if (!isCommittableEntry(value)) return;
           // Phase 2900 — the edited row addressed by its SOURCE index; the
           // rows are written back in source order, so the sort stays a view.
           const sourceRow = displayed[rowOffset + rowIndex]?.[0];

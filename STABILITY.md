@@ -159,6 +159,15 @@ sort: `sortIndexedByDescriptor` (each displayed row with its source index) and `
 untagged 0.30.1 draft (pre-1.0, see the caveat above). The default is recorded in the reference host's vocabulary
 charter, grid-behaviour cluster.
 
+#### Unreleased — a numeric cell edit refuses a non-finite value on every path (Phase 2901; behaviour fix, additive surface)
+
+A non-finite number (`NaN`, `Infinity`, `-Infinity`, or an entry such as `1e400` that parses to one) typed into an
+editable numeric cell commits nothing, whether or not the grid declares `editOpKey`: the cell keeps its previous
+value. With the member the Phase 2750 refusal already held; without it the entry reached the whole-rows write. One rule
+now stands before both writes (`isCommittableEntry`, the check `cellOfEntry` already made), and the F# renderer holds the
+same rule on its cell commit, structured paste and AG Grid cell edit. Rides the untagged 0.30.1 draft (pre-1.0, see
+the caveat above).
+
 #### Unreleased — a `Custom` node emits the reference host's markup (Phase 2898; breaking: rendered output)
 
 The `Custom` arm emits the elements the F# reference host's two renderers agree on (its `RenderParity` plans), so a
