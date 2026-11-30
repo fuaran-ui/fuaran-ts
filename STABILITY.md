@@ -822,6 +822,20 @@ corpus fixture keeps nothing.
   `schema` / `ops` ranges exclude the new minors). The starter template's pins follow `schema` 0.30.0, `ui` 0.30.0
   and `renderer` 0.30.1.
 
+### Rides `@fuaran-ui/schema` 0.30.0, `@fuaran-ui/ops` 0.35.0 and `@fuaran-ui/ui` 0.30.0, with `@fuaran-ui/renderer` and `@fuaran-ui/renderer-server` — `FormFieldKind.Curve`, a curve input whose value is the knots an interpolation reads (Phase 2755)
+
+**Breaking for an exhaustive switch over `FormFieldKind`** (a closed-union case); additive for every other caller.
+`@fuaran-ui/schema` gains the `Curve` case (`method: CurveMethod`, `value: Binding<readonly CurveKnot[]>`, `x` and
+`y`: `CurveScale`), the `CurveMethod` enum (`linear` | `step` | `monotoneCubic`, `Interpolate`'s own `kind` tags) and
+the knot rule (`readKnots`, `checkKnots`, `knotRefusal`, `isCurveScale`, `seededCurve`), word for word the compute
+layer's `InvalidKnots` text. `@fuaran-ui/ops` decodes and encodes the case (WIRE_FORMAT.md §3.6.39): a scale that is
+no scale is `WRONG_TYPE` at `x` / `y`; a `Static` value that is no knot list is `WRONG_TYPE` at the value slot; the
+auto-binding's placeholder is the straight line across the scales. `@fuaran-ui/ui` adds `curve` /
+`curveDeclarative` builders and a `curve` filter chip. `@fuaran-ui/renderer` renders the control (one
+`role="slider"` handle per knot, pointer drag by capture, arrow / page / Home / End keys, and a table of figures
+beside the drawing) and exports the shared `curveModel`; `@fuaran-ui/renderer-server` renders its SSR floor (the
+drawing and the table, no handle). A document without the case is byte-for-byte unchanged.
+
 ### Rides `@fuaran-ui/ops` 0.35.0 and `@fuaran-ui/conformance` 0.30.6 — `exportable`'s near misses are refused (Phase 2902)
 
 _Unreleased: `ops` 0.35.0 is a minor and `conformance` 0.30.6 a patch ahead of the newest tag, `v0.33.6`, and both are

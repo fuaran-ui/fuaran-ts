@@ -2452,7 +2452,7 @@
     {
       "id": "filters-curve",
       "kind": "node-round-trip",
-      "since": "0.110.1",
+      "since": "0.111.0",
       "decoder": "node",
       "inputFile": "nodes/filters-curve.json",
       "expectedFile": "nodes/filters-curve.json",
@@ -2587,7 +2587,7 @@
     {
       "id": "form-curve",
       "kind": "node-round-trip",
-      "since": "0.110.1",
+      "since": "0.111.0",
       "decoder": "node",
       "inputFile": "nodes/form-curve.json",
       "expectedFile": "nodes/form-curve.json",
@@ -2596,7 +2596,7 @@
     {
       "id": "form-curve-state",
       "kind": "node-round-trip",
-      "since": "0.110.1",
+      "since": "0.111.0",
       "decoder": "node",
       "inputFile": "nodes/form-curve-state.json",
       "expectedFile": "nodes/form-curve-state.json",
@@ -2605,7 +2605,7 @@
     {
       "id": "form-curve-static",
       "kind": "node-round-trip",
-      "since": "0.110.1",
+      "since": "0.111.0",
       "decoder": "node",
       "inputFile": "nodes/form-curve-static.json",
       "expectedFile": "nodes/form-curve-static.json",
@@ -5304,7 +5304,7 @@
     {
       "id": "reject-curve-knot-not-pair",
       "kind": "reject",
-      "since": "0.110.1",
+      "since": "0.111.0",
       "decoder": "node",
       "inputFile": "reject/reject-curve-knot-not-pair.json",
       "expectedErrorCode": "WRONG_TYPE",
@@ -5314,7 +5314,7 @@
     {
       "id": "reject-curve-missing-y",
       "kind": "reject",
-      "since": "0.110.1",
+      "since": "0.111.0",
       "decoder": "node",
       "inputFile": "reject/reject-curve-missing-y.json",
       "expectedErrorCode": "MISSING_FIELD",
@@ -5324,7 +5324,7 @@
     {
       "id": "reject-curve-one-knot",
       "kind": "reject",
-      "since": "0.110.1",
+      "since": "0.111.0",
       "decoder": "node",
       "inputFile": "reject/reject-curve-one-knot.json",
       "expectedErrorCode": "WRONG_TYPE",
@@ -5334,7 +5334,7 @@
     {
       "id": "reject-curve-scale-empty",
       "kind": "reject",
-      "since": "0.110.1",
+      "since": "0.111.0",
       "decoder": "node",
       "inputFile": "reject/reject-curve-scale-empty.json",
       "expectedErrorCode": "WRONG_TYPE",
@@ -5344,7 +5344,7 @@
     {
       "id": "reject-curve-x-not-increasing",
       "kind": "reject",
-      "since": "0.110.1",
+      "since": "0.111.0",
       "decoder": "node",
       "inputFile": "reject/reject-curve-x-not-increasing.json",
       "expectedErrorCode": "WRONG_TYPE",
