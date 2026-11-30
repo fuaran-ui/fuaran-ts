@@ -207,21 +207,23 @@ function CustomNodeView<TMsg>({
    */
   const dispatchToRenderer = (advisoryMismatch: boolean): ReactNode => {
     const Comp = entry.render;
-    const body = <Comp moduleId={moduleId} componentId={componentId} props={props} />;
-    return wrapBody(
+    // The failure element replaces the wrapper too: the reference client's
+    // guard replaces the node's whole body, wrapper included.
+    const body = wrapBody(
       moduleId,
       componentId,
       exposedNodeIds,
       advisoryMismatch,
-      ctx.inErrorBoundary ? (
-        body
-      ) : (
-        <GenericErrorBoundary
-          fallback={(error) => renderFailure(parentNodeId, nodeKindName(kind), error)}
-        >
-          {body}
-        </GenericErrorBoundary>
-      ),
+      <Comp moduleId={moduleId} componentId={componentId} props={props} />,
+    );
+    return ctx.inErrorBoundary ? (
+      body
+    ) : (
+      <GenericErrorBoundary
+        fallback={(error) => renderFailure(parentNodeId, nodeKindName(kind), error)}
+      >
+        {body}
+      </GenericErrorBoundary>
     );
   };
 
