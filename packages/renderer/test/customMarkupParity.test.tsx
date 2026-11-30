@@ -16,6 +16,8 @@
 
 import type { ContentHash, HashStrictness, Node } from '@fuaran-ui/schema';
 import { defaults, nodeId } from '@fuaran-ui/schema';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -46,9 +48,13 @@ const advisoryWrapperGolden =
 const placeholderGolden =
   '<div class="fuaran-kind-custom-placeholder fuaran-custom-widgets-gauge" data-fuaran-custom-module="widgets" data-fuaran-custom-component="gauge">[fuaran:custom widgets.gauge]</div>';
 
-/** `SsrParityTests.fs` — `strictRefusalGolden` (Phase 2897). */
+/** `SsrParityTests.fs` — `strictRefusalGolden` (Phase 2897; its text names the reason since Phase 2916). */
 const strictRefusalGolden =
-  '<div class="fuaran-custom-hash-mismatch fuaran-custom-widgets-gauge" data-fuaran-custom-hash-mismatch="strict">[fuaran:custom widgets.gauge — content-hash mismatch (StrictReplay)]</div>';
+  '<div class="fuaran-custom-hash-mismatch fuaran-custom-widgets-gauge" data-fuaran-custom-hash-mismatch="strict">[fuaran:custom widgets.gauge — content-hash mismatch]</div>';
+
+/** `SsrParityTests.fs` — `unverifiableRefusalGolden` (Phase 2916). */
+const unverifiableRefusalGolden =
+  '<div class="fuaran-custom-hash-mismatch fuaran-custom-widgets-gauge" data-fuaran-custom-hash-mismatch="strict">[fuaran:custom widgets.gauge — content hash unverifiable under the enforcing floor]</div>';
 
 // ─── The fixtures (the reference tests' `gauge` node and registry) ───────────
 
@@ -63,12 +69,13 @@ const gauge = (
   contentHash: ContentHash | undefined,
   exposed: readonly string[],
   withOnError = false,
+  componentId = 'gauge',
 ): Node<string> => ({
   id: nodeId(id),
   kind: {
     kind: 'Custom',
     moduleId: 'widgets',
-    componentId: 'gauge',
+    componentId,
     props: {},
     ...(contentHash !== undefined ? { contentHash } : {}),
     exposedNodeIds: exposed.map(nodeId),
@@ -93,12 +100,12 @@ const gauge = (
 });
 
 /** A registry holding `widgets.gauge`, recording each invocation. */
-const gaugeRegistry = (invoked: string[], registeredHash?: string) => {
+const gaugeRegistry = (invoked: string[], registeredHash?: string, componentId = 'gauge') => {
   const registry = createCustomRendererRegistry();
   registerCustomRenderer(
     registry,
     'widgets',
-    'gauge',
+    componentId,
     () => {
       invoked.push('gauge');
       return <span className="gauge-face" />;
@@ -230,5 +237,191 @@ describe('Custom markup parity — the failure routes (reference Phase 2897)', (
     );
     expect(insideNodeWrapper('s2', html).startsWith('<div id="s2-refused"')).toBe(true);
     expect(html).not.toContain('data-fuaran-custom-hash-mismatch');
+  });
+});
+
+// ─── Phase 2916 — the refusal's reason, the sanitised class, the throw route ──
+
+/** The open tag of the element a node's own wrapper holds first. */
+const firstChildTag = (id: string, html: string): string => {
+  const inside = insideNodeWrapper(id, html);
+  return inside.slice(0, inside.indexOf('>') + 1);
+};
+
+/** The per-component class (`fuaran-custom-*`) on the node wrapper, which the
+ *  kind class builds through this host's sanitiser. */
+const kindComponentClass = (id: string, html: string): string => {
+  const at = html.indexOf(`data-fuaran-node-id="${id}"`);
+  const tag = html.slice(html.lastIndexOf('<', at), html.indexOf('>', at));
+  const classes = /class="([^"]*)"/.exec(tag)?.[1]?.split(' ') ?? [];
+  const component = classes.find((c) => c.startsWith('fuaran-custom-'));
+  if (component === undefined) throw new Error(`no per-component class on ${id}: ${tag}`);
+  return component;
+};
+
+describe('Custom markup parity — the refusal names its reason (reference Phase 2916)', () => {
+  it('a mismatch under the shipped Enforced floor: the refusal names a mismatch, not StrictReplay', () => {
+    // SsrParityTests.fs "a mismatch under the shipped Enforced floor: the refusal names a mismatch,
+    // not StrictReplay"; CustomWrapperTests.fs "a mismatch under the shipped Enforced floor: the
+    // refusal names a mismatch".
+    const html = render(
+      gauge('r1', hash('declared', 'AdvisoryWarning'), []),
+      gaugeRegistry([], 'registered'),
+    );
+    expect(insideNodeWrapper('r1', html).startsWith(strictRefusalGolden)).toBe(true);
+  });
+
+  it('a hash the enforcing floor cannot verify: the refusal names it', () => {
+    // SsrParityTests.fs and CustomWrapperTests.fs "a hash the enforcing floor cannot verify: the
+    // refusal names it".
+    const invoked: string[] = [];
+    const html = render(
+      gauge('r2', hash('declared', 'AdvisoryWarning'), []),
+      gaugeRegistry(invoked),
+    );
+    expect(insideNodeWrapper('r2', html).startsWith(unverifiableRefusalGolden)).toBe(true);
+    expect(invoked).toEqual([]);
+  });
+});
+
+// The reference host's sanitised fragment keeps case (`Gauge-Face`); this
+// host's sanitiser lowercases. So the class value is not copied: each case pins
+// what the reference cases pin, that the plan's per-component class is the
+// node wrapper's own (the kind class's) fragment, one class, while the data
+// attributes and the text keep the raw ids.
+describe('Custom markup parity — the per-component class is sanitised (reference Phase 2916)', () => {
+  it('an id needing sanitising: the placeholder’s class is the kind class’s fragment, its attributes raw', () => {
+    // SsrParityTests.fs "an id needing sanitising: the placeholder's class is the sanitised
+    // fragment, its attributes the raw ids"; CustomWrapperTests.fs "an id needing sanitising: the
+    // placeholder's class is sanitised, its attributes raw".
+    const html = render(
+      gauge('f1', undefined, [], false, 'Gauge Face'),
+      createCustomRendererRegistry(),
+    );
+    const fragment = kindComponentClass('f1', html);
+    expect(firstChildTag('f1', html)).toBe(
+      `<div class="fuaran-kind-custom-placeholder ${fragment}" data-fuaran-custom-module="widgets" data-fuaran-custom-component="Gauge Face">`,
+    );
+    expect(insideNodeWrapper('f1', html)).toContain('[fuaran:custom widgets.Gauge Face]');
+  });
+
+  it('an id needing sanitising: the wrapper’s class is the kind class’s fragment', () => {
+    // SsrParityTests.fs "an id needing sanitising: the wrapper's class is the sanitised fragment";
+    // CustomWrapperTests.fs "an id needing sanitising: the wrapper's class is sanitised".
+    const html = render(
+      gauge('f2', undefined, ['needle'], false, 'Gauge Face'),
+      gaugeRegistry([], undefined, 'Gauge Face'),
+    );
+    expect(firstChildTag('f2', html)).toBe(
+      `<div class="fuaran-custom-wrapper ${kindComponentClass('f2', html)}" data-fuaran-exposed-node-ids="needle">`,
+    );
+  });
+
+  it('an id needing sanitising: the refusal’s class is the kind class’s fragment, its text raw', () => {
+    // SsrParityTests.fs "an id needing sanitising: the refusal's class is the sanitised fragment,
+    // its text the raw ids"; CustomWrapperTests.fs "an id needing sanitising: the refusal's class
+    // is sanitised, its text raw".
+    const html = render(
+      gauge('f3', hash('declared', 'StrictReplay'), [], false, 'Gauge Face'),
+      gaugeRegistry([], 'registered', 'Gauge Face'),
+    );
+    expect(firstChildTag('f3', html)).toBe(
+      `<div class="fuaran-custom-hash-mismatch ${kindComponentClass('f3', html)}" data-fuaran-custom-hash-mismatch="strict">`,
+    );
+    expect(insideNodeWrapper('f3', html)).toContain(
+      '[fuaran:custom widgets.Gauge Face — content-hash mismatch]',
+    );
+  });
+});
+
+// ─── The throw route (reference Phase 2041) ──────────────────────────────────
+//
+// The reference client sends a registered renderer's throw to its per-node
+// guard: the enclosing `ErrorBoundary`'s fallback when one encloses the node,
+// else the guard's failure element (`ElementPlan.renderFailure`, its text
+// `RenderParity.renderFailureText`). This host's guard element is the one its
+// `renderNode` emits for any kind that throws. Error boundaries do not run in a
+// static render, so these cases mount.
+
+/** A registry whose `widgets.gauge` throws when it renders. */
+const throwingRegistry = () => {
+  const registry = createCustomRendererRegistry();
+  registerCustomRenderer(registry, 'widgets', 'gauge', () => {
+    throw new Error('boom');
+  });
+  return registry;
+};
+
+const mount = async (tree: Node<string>): Promise<HTMLElement> => {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <FuaranRenderer<string>
+        tree={tree}
+        runtime={{ registry: throwingRegistry(), warn: vi.fn() }}
+      />,
+    );
+  });
+  return container;
+};
+
+describe('Custom — a registered renderer that throws (reference Phase 2041)', () => {
+  it('outside any ErrorBoundary: the per-node guard’s render-failure element', async () => {
+    // RenderParity.fs `renderFailureText` — "[fuaran: render failed for '<id>' (<kind>) —
+    // <message>]" — in the element `ElementPlan.renderFailure` plans (class `fuaran-node-fallback`,
+    // `data-fuaran-render-failed="true"`); DomMountTests.fs "a mount that throws is reported and
+    // shows the failure placeholder".
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const container = await mount(gauge('t1', undefined, []));
+      const failure = container.querySelector('[data-fuaran-node-id="t1"] > .fuaran-node-fallback');
+      expect(failure).not.toBeNull();
+      expect(failure?.getAttribute('data-fuaran-render-failed')).toBe('true');
+      expect(failure?.textContent).toBe(
+        "[fuaran: render failed for 't1' (Custom.widgets.gauge) — boom]",
+      );
+      expect(container.querySelector('.fuaran-custom-placeholder')).toBeNull();
+      expect(container.querySelector('.fuaran-custom-label')).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('inside an ErrorBoundary: the boundary’s fallback, and no failure element', async () => {
+    // DomMountTests.fs — inside an `ErrorBoundary`, a throwing renderer shows the fallback.
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const tree: Node<string> = {
+        id: nodeId('eb'),
+        kind: {
+          kind: 'ErrorBoundary',
+          spec: {
+            child: gauge('t2', undefined, []),
+            fallback: {
+              id: nodeId('eb-fallback'),
+              kind: {
+                kind: 'Display',
+                display: {
+                  kind: 'Markdown',
+                  spec: { citations: [], text: { kind: 'Literal', value: 'fallback shown' } },
+                },
+              },
+              state: {},
+              style: defaults.style,
+            },
+          },
+        },
+        state: {},
+        style: defaults.style,
+      };
+      const container = await mount(tree);
+      expect(container.querySelector('[data-fuaran-node-id="eb-fallback"]')).not.toBeNull();
+      expect(container.querySelector('.fuaran-node-fallback')).toBeNull();
+      expect(container.querySelector('.fuaran-custom-placeholder')).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

@@ -168,6 +168,35 @@ now stands before both writes (`isCommittableEntry`, the check `cellOfEntry` alr
 same rule on its cell commit, structured paste and AG Grid cell edit. Rides the untagged 0.30.1 draft (pre-1.0, see
 the caveat above).
 
+#### Unreleased — a `Custom` refusal names its reason, its class is sanitised, and a throw is a render failure (Phase 2916; breaking: rendered output)
+
+Three changes to the `Custom` arm's markup, following the F# reference host's `RenderParity` (its Phase 2916):
+
+- **The strict refusal's text names the reason**, from the verdict the arm already holds: a refused mismatch is
+  `[fuaran:custom <module>.<component> — content-hash mismatch]`, and a hash the enforcing floor cannot verify is
+  `[fuaran:custom <module>.<component> — content hash unverifiable under the enforcing floor]`. The text named
+  `(StrictReplay)` for both, though the shipped floor is `'Enforced'`. `data-fuaran-custom-hash-mismatch="strict"` is
+  unchanged: it marks the outcome, refused, which both reasons share. The `onError` payload's message for a mismatch no
+  longer ends `(StrictReplay)` either.
+- **The per-component class is sanitised.** The placeholder, the wrapper and the refusal element build
+  `fuaran-custom-<module>-<component>` from the ids sanitised as the node wrapper's kind class is (lower case, each run
+  outside `[a-z0-9-]` one `-`), where they used the raw ids, so an id holding a space added classes and an upper-case id
+  differed from the node wrapper's. `data-fuaran-custom-module`, `data-fuaran-custom-component` and the texts keep the
+  raw ids. The reference host's sanitiser keeps case, so for an upper-case id this tier's class still differs from that
+  host's.
+- **A registered renderer that throws is a render failure.** Inside an `ErrorBoundary` the throw reaches the boundary,
+  whose fallback shows; outside one the node shows the per-node guard's element
+  (`<div class="fuaran-node-fallback" data-fuaran-render-failed="true" data-fuaran-render-correlation>` with
+  `[fuaran: render failed for '<id>' (Custom.<module>.<component>) — <message>]`), as for any kind that throws. The
+  labelled `fuaran-custom-placeholder` / `fuaran-custom-label` / `fuaran-custom-props` form, and the `state.onError`
+  call for a throw, are gone: `onError` is reached by a hash refusal only, as on the reference client.
+
+A consumer that selected a thrown renderer by the labelled form selects `.fuaran-node-fallback` instead. The reference
+CSS keeps its `fuaran-custom-placeholder` rules, which other tiers still emit. Pinned by
+`test/customMarkupParity.test.tsx`, whose refusal texts are copied from the reference host's tests; for the sanitised
+class the cases pin that the plan's class is the node wrapper's own fragment, since the two hosts' sanitisers differ.
+Rides the untagged 0.30.1 draft.
+
 #### Unreleased — a `Custom` node emits the reference host's markup (Phase 2898; breaking: rendered output)
 
 The `Custom` arm emits the elements the F# reference host's two renderers agree on (its `RenderParity` plans), so a
@@ -188,8 +217,7 @@ page that host server-rendered hydrates here without its `Custom` markup being d
   with the text `[fuaran:custom <module>.<component> — content-hash mismatch (StrictReplay)]`. A node declaring
   `onError` still renders its slot there, as the reference client does.
 
-A registered renderer that THROWS keeps the labelled `fuaran-custom-placeholder` form; it is not one of the reference
-host's planned routes. The reference CSS styles both placeholder class families. Consumer CSS or DOM queries keyed to
+A registered renderer that THROWS kept the labelled `fuaran-custom-placeholder` form until Phase 2916 (above). The reference CSS styles both placeholder class families. Consumer CSS or DOM queries keyed to
 the old labelled placeholder need the new classes. Pinned by `test/customMarkupParity.test.tsx`, whose expected values
 are copied from the reference host's parity tests. Rides the untagged 0.30.1 draft (pre-1.0, see the caveat above).
 
@@ -199,10 +227,17 @@ The **`renderToHtml` body-fragment output is stable**, subject to the same class
 
 - The `renderToHtml(tree, { sources, egressPolicy })` entry point + its body-fragment contract (the host owns the document shell + the `<link>` to the packaged `@fuaran-ui/renderer/css`).
 - The emitted **class-name + `data-fuaran-node-id` vocabulary**, parity-locked two ways (`test/parity.test.tsx`): the class set + node-id set equal the React client renderer's `renderToStaticMarkup` output for every corpus fixture, and every class is in the F# reference renderer's vocabulary. A drift in either direction is a build failure. This is what makes a server-rendered fragment safe to hand to the client renderer's `hydrate` entry points.
-- The **server semantics**: interactivity renders inert (no event handlers); `Link` is a real sanitised `<a href>`; `Static` bindings resolve and the rest fall back; `Map` renders a deterministic placeholder; a lowerable `Chart` and — from `0.19.0` — a resolved `Sparkline` render real first-party inline SVG through the shared `@fuaran-ui/charts` lowering, byte-identical to the client's; `Custom` renders the inert labelled placeholder.
+- The **server semantics**: interactivity renders inert (no event handlers); `Link` is a real sanitised `<a href>`; `Static` bindings resolve and the rest fall back; `Map` renders a deterministic placeholder; a lowerable `Chart` and — from `0.19.0` — a resolved `Sparkline` render real first-party inline SVG through the shared `@fuaran-ui/charts` lowering, byte-identical to the client's; `Custom` renders the reference host's identity-only placeholder (`fuaran-kind-custom-placeholder`, its per-component class from the sanitised ids), or the §25.4 card-derived degradation when the host holds a card.
 - The **markdown body**, from `0.10.0`: `DisplayKind.Markdown` renders through the same deterministic renderer the client uses (re-exported here as `toHtml` / `toHtmlWithEgress`), so the emitted bytes are governed by the shared markdown corpus and are byte-identical to the client's for the same source. `test/markdownCorpus.test.tsx` locks both halves — the corpus leg and an end-to-end `renderToHtml` vs `<FuaranRenderer>` comparison over every corpus source.
 
 `@fuaran-ui/schema` + `@fuaran-ui/renderer` are peer dependencies (the latter for its React-free `/sanitize` and `/markdown` subpaths + the packaged reference CSS); `react` / `react-dom` are **not** runtime dependencies, and as of `0.10.0` the package declares **no runtime dependencies at all**. The HTML-escaping floor (`escapeText` / `escapeAttr`) and the binding / class-name helpers are re-exported for hosts.
+
+#### Unreleased — the `Custom` placeholder's per-component class is sanitised (Phase 2916; breaking: rendered output)
+
+The placeholder builds `fuaran-custom-<module>-<component>` from the ids sanitised as the node wrapper's kind class is,
+where it used the raw ids; `data-fuaran-custom-module`, `data-fuaran-custom-component` and the text keep the raw ids.
+The React client's placeholder does the same, so the two tiers here agree. Pinned by `test/customMarkupParity.test.ts`.
+Rides the untagged 0.27.1 draft.
 
 #### Unreleased — a `Custom` node emits the reference host's placeholder (Phase 2898; breaking: rendered output)
 

@@ -179,6 +179,7 @@ import {
   motionVar,
   nodeClassName,
   printBreakClasses,
+  sanitiseClassFragment,
   textDirectionAttr,
   toneVar,
   trendSentiment,
@@ -3494,8 +3495,15 @@ const renderCustom = (
   // identity emits the identity-only placeholder; a host holding one emits the
   // card-derived degradation, which keeps the identity attributes and adds the
   // card's verdict, as the reference server does.
+  //
+  // Phase 2916 — the per-component class is built from the SANITISED ids, as
+  // the node wrapper's kind class is; the data attributes and the text keep the
+  // raw ids.
   const identity: readonly (readonly [string, string])[] = [
-    ['class', `fuaran-kind-custom-placeholder fuaran-custom-${moduleId}-${componentId}`],
+    [
+      'class',
+      `fuaran-kind-custom-placeholder fuaran-custom-${sanitiseClassFragment(moduleId)}-${sanitiseClassFragment(componentId)}`,
+    ],
     ['data-fuaran-custom-module', moduleId],
     ['data-fuaran-custom-component', componentId],
   ];

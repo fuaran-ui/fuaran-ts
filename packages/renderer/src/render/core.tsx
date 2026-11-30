@@ -296,16 +296,7 @@ const renderNodeBody = <TMsg,>(ctx: RenderContext<TMsg>, node: Node<TMsg>): Reac
     kindBody = renderKind(ctx, id, node.state, node.kind, semanticAttrs);
   } catch (ex) {
     if (ctx.inErrorBoundary) throw ex;
-    const message = ex instanceof Error ? ex.message : String(ex);
-    kindBody = (
-      <div
-        className="fuaran-node-fallback"
-        data-fuaran-render-failed="true"
-        data-fuaran-render-correlation={correlationId()}
-      >
-        {`[fuaran: render failed for '${id}' (${nodeKindName(node.kind)}) — ${message}]`}
-      </div>
-    );
+    kindBody = renderFailure(id, nodeKindName(node.kind), ex);
   }
 
   // The hint element itself -- a sibling of the body inside the wrapper, which is
@@ -598,3 +589,22 @@ const correlationId = (): string => {
   counter += 1;
   return `r${counter.toString(36)}`;
 };
+
+/**
+ * The per-node guard's element for a node whose render threw (the reference
+ * host's `ElementPlan.renderFailure`, its text `RenderParity.renderFailureText`,
+ * Phase 2041). The guard in `renderNode` emits it for a kind that throws while
+ * it renders; the `Custom` arm emits it for a registered component that throws
+ * when React renders it, which is after `renderNode` has returned.
+ */
+export const renderFailure = (id: string, kindName: string, error: unknown): ReactElement => (
+  <div
+    className="fuaran-node-fallback"
+    data-fuaran-render-failed="true"
+    data-fuaran-render-correlation={correlationId()}
+  >
+    {`[fuaran: render failed for '${id}' (${kindName}) — ${
+      error instanceof Error ? error.message : String(error)
+    }]`}
+  </div>
+);

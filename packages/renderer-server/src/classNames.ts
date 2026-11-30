@@ -298,8 +298,11 @@ export const styleClassName = (style: SemanticStyle): string => {
     .join(' ');
 };
 
-/** Sanitize a moduleId / componentId fragment for use inside a class name. */
-const sanitiseClassFragment = (raw: string): string =>
+/** Sanitize a moduleId / componentId fragment for use inside a class name.
+ *  Exported for the `Custom` placeholder (Phase 2916), which builds its
+ *  per-component class with it, as `kindClass` does; not re-exported by the
+ *  package. */
+export const sanitiseClassFragment = (raw: string): string =>
   raw.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
 
 const layoutKindClass: Record<string, string> = {
