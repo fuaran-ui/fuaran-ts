@@ -147,6 +147,18 @@ end write no record. A grid without the member commits exactly as before. New: `
 `@fuaran-ui/schema` gains `DataGridSpec.editOpKey?: string` (optional, so additive for a consumer that constructs the
 record) and the regenerated structural layer; the bundled corpus snapshot is re-synced.
 
+#### Unreleased — a cell edit under an active sort keeps the stored row order (Phase 2900; behaviour fix, additive surface)
+
+An editable data-bound grid under a sort (`sortStateKey` or `defaultSort`) writes a cell edit's whole rows value back
+in SOURCE order: the edited cell changes and every other row stays where the source held it. It wrote them in DISPLAY
+order, so one edit committed the sort into the stored rows. A declared `editOpKey` record and the rows write now
+address one source index, so they describe one row. A grid without a sort writes exactly what it wrote before. The F#
+renderer makes the same change, and the rows bytes of one sorted edit are pinned as one literal on both sides
+(`test/gridEditRecord.test.tsx`). New exports beside `sortRowsByDescriptor`, which now delegates to the one shared
+sort: `sortIndexedByDescriptor` (each displayed row with its source index) and `editRowsInSourceOrder`. Rides the
+untagged 0.30.1 draft (pre-1.0, see the caveat above). The default is recorded in the reference host's vocabulary
+charter, grid-behaviour cluster.
+
 #### Unreleased — a `Custom` node emits the reference host's markup (Phase 2898; breaking: rendered output)
 
 The `Custom` arm emits the elements the F# reference host's two renderers agree on (its `RenderParity` plans), so a
