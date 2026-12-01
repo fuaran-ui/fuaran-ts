@@ -221,6 +221,18 @@ A registered renderer that THROWS kept the labelled `fuaran-custom-placeholder` 
 the old labelled placeholder need the new classes. Pinned by `test/customMarkupParity.test.tsx`, whose expected values
 are copied from the reference host's parity tests. Rides the untagged 0.30.1 draft (pre-1.0, see the caveat above).
 
+#### Unreleased — a render failure carries the reference host's correlation id (Phase 2919; behaviour change: rendered output)
+
+The per-node guard's failure element (`.fuaran-node-fallback`, emitted by the guard in `renderNode` and by a thrown
+`Custom` renderer) stamps `data-fuaran-render-correlation` with the F# reference host's
+`RenderParity.renderFailureCorrelationId` of the node id and kind name: FNV-1a 32-bit over the UTF-16 code units of
+`<id>|<kindName>`, as eight lower-case hex digits (`Ids.deterministicCorrelationId`). The value was a module counter
+(`r1`, `r2`, …), so the same failure carried a different id on every render and a different id from the server's
+markup. It is rendered output, not API: no exported signature moved, and the attribute is still present. A consumer
+that parsed the `r<n>` form reads an opaque eight-digit id instead. Pinned by `test/renderFailureCorrelation.test.tsx`,
+whose vectors are the reference host's. The `ErrorPayload` correlation ids routed to `onError` by the `Custom`,
+`Display` and `Visualisation` arms keep their own counters. Rides the untagged 0.30.1 draft.
+
 ### `@fuaran-ui/renderer-server`
 
 The **`renderToHtml` body-fragment output is stable**, subject to the same class-name + ARIA forward-coupling rule as `@fuaran-ui/renderer` – the server renderer is a pure-string twin of the F# `Fuaran.UI.Renderer.Server` that emits the same `fuaran-*` class vocabulary the React client renderer does, with no React and no DOM. This covers:
