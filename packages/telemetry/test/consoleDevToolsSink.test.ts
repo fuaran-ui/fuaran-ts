@@ -24,6 +24,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   ConsoleDevToolsSink,
+  ConsoleRedaction,
   consoleDevToolsDefaults,
   consoleDevToolsDenialsAndFailuresOnly,
   createConsoleDevToolsSink,
@@ -113,6 +114,7 @@ describe('formatDeny — the host-agnostic mapping', () => {
   it('renders the detail rows in the parity order', () => {
     const record = formatDeny(
       deny('addNode', { activeModule: 'reports', activePage: 'summary', promptId: 'p-7' }),
+      'verbose',
     );
 
     expect(record.rows).toEqual([
@@ -131,7 +133,7 @@ describe('formatDeny — the host-agnostic mapping', () => {
       '-',
       '-',
       '-',
-      'user-1',
+      '<redacted>',
       '2026-07-29T12:00:00.000Z',
     ]);
   });
@@ -227,7 +229,7 @@ describe('createConsoleDevToolsWriter — the grouped path', () => {
       module: '-',
       page: '-',
       prompt: '-',
-      user: 'user-1',
+      user: '<redacted>',
       ts: '2026-07-29T12:00:00.000Z',
     });
   });
@@ -281,7 +283,7 @@ describe('createConsoleDevToolsWriter — the flat fallback', () => {
       ['log', '    module: reports'],
       ['log', '    page: -'],
       ['log', '    prompt: -'],
-      ['log', '    user: user-1'],
+      ['log', '    user: <redacted>'],
       ['log', '    ts: 2026-07-29T12:00:00.000Z'],
     ]);
   });
@@ -336,7 +338,8 @@ describe('formatRenderFailure — the host-agnostic mapping', () => {
       { key: 'ts', value: '2026-12-01T12:00:00.000Z' },
     ]);
     expect(
-      formatRenderFailure(renderFailure('bad', { promptId: 'p-7', userId: 'user-1' })).rows,
+      formatRenderFailure(renderFailure('bad', { promptId: 'p-7', userId: 'user-1' }), 'verbose')
+        .rows,
     ).toContainEqual({ key: 'user', value: 'user-1' });
   });
 });
@@ -391,5 +394,117 @@ describe('ConsoleDevToolsSink — render failures', () => {
       },
     });
     expect(() => throwing.recordRenderFailure(renderFailure('bad'))).not.toThrow();
+  });
+});
+
+// ============================================================================
+//  Phase 2932 — the disclosure the F# sink has and this one lacked.
+//
+//  The rules are the F# `ConsoleRedaction` module
+//  (fuaran-dotnet src/Fuaran.UI.Telemetry.Default/ConsoleSink.fs): a user id
+//  reads `<redacted>`, and free text over 120 UTF-16 code units is cut to 120
+//  and marked `…<truncated>`. The inputs are the F# tests' own
+//  (src/Fuaran.UI.Telemetry.Tests/ConsoleDevToolsSinkTests.fs, "ConsoleDevToolsSink —
+//  disclosure (Phase 1648)": `user-1`, and `String.replicate 40 "node-body "` from
+//  "free text is truncated, and the truncation SAYS SO"); the expected strings
+//  were computed by running those F# rules on those inputs.
+// ============================================================================
+
+/** `String.replicate 40 "node-body "` — 400 characters of quoted tree content. */
+const overLong = 'node-body '.repeat(40);
+/** `ConsoleRedaction.freeText Redacted overLong`, as the F# rule returned it. */
+const overLongRedacted = `${'node-body '.repeat(12)}…<truncated>`;
+
+describe('ConsoleRedaction — the F# rules, mirrored', () => {
+  it('carries the F# marker and ceiling', () => {
+    expect(ConsoleRedaction.redactedUser).toBe('<redacted>');
+    expect(ConsoleRedaction.freeTextLimit).toBe(120);
+  });
+
+  it('replaces a user id under redaction and passes it through when verbose', () => {
+    expect(ConsoleRedaction.user('redacted', 'user-1')).toBe('<redacted>');
+    expect(ConsoleRedaction.user('verbose', 'user-1')).toBe('user-1');
+  });
+
+  it('cuts free text over the ceiling to the ceiling, marking the cut', () => {
+    expect(ConsoleRedaction.freeText('redacted', overLong)).toBe(overLongRedacted);
+    expect(overLongRedacted).toHaveLength(132);
+    expect(ConsoleRedaction.freeText('verbose', overLong)).toBe(overLong);
+  });
+
+  it('leaves free text at the ceiling whole, and cuts one past it', () => {
+    expect(ConsoleRedaction.freeText('redacted', 'x'.repeat(120))).toBe('x'.repeat(120));
+    expect(ConsoleRedaction.freeText('redacted', 'x'.repeat(121))).toBe(
+      `${'x'.repeat(120)}…<truncated>`,
+    );
+  });
+});
+
+describe('ConsoleDevToolsSink — disclosure (Phase 2932)', () => {
+  it('redacts in both option presets', () => {
+    expect(consoleDevToolsDefaults.disclosure).toBe('redacted');
+    expect(consoleDevToolsDenialsAndFailuresOnly.disclosure).toBe('redacted');
+  });
+
+  it('redacts the deny row’s user id and cuts its reason by default', () => {
+    const writer = capturingWriter();
+    new ConsoleDevToolsSink(consoleDevToolsDefaults, writer).recordDeny(
+      deny('addNode', { reason: overLong }),
+    );
+
+    const [record] = writer.records;
+    expect(record?.header).toBe(`deny tool=addNode — ${overLongRedacted}`);
+    expect(record?.rows).toContainEqual({ key: 'user', value: '<redacted>' });
+  });
+
+  it('redacts the render-failure row’s user id and cuts its message by default', () => {
+    const writer = capturingWriter();
+    new ConsoleDevToolsSink(consoleDevToolsDefaults, writer).recordRenderFailure(
+      renderFailure('bad', { errorMessage: overLong, userId: 'user-1' }),
+    );
+
+    const [record] = writer.records;
+    expect(record?.rows).toContainEqual({ key: 'message', value: overLongRedacted });
+    expect(record?.rows).toContainEqual({ key: 'user', value: '<redacted>' });
+  });
+
+  it('redacts when an options object written before the option omits it', () => {
+    const writer = capturingWriter();
+    const sink = new ConsoleDevToolsSink({ showDeny: true, minSeverity: 'info' }, writer);
+    sink.recordDeny(deny('addNode', { reason: overLong }));
+    sink.recordRenderFailure(renderFailure('bad', { errorMessage: overLong, userId: 'user-1' }));
+
+    expect(writer.records.flatMap((r) => r.rows)).not.toContainEqual({
+      key: 'user',
+      value: 'user-1',
+    });
+    expect(writer.records[0]?.header).toBe(`deny tool=addNode — ${overLongRedacted}`);
+  });
+
+  it('shows both rows in full under the explicit opt-in', () => {
+    const writer = capturingWriter();
+    const sink = new ConsoleDevToolsSink(
+      { ...consoleDevToolsDefaults, disclosure: 'verbose' },
+      writer,
+    );
+    sink.recordDeny(deny('addNode', { reason: overLong }));
+    sink.recordRenderFailure(renderFailure('bad', { errorMessage: overLong, userId: 'user-1' }));
+
+    const [denied, failed] = writer.records;
+    expect(denied?.header).toBe(`deny tool=addNode — ${overLong}`);
+    expect(denied?.rows).toContainEqual({ key: 'user', value: 'user-1' });
+    expect(failed?.rows).toContainEqual({ key: 'message', value: overLong });
+    expect(failed?.rows).toContainEqual({ key: 'user', value: 'user-1' });
+  });
+
+  it('never redacts the structural fields — an address is not content', () => {
+    const record = formatRenderFailure(renderFailure('bad', { userId: 'user-1' }));
+
+    expect(record.header).toBe('render-failure nodeId=bad (Display.Markdown) [per-node-guard]');
+    expect(record.rows).toContainEqual({ key: 'correlation', value: 'aa51be7d' });
+    expect(formatRenderFailure(renderFailure('bad')).rows).toContainEqual({
+      key: 'user',
+      value: '-',
+    });
   });
 });
