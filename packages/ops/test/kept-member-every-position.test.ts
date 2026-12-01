@@ -192,17 +192,6 @@ const droppedPositions = (): { readonly dropped: string[]; readonly tally: Tally
   return { dropped, tally };
 };
 
-/**
- * Not an exception: the one B form whose base form is not yet ruled. An empty
- * `DateTimeRangePair` as a `State` default has no agreed canonical form across
- * the hosts (Phase 2911 rules on it): this host reads the unreadable pair as its
- * placeholder, which makes the field's value its auto-binding, omitted whole, so
- * the member has no object to travel with. Pinned, so the ruling's change is seen.
- */
-const AWAITING_RULING = [
-  'form-date-range B $.kind.fields[1].kind.value.defaultValue: written 0 times',
-];
-
 describe('every position of the node fixtures keeps an undeclared member (Phase 2908)', () => {
   const { dropped, tally } = droppedPositions();
 
@@ -218,6 +207,6 @@ describe('every position of the node fixtures keeps an undeclared member (Phase 
   });
 
   it('every object keeps its member, outside the §15.8 exceptions', () => {
-    expect(dropped).toEqual(AWAITING_RULING);
+    expect(dropped).toEqual([]);
   });
 });

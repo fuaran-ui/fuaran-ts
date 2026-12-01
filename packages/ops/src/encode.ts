@@ -117,6 +117,7 @@ import { canonicalUnit, type FieldChange, type SchemaDelta } from '@fuaran-ui/co
 import type { Rounding, SchemaEntry } from '@fuaran-ui/schema';
 
 import { parse, type JsonAst } from './parse.js';
+import { CARRIED_DEFAULT } from './decode.js';
 import {
   ENVELOPE_ROWS,
   declaredShape,
@@ -710,6 +711,15 @@ const flushTrigger = (t: LocalFlushTrigger): string => {
  * untyped slots stay byte-identical; the enumerated slot-typed call sites pass
  * the typed encoders below. Mirror of the F# `encodeBindingWith` parameter.
  */
+/**
+ * Phase 2911 — the unreadable `defaultValue` a decoded binding carries (WIRE_FORMAT.md
+ * §5, ruled 2026-11-30), written back as the document carried it, canonically.
+ */
+const carriedDefault = (b: Binding<unknown>): readonly Field[] => {
+  const carried = (b as { readonly [CARRIED_DEFAULT]?: JsonValue })[CARRIED_DEFAULT];
+  return carried === undefined ? [] : [['defaultValue', jsonValue(carried)]];
+};
+
 const binding = <T>(b: Binding<T>, staticEnc: (v: T) => string = objValue): string => {
   switch (b.kind) {
     case 'Static': {
@@ -734,7 +744,9 @@ const binding = <T>(b: Binding<T>, staticEnc: (v: T) => string = objValue): stri
       // slot's static encoder, mirroring `State.defaultValue`); omitted
       // otherwise, keeping the plain chip byte-stable.
       const defaultField: readonly Field[] =
-        b.defaultValue !== undefined ? [['defaultValue', staticEnc(b.defaultValue as T)]] : [];
+        b.defaultValue !== undefined
+          ? [['defaultValue', staticEnc(b.defaultValue as T)]]
+          : carriedDefault(b);
       return caseObj('Filter', [...defaultField, ['name', str(b.name)]]);
     }
     case 'Selection': {
@@ -746,7 +758,9 @@ const binding = <T>(b: Binding<T>, staticEnc: (v: T) => string = objValue): stri
       // rides the same convention; the accessor closure is not serialisable,
       // so the carried name is the encode source.
       const defaultField: readonly Field[] =
-        b.defaultValue !== undefined ? [['defaultValue', staticEnc(b.defaultValue)]] : [];
+        b.defaultValue !== undefined
+          ? [['defaultValue', staticEnc(b.defaultValue)]]
+          : carriedDefault(b);
       const fieldField: readonly Field[] = b.field !== undefined ? [['field', str(b.field)]] : [];
       return caseObj('Selection', [...defaultField, ...fieldField, ['nodeId', str(b.nodeId)]]);
     }
@@ -775,7 +789,7 @@ const binding = <T>(b: Binding<T>, staticEnc: (v: T) => string = objValue): stri
       const declared = stateDefaultDeclared(b);
       const defaultFields: readonly Field[] = declared
         ? [['defaultValue', staticEnc(b.defaultValue)]]
-        : [];
+        : carriedDefault(b);
       return caseObj('State', [...defaultFields, ['key', str(b.key)]]);
     }
     case 'Computed':
@@ -1690,8 +1704,8 @@ const displayKind = (d: DisplayKind): string => {
  * minimal control carries no `value` key. Any other binding always emits.
  */
 type ControlAutoBind =
-  | { readonly kind: 'filter'; readonly name: string }
-  | { readonly kind: 'form'; readonly id: string }
+  | { readonly kind: 'filter'; readonly name: string; readonly kept: boolean }
+  | { readonly kind: 'form'; readonly id: string; readonly kept: boolean }
   | undefined;
 
 const formFieldKind = (autoBind: ControlAutoBind, k: FormFieldKind<unknown>): string => {
@@ -1701,17 +1715,20 @@ const formFieldKind = (autoBind: ControlAutoBind, k: FormFieldKind<unknown>): st
   // omits the key entirely and arms the renderer's write-back default.
   const handlerField = (name: string, h: unknown): readonly Field[] =>
     h !== undefined ? [[name, CLOSURE]] : [];
+  // Phase 2911 (ruled 2026-11-30): a value with kept members under it is written, with
+  // the object (§15.8 rule 5), and so is one that carries an unreadable default or
+  // declares none (a bare `State` is not the auto-binding, §5).
   const isAutoBinding = (b: Binding<unknown>, autoDefault: unknown): boolean => {
-    if (autoBind?.kind === 'filter')
+    if (autoBind === undefined || autoBind.kept || carriedDefault(b).length > 0) return false;
+    if (autoBind.kind === 'filter')
       return b.kind === 'Filter' && b.name === autoBind.name && b.defaultValue === undefined;
-    if (autoBind?.kind === 'form')
-      return (
-        b.kind === 'State' &&
-        b.key === autoBind.id &&
-        // structural equality — the range placeholder is a tuple
-        JSON.stringify(b.defaultValue) === JSON.stringify(autoDefault)
-      );
-    return false;
+    return (
+      b.kind === 'State' &&
+      b.key === autoBind.id &&
+      b.defaultDeclared !== false &&
+      // structural equality — the range placeholder is a tuple
+      JSON.stringify(b.defaultValue) === JSON.stringify(autoDefault)
+    );
   };
   const valueField = <V>(
     b: Binding<V>,
@@ -1924,7 +1941,7 @@ const fieldRule = (r: FieldRule): string => {
 const formField = (f: FormField<unknown>): string => {
   const fields: Field[] = [
     ['id', str(f.id)],
-    ['kind', formFieldKind({ kind: 'form', id: f.id }, f.kind)],
+    ['kind', formFieldKind({ kind: 'form', id: f.id, kept: keptUnderValue.has(f) }, f.kind)],
     ['label', textSource(f.label)],
   ];
   // Phase 2300 — `required` is omitted at its declared default `false`.
@@ -1943,7 +1960,7 @@ const filterSpec = (s: FilterSpec<unknown>): string =>
   // FormFieldKind; a `value` equal to the auto-binding `Filter(name)` is
   // omitted (see formFieldKind).
   jObject([
-    ['kind', formFieldKind({ kind: 'filter', name: s.name }, s.field)],
+    ['kind', formFieldKind({ kind: 'filter', name: s.name, kept: keptUnderValue.has(s) }, s.field)],
     ['label', textSource(s.label)],
     ['name', str(s.name)],
   ]);
@@ -2721,7 +2738,47 @@ const withKept = (encoded: string, shape: Declared, kept: KeptMembers | undefine
   return renderAstCanonical(ast);
 };
 
-const node = (n: Node<unknown>): string => withKept(nodeOwn(n), ENVELOPE_ROWS, n.keptMembers);
+/**
+ * The form fields and filter chips of the node being encoded whose control `value` has
+ * kept members under it (§15.8 rule 5): such a value is written whatever it equals.
+ * Set for one node's own encoding; a child node sets its own.
+ */
+let keptUnderValue: ReadonlySet<object> = new Set();
+
+const keptUnderValueOf = (n: Node<unknown>): ReadonlySet<object> => {
+  const entries = n.keptMembers?.entries ?? [];
+  if (entries.length === 0 || n.kind.kind !== 'Input') return new Set();
+  const input = n.kind.input;
+  const items: readonly object[] =
+    input.kind === 'Form' ? input.spec.fields : input.kind === 'Filters' ? input.specs : [];
+  const list = input.kind === 'Form' ? 'fields' : 'items';
+  const found = new Set<object>();
+  for (const { path: p } of entries) {
+    const at = p[2];
+    if (
+      p.length > 5 &&
+      p[0] === 'kind' &&
+      p[1] === list &&
+      typeof at === 'number' &&
+      p[3] === 'kind' &&
+      p[4] === 'value'
+    ) {
+      const item = items[at];
+      if (item !== undefined) found.add(item);
+    }
+  }
+  return found;
+};
+
+const node = (n: Node<unknown>): string => {
+  const outer = keptUnderValue;
+  keptUnderValue = keptUnderValueOf(n);
+  try {
+    return withKept(nodeOwn(n), ENVELOPE_ROWS, n.keptMembers);
+  } finally {
+    keptUnderValue = outer;
+  }
+};
 
 const nodeOwn = (n: Node<unknown>): string => {
   const fields: Field[] = [

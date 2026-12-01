@@ -879,6 +879,40 @@ const holdsDiscriminated = (j: JsonValue): boolean => {
 };
 
 /** The JSON of a kept member's value (it holds no null), on null-prototype records. */
+/**
+ * Phase 2911 — where a binding carries a `defaultValue` its slot's parser could not
+ * read (WIRE_FORMAT.md §5, ruled 2026-11-30: an unreadable default is a VALUE). The
+ * binding decodes as declaring no default, so it resolves as an absent one does, and
+ * the member rides under this module-private key, as the document carried it, for the
+ * encoder to write back. A key no exported type names, so no public shape changes;
+ * object spread (the apply engine's copy) carries it with the binding.
+ */
+export const CARRIED_DEFAULT: unique symbol = Symbol('fuaran.carriedDefault');
+
+/**
+ * The value an unreadable default is carried as: its JSON, with §15.8 rule 3 applied
+ * as to a kept value (a member that is or holds a null goes), or `undefined` when it
+ * still holds a null (an array element), when it is "no default".
+ */
+const carriedValue = (j: JsonAst): JsonValue | undefined => {
+  const prune = (v: JsonValue): JsonValue => {
+    if (Array.isArray(v)) return v.map(prune);
+    if (v === null || typeof v !== 'object') return v;
+    const o = wireKeyedRecord<JsonValue>();
+    for (const [k, x] of Object.entries(v as Record<string, JsonValue>))
+      if (!valueHoldsNull(x)) o[k] = x;
+    return o;
+  };
+  const valueHoldsNull = (v: JsonValue): boolean =>
+    v === null ||
+    (Array.isArray(v)
+      ? v.some(valueHoldsNull)
+      : typeof v === 'object' &&
+        Object.values(v as Record<string, JsonValue>).some(valueHoldsNull));
+  const pruned = prune(keptValue(j));
+  return valueHoldsNull(pruned) ? undefined : pruned;
+};
+
 const keptValue = (j: JsonAst): JsonValue => {
   switch (j.kind) {
     case 'JString':
@@ -3384,6 +3418,40 @@ const decodeExprParams = (
  * the generic behaviour exactly (faithful AST value; `"<opaque>"` fallback);
  * the enumerated slot-typed wrappers below supply the typed pair.
  */
+/** The untyped payload reading: the faithful AST value, encoded through `objValue`. */
+const untypedStatic: Decoder<unknown> = (_w, _p, v) => ok(decodeAstValue(v));
+
+/**
+ * `Switch.on`'s reading: untyped for its `Static` payload, as before, but a string slot
+ * for a declared default, which the encoder writes as a string (`Binding<str>` in
+ * `idl.json`). A default that is not a string is carried (Phase 2911).
+ */
+const switchOnStatic: Decoder<unknown> = (w, p, v) => untypedStatic(w, p, v);
+
+/**
+ * Phase 2911 — the carried JSON of a `defaultValue` member the slot cannot read, or
+ * `undefined` when it reads. The untyped reading accepts anything, but what it writes
+ * back is a scalar or the `"<opaque>"` stand-in, so an object or an array there has no
+ * reading either: it is carried, never replaced by the stand-in (§5, ruled 2026-11-30).
+ */
+const unreadableDefault = (
+  w: Walk,
+  path: string,
+  dv: JsonAst,
+  parseStatic: Decoder<unknown>,
+): {
+  readonly parsed: R<unknown>;
+  readonly unread: boolean;
+  readonly carried: JsonValue | undefined;
+} => {
+  const parsed = parseStatic(w, path, dv);
+  const unread =
+    !parsed.ok ||
+    (parseStatic === untypedStatic && (dv.kind === 'JObject' || dv.kind === 'JArray')) ||
+    (parseStatic === switchOnStatic && dv.kind !== 'JString');
+  return { parsed, unread, carried: unread ? carriedValue(dv) : undefined };
+};
+
 /**
  * A `Binding`, recorded against its case's table (`readAgainst`) wherever it
  * sits, so a case below a `hosted` member or a type parameter keeps its
@@ -3393,7 +3461,7 @@ const decodeBinding = (
   w: Walk,
   path: string,
   j: JsonAst,
-  parseStatic: Decoder<unknown> = (_w, _p, v) => ok(decodeAstValue(v)),
+  parseStatic: Decoder<unknown> = untypedStatic,
   placeholder: unknown = OPAQUE,
 ): R<Binding<unknown>> => {
   const r = decodeBindingCase(w, path, j, parseStatic, placeholder);
@@ -3462,13 +3530,16 @@ const decodeBindingCase = (
       // the renderer seeds the store with) before the filter is first
       // written. Decoded through the slot's typed static parser, mirroring
       // `State.defaultValue`; an absent / unparseable default stays omitted.
+      // Phase 2911: an unreadable default is carried, as the document wrote it.
       const dv = tryField(f, 'defaultValue');
       let defaultValue: unknown;
       let hasDefault = false;
+      let carried: JsonValue | undefined;
       if (dv !== undefined) {
-        const parsed = parseStatic(w, `${path}.defaultValue`, dv);
-        if (parsed.ok) {
-          defaultValue = parsed.value;
+        const read = unreadableDefault(w, `${path}.defaultValue`, dv, parseStatic);
+        carried = read.carried;
+        if (read.parsed.ok && !read.unread) {
+          defaultValue = read.parsed.value;
           hasDefault = true;
         }
       }
@@ -3476,6 +3547,7 @@ const decodeBindingCase = (
         kind: 'Filter',
         name: r.value,
         ...(hasDefault ? { defaultValue } : {}),
+        ...(carried !== undefined ? { [CARRIED_DEFAULT]: carried } : {}),
       };
       return ok(b);
     }
@@ -3484,13 +3556,16 @@ const decodeBindingCase = (
       if (!r.ok) return r;
       // 0.2.9 (Phase 629) — optional `defaultValue`, the `Filter.defaultValue`
       // convention: yielded until the user first selects a row on `nodeId`.
+      // Phase 2911: an unreadable default is carried, as the document wrote it.
       const dv = tryField(f, 'defaultValue');
       let defaultValue: unknown;
       let hasDefault = false;
+      let carried: JsonValue | undefined;
       if (dv !== undefined) {
-        const parsed = parseStatic(w, `${path}.defaultValue`, dv);
-        if (parsed.ok) {
-          defaultValue = parsed.value;
+        const read = unreadableDefault(w, `${path}.defaultValue`, dv, parseStatic);
+        carried = read.carried;
+        if (read.parsed.ok && !read.unread) {
+          defaultValue = read.parsed.value;
           hasDefault = true;
         }
       }
@@ -3519,6 +3594,7 @@ const decodeBindingCase = (
         accessor,
         ...(hasDefault ? { defaultValue } : {}),
         ...(field !== undefined ? { field } : {}),
+        ...(carried !== undefined ? { [CARRIED_DEFAULT]: carried } : {}),
       };
       return ok(b);
     }
@@ -3558,22 +3634,28 @@ const decodeBindingCase = (
       // plus its generic `defaultof<'T>`; the sibling Rust host carries it as
       // this explicit second field, which is where the shape is borrowed from.
       //
-      // The typed placeholder also survives as the fallback for a default the
-      // document CARRIED and this slot's parser could not read — a different
-      // fact again, and one §5 deliberately leaves unsettled across the hosts:
-      // it keeps a usable value where the document said something unreadable,
-      // where synthesising one where the document said NOTHING re-emits a
-      // member nobody wrote. That case stays DECLARED, so its bytes do not
-      // move. Corpus: `nodes/state-absent-default` (the five typed slots),
-      // `lenient-1656-state-default-null` (both null spellings),
-      // `reject-state-default-without-key` (the optionality, the right way
-      // round — the DEFAULT may be omitted, the KEY may not).
+      // A default the document CARRIED and this slot's parser cannot read is a
+      // third fact (§5, ruled 2026-11-30, Phase 2911): a VALUE. It declares
+      // nothing the slot can read, so the binding decodes as an absent default
+      // does (it resolves to nothing, §24.8), and the member is carried, as the
+      // document wrote it, for the encoder to write back. Neither dropped nor
+      // replaced by the slot's typed placeholder. Corpus: `nodes/state-absent-default`
+      // (the five typed slots), `lenient-1656-state-default-null` (both null
+      // spellings), `reject-state-default-without-key` (the optionality, the
+      // right way round — the DEFAULT may be omitted, the KEY may not), and
+      // `kept-member/`'s `unreadable-default-*` vectors.
       const dvRaw = fieldAliased(f, 'defaultValue', ['initialValue', 'default']);
-      const declared = dvRaw !== undefined && dvRaw.kind !== 'JNull';
-      const dv = dvRaw ?? ({ kind: 'JNull' } as const);
-      let defaultValue: unknown = dvRaw === undefined ? undefined : placeholder;
-      const parsed = parseStatic(w, `${path}.defaultValue`, dv);
-      if (parsed.ok) defaultValue = parsed.value;
+      const read =
+        dvRaw !== undefined && dvRaw.kind !== 'JNull'
+          ? unreadableDefault(w, `${path}.defaultValue`, dvRaw, parseStatic)
+          : undefined;
+      const declared = read !== undefined && !read.unread && read.parsed.ok;
+      let defaultValue: unknown;
+      if (declared) defaultValue = read.parsed.ok ? read.parsed.value : undefined;
+      else {
+        const absent = parseStatic(w, `${path}.defaultValue`, { kind: 'JNull' } as const);
+        if (absent.ok) defaultValue = absent.value;
+      }
       // The field is set only for the NEGATIVE, so a declared default's decoded
       // shape is byte-for-byte what it was: `defaultDeclared` says "this
       // document declared nothing", and a binding that carries no such claim is
@@ -3581,7 +3663,13 @@ const decodeBindingCase = (
       return ok(
         declared
           ? { kind: 'State', key: key.value, defaultValue }
-          : { kind: 'State', key: key.value, defaultValue, defaultDeclared: false },
+          : {
+              kind: 'State',
+              key: key.value,
+              defaultValue,
+              defaultDeclared: false,
+              ...(read?.carried !== undefined ? { [CARRIED_DEFAULT]: read.carried } : {}),
+            },
       );
     }
     case 'Computed':
@@ -7626,7 +7714,7 @@ const decodeNodeKind = (w: Walk, path: string, j: JsonAst): R<NodeKind<unknown>>
       const onJ = tryField(f, 'on');
       const on =
         onJ !== undefined
-          ? decodeBinding(w, `${path}.on`, onJ)
+          ? decodeBinding(w, `${path}.on`, onJ, switchOnStatic)
           : (() => {
               const stateKey = reqField(
                 w,
