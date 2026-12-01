@@ -146,6 +146,7 @@ import {
   curveToView,
   curveWidth,
   shownKnots,
+  deterministicCorrelationId,
   dataFieldOf,
   drawingSvg,
   gridHostWindows,
@@ -338,17 +339,18 @@ const containsUnwiredAction = (action: Action<unknown>): boolean => {
 const UNWIRED_TOOLTIP =
   'This action routes through the runtime substrate (Call/Notify/Navigate/SetState/AiTool).';
 
-// ─── Error payload (server correlation id) ────────────────────────────────────
+// ─── Error payload (correlation id) ───────────────────────────────────────────
 
-let counter = 0;
-const correlationId = (): string => {
-  counter += 1;
-  return `s${counter.toString(36)}`;
-};
-const bindingResolutionError = (message: string): ErrorPayload => ({
+/**
+ * The payload a bound slot's `onError` receives. Its correlation id is derived
+ * from the node id through the client renderer's own `deterministicCorrelationId`
+ * (Phase 2929), as the reference host's `stateSlot` derives it, so the same
+ * failure at the same node carries the same id on every render and on both tiers.
+ */
+const bindingResolutionError = (nodeId: string, message: string): ErrorPayload => ({
   kind: 'BindingResolution',
   message,
-  correlationId: correlationId(),
+  correlationId: deterministicCorrelationId(nodeId),
 });
 
 /** Resolved-value text for Metric / LabelValueRow value slots (mirrors the client). */
@@ -1064,7 +1066,7 @@ const renderDisplay = (
       );
 
     case 'Metric':
-      return renderMetric(ctx, state, display.spec);
+      return renderMetric(ctx, nodeId, state, display.spec);
 
     case 'Text':
       // Phase 2536 — running text with no parse: the resolved words, escaped into
@@ -1124,7 +1126,7 @@ const renderDisplay = (
       return el('div', [], drawingSvg(ctx.sources, display.spec));
 
     case 'LabelValueRow':
-      return renderLabelValueRow(ctx, state, display.spec);
+      return renderLabelValueRow(ctx, nodeId, state, display.spec);
 
     case 'Fact': {
       // A labeled TEXT fact tile — Metric's chrome for a TextSource value.
@@ -1666,6 +1668,7 @@ const renderDisplay = (
 
 const renderMetric = (
   ctx: ServerContext,
+  nodeId: string,
   state: StateBehaviour<unknown>,
   spec: Extract<DisplayKind, { kind: 'Metric' }>['spec'],
 ): string => {
@@ -1677,7 +1680,7 @@ const renderMetric = (
     return renderNode(ctx, state.onLoading);
   }
   if (resolution.kind === 'Errored' && state.onError !== undefined) {
-    return renderNode(ctx, state.onError(bindingResolutionError(resolution.message)));
+    return renderNode(ctx, state.onError(bindingResolutionError(nodeId, resolution.message)));
   }
   const valueText = resolvedValueText(resolution, spec.format, ctx.sources.locale ?? '');
   const parts = [
@@ -1809,7 +1812,7 @@ const renderProgress = (
     return renderNode(ctx, state.onLoading);
   }
   if (resolution.kind === 'Errored' && state.onError !== undefined) {
-    return renderNode(ctx, state.onError(bindingResolutionError(resolution.message)));
+    return renderNode(ctx, state.onError(bindingResolutionError(nodeId, resolution.message)));
   }
   const fraction = resolution.kind === 'Resolved' ? resolution.value : 0;
   const indeterminate = spec.indeterminate ? ' fuaran-progress-indeterminate' : '';
@@ -1842,6 +1845,7 @@ const renderProgress = (
 
 const renderLabelValueRow = (
   ctx: ServerContext,
+  nodeId: string,
   state: StateBehaviour<unknown>,
   spec: Extract<DisplayKind, { kind: 'LabelValueRow' }>['spec'],
 ): string => {
@@ -1851,7 +1855,7 @@ const renderLabelValueRow = (
     return renderNode(ctx, state.onLoading);
   }
   if (resolution.kind === 'Errored' && state.onError !== undefined) {
-    return renderNode(ctx, state.onError(bindingResolutionError(resolution.message)));
+    return renderNode(ctx, state.onError(bindingResolutionError(nodeId, resolution.message)));
   }
   const emphasisSuffix = spec.emphasis ? ' fuaran-label-value-row-emphasis' : '';
   const help =
@@ -2765,7 +2769,7 @@ const renderVis = (
     case 'Chart':
       return renderChart(ctx, nodeId, state, vis.spec);
     case 'Map':
-      return renderMap(ctx, state, vis.spec);
+      return renderMap(ctx, nodeId, state, vis.spec);
   }
 };
 
@@ -2834,7 +2838,7 @@ const renderGrid = (
     return renderNode(ctx, state.onLoading);
   }
   if (resolution.kind === 'Errored' && state.onError !== undefined) {
-    return renderNode(ctx, state.onError(bindingResolutionError(resolution.message)));
+    return renderNode(ctx, state.onError(bindingResolutionError(nodeId, resolution.message)));
   }
   if (resolution.kind !== 'Resolved') {
     return gridTextEl(
@@ -3273,7 +3277,7 @@ const renderChart = (
     return renderNode(ctx, state.onLoading);
   }
   if (resolution.kind === 'Errored' && state.onError !== undefined) {
-    return renderNode(ctx, state.onError(bindingResolutionError(resolution.message)));
+    return renderNode(ctx, state.onError(bindingResolutionError(nodeId, resolution.message)));
   }
   const rows = resolution.kind === 'Resolved' ? asArray<unknown>(resolution.value) : [];
 
@@ -3439,6 +3443,7 @@ const renderTable = (
 
 const renderMap = (
   ctx: ServerContext,
+  nodeId: string,
   state: StateBehaviour<unknown>,
   spec: Extract<VisKind<unknown>, { kind: 'Map' }>['spec'],
 ): string => {
@@ -3447,7 +3452,7 @@ const renderMap = (
     return renderNode(ctx, state.onLoading);
   }
   if (resolution.kind === 'Errored' && state.onError !== undefined) {
-    return renderNode(ctx, state.onError(bindingResolutionError(resolution.message)));
+    return renderNode(ctx, state.onError(bindingResolutionError(nodeId, resolution.message)));
   }
   const markers = resolution.kind === 'Resolved' ? asArray<MapMarker>(resolution.value) : [];
   const placeholder = textEl(

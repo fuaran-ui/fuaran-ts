@@ -361,6 +361,21 @@ The server twin of the `@fuaran-ui/renderer` `0.20.0` note above; read it for th
 
 One thing is specific to this tier, and it is the reason the change is worth its cost: **this tier and the client tier each carried a hand-written copy of one scaling algorithm**, in one repository, next door to a `Drawing` arm that had shared its builder since Phase 525. They agreed — but only because nobody had yet changed one of them. Both call `tryLowerSparkline` now, so the two-tier parity lock (`test/parity.test.tsx`) is checking a property that holds by construction rather than by coincidence.
 
+#### Unreleased — a binding failure's `ErrorPayload` carries the client's correlation id (behaviour change: rendered output)
+
+The server twin of the `@fuaran-ui/renderer` Phase 2929 note above. When a bound slot errors and the tree supplies
+`onError`, the payload the slot receives carries a `correlationId` derived through the client renderer's own
+`deterministicCorrelationId` (the reference host's `Ids.deterministicCorrelationId`: FNV-1a 32-bit, eight lower-case
+hex digits) over the node id, for `Metric`, `Progress`, `LabelValueRow`, a bound `Grid`, `Chart` and `Map`, the seed
+the reference server renderer's `stateSlot` uses. The process-wide counter that minted `s<n>` is gone, so the same tree
+rendered twice carries the same ids, and an `onError` subtree that shows the id renders the same bytes on both tiers.
+It is rendered output, not API: `ErrorPayload`, `renderToHtml` and its options are unchanged. A consumer that parsed the
+counter form reads an opaque eight-digit id instead. `@fuaran-ui/renderer` gains one root export,
+`deterministicCorrelationId`, so the two tiers share one definition rather than two copies (additive; rides the
+untagged 0.30.1 renderer draft). Pinned by `test/errorPayloadCorrelation.test.tsx`, which compares each id with the
+client's for the same tree and with the values the client's own test took from the reference function. Rides the
+untagged 0.27.1 draft.
+
 ### `@fuaran-ui/op-stream`
 
 The **`OpRecord` wire shape and the hash-chain semantics are stable**, governed by the wire-format forward-coupling rule (below). This covers:
