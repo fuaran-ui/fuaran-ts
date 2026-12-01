@@ -15,6 +15,7 @@ import type {
   NodeId,
 } from '@fuaran-ui/schema';
 import { ChildReach, children, mapChildren } from '@fuaran-ui/ops';
+import type { FuaranTelemetrySink } from '@fuaran-ui/telemetry';
 
 import { type BindingSources, renderText, resolve, tryResolveTextSource } from './bindings.js';
 import {
@@ -98,6 +99,15 @@ export interface RenderContext<TMsg> {
    * byte for byte as before.
    */
   readonly chartTable?: ChartTablePolicy;
+  /**
+   * Phase 2920 — where a render failure is recorded: the sink the host handed
+   * `<FuaranRenderer telemetrySink>`, inherited by every derived context. Each
+   * failure route (the per-node guard, an `ErrorBoundary` node, a registered
+   * `Custom` renderer that throws) records the failure it shows once, through
+   * `recordRenderFailure`. Absent, or a sink without that member, records
+   * nothing and renders exactly as before.
+   */
+  readonly telemetrySink?: FuaranTelemetrySink;
 }
 
 /** Phase 2074 — a renderer instance's in-flight grid drag: the grid's node id and the dragged row. */

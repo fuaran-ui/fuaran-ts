@@ -16,6 +16,7 @@ import { createContext, useContext, useEffect, useRef } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 
 import type { Node, NodeKind, StateBehaviour } from '@fuaran-ui/schema';
+import type { FuaranTelemetrySink, RenderFailureSource } from '@fuaran-ui/telemetry';
 
 import {
   isNodeVisible,
@@ -296,7 +297,7 @@ const renderNodeBody = <TMsg,>(ctx: RenderContext<TMsg>, node: Node<TMsg>): Reac
     kindBody = renderKind(ctx, id, node.state, node.kind, semanticAttrs);
   } catch (ex) {
     if (ctx.inErrorBoundary) throw ex;
-    kindBody = renderFailure(id, nodeKindName(node.kind), ex);
+    kindBody = renderFailure(id, nodeKindName(node.kind), ex, ctx);
   }
 
   // The hint element itself -- a sibling of the body inside the wrapper, which is
@@ -601,6 +602,100 @@ export const deterministicCorrelationId = (seed: string): string => {
   return (hash >>> 0).toString(16).padStart(8, '0');
 };
 
+/** The message a render failure shows and records: the error's own, else its string form. */
+const failureMessage = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+/** What a failure route needs to record the failure it shows (Phase 2920). */
+export interface RenderFailureReport {
+  readonly sink: FuaranTelemetrySink | undefined;
+  readonly warn: ((message: string) => void) | undefined;
+}
+
+/** The report a context carries: its host's sink and warn port. */
+export const renderFailureReportOf = <TMsg,>(ctx: RenderContext<TMsg>): RenderFailureReport => ({
+  sink: ctx.telemetrySink,
+  warn: ctx.runtime.warn,
+});
+
+interface RenderFailureRecorderProps {
+  readonly report: RenderFailureReport;
+  readonly nodeId: string;
+  readonly kindName: string;
+  readonly message: string;
+  readonly caughtBy: RenderFailureSource;
+}
+
+/**
+ * Records one render failure through the host's sink, as the reference host's
+ * `emitRenderFailureWithContext` does, and renders nothing.
+ *
+ * It records from an EFFECT, never from the render that caught the failure:
+ * React may render a component, and call a boundary's fallback, more than once
+ * for one failure shown (StrictMode, a retried render, a re-render of a parent),
+ * and the record is of the failure the page shows, once. The ref keys the
+ * failure, so StrictMode's second effect pass, and a later render of the same
+ * failure, record nothing; a different failure at the same place records again.
+ *
+ * A sink that throws is isolated: telemetry must never turn a render failure
+ * into a render crash. It is warned about rather than swallowed silently, as
+ * on the reference host, because the record it lost is the one anybody was
+ * going to read.
+ */
+function RenderFailureRecorder({
+  report,
+  nodeId,
+  kindName,
+  message,
+  caughtBy,
+}: RenderFailureRecorderProps): null {
+  const recorded = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const key = `${caughtBy}|${nodeId}|${kindName}|${message}`;
+    if (recorded.current === key) return;
+    recorded.current = key;
+    const record = report.sink?.recordRenderFailure;
+    if (record === undefined) return;
+    try {
+      record({
+        nodeId,
+        nodeKindName: kindName,
+        errorMessage: message,
+        caughtBy,
+        correlationId: deterministicCorrelationId(`${nodeId}|${kindName}`),
+        timestamp: new Date().toISOString(),
+      });
+    } catch (ex) {
+      report.warn?.(
+        `the telemetry sink threw while recording a render failure for '${nodeId}': ${String(ex)}`,
+      );
+    }
+  }, [report, nodeId, kindName, message, caughtBy]);
+  return null;
+}
+
+/**
+ * The recorder for one failure, or nothing when the host's sink does not take
+ * render failures (no sink, or one written before the member): the page is then
+ * the element tree it was before Phase 2920, node for node.
+ */
+export const recordRenderFailure = (
+  report: RenderFailureReport,
+  nodeId: string,
+  kindName: string,
+  error: unknown,
+  caughtBy: RenderFailureSource,
+): ReactElement | null =>
+  report.sink?.recordRenderFailure === undefined ? null : (
+    <RenderFailureRecorder
+      report={report}
+      nodeId={nodeId}
+      kindName={kindName}
+      message={failureMessage(error)}
+      caughtBy={caughtBy}
+    />
+  );
+
 /**
  * The per-node guard's element for a node whose render threw (the reference
  * host's `ElementPlan.renderFailure`, its text `RenderParity.renderFailureText`,
@@ -609,16 +704,22 @@ export const deterministicCorrelationId = (seed: string): string => {
  * when React renders it, which is after `renderNode` has returned. Its
  * correlation id is the reference host's `RenderParity.renderFailureCorrelationId`
  * of the node id and kind name, so the same failure carries the same id on
- * every render and on both tiers (Phase 2919).
+ * every render and on both tiers (Phase 2919). The failure is recorded through
+ * `ctx`'s telemetry sink as a `per-node-guard` failure carrying that id (Phase
+ * 2920).
  */
-export const renderFailure = (id: string, kindName: string, error: unknown): ReactElement => (
+export const renderFailure = <TMsg,>(
+  id: string,
+  kindName: string,
+  error: unknown,
+  ctx: RenderContext<TMsg>,
+): ReactElement => (
   <div
     className="fuaran-node-fallback"
     data-fuaran-render-failed="true"
     data-fuaran-render-correlation={deterministicCorrelationId(`${id}|${kindName}`)}
   >
-    {`[fuaran: render failed for '${id}' (${kindName}) — ${
-      error instanceof Error ? error.message : String(error)
-    }]`}
+    {`[fuaran: render failed for '${id}' (${kindName}) — ${failureMessage(error)}]`}
+    {recordRenderFailure(renderFailureReportOf(ctx), id, kindName, error, 'per-node-guard')}
   </div>
 );

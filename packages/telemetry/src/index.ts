@@ -32,18 +32,64 @@ export interface DenyTelemetry {
   readonly timestamp: string;
 }
 
-/** The host's telemetry sink. Mirrors F# `IFuaranTelemetrySink`; only the deny
- *  leg is modelled so far — further records are added as their emitters land.
+/** The seam that caught a render failure. Mirrors F# `RenderFailureSource`,
+ *  spelled as its `RenderFailureSource.name` wire names:
+ *
+ *  - `per-node-guard` — the per-node render guard caught a throw inside the
+ *    node's body and rendered the failure element in its place, so siblings
+ *    stay live;
+ *  - `error-boundary` — an `ErrorBoundary` node caught a throw inside its child
+ *    subtree and rendered its fallback. */
+export type RenderFailureSource = 'per-node-guard' | 'error-boundary';
+
+/** One structured record per render-time failure (Phase 2920).
+ *
+ *  `correlationId` is the id the failure carries on the page — the reference
+ *  host's `renderFailureCorrelationId` of the node id and kind name — so a
+ *  record joins the element that showed it. `promptId` / `userId` are optional
+ *  and omitted rather than fabricated: a renderer has no inherent session
+ *  identity.
+ *
+ *  Mirrors F# `RenderFailureTelemetry`
+ *  (`Fuaran.UI.Telemetry.Abstractions/RenderFailureTelemetry.fs`) —
+ *  `NodeId`/`NodeKindName`/`ErrorMessage`/`CaughtBy`/`CorrelationId`/
+ *  `PromptId`/`UserId`/`Timestamp`. */
+export interface RenderFailureTelemetry {
+  /** The id of the node the failure is recorded against. */
+  readonly nodeId: string;
+  /** The node's kind, projected as "Display.Markdown" / "ErrorBoundary" / … */
+  readonly nodeKindName: string;
+  /** The thrown error's message, verbatim. */
+  readonly errorMessage: string;
+  readonly caughtBy: RenderFailureSource;
+  /** The correlation id the failure carries on the page. */
+  readonly correlationId: string;
+  readonly promptId?: string;
+  readonly userId?: string;
+  /** When the failure was recorded, as an ISO-8601 instant. */
+  readonly timestamp: string;
+}
+
+/** The host's telemetry sink. Mirrors F# `IFuaranTelemetrySink`; the deny and
+ *  render-failure legs are modelled so far — further records are added as their
+ *  emitters land.
+ *
+ *  A leg added after the first is an OPTIONAL member, so a sink written before
+ *  it still satisfies the interface; an emitter reads an absent member as "this
+ *  sink does not take that record" and records nothing.
  *
  *  Implementations MUST NOT throw and MUST NOT block: a slow or failing sink
  *  must never change what the caller observes. */
 export interface FuaranTelemetrySink {
   readonly recordDeny: (telemetry: DenyTelemetry) => void;
+  /** Phase 2920 — a render failure, from the renderer's failure routes. */
+  readonly recordRenderFailure?: (telemetry: RenderFailureTelemetry) => void;
 }
 
 /** A sink that retains records in memory — for tests and dev tooling. */
 export class InMemoryTelemetrySink implements FuaranTelemetrySink {
   readonly #denies: DenyTelemetry[] = [];
+  readonly #renderFailures: RenderFailureTelemetry[] = [];
 
   /** Every deny record received, in arrival order. */
   get denyRecords(): readonly DenyTelemetry[] {
@@ -54,8 +100,18 @@ export class InMemoryTelemetrySink implements FuaranTelemetrySink {
     this.#denies.push(telemetry);
   };
 
+  /** Every render-failure record received, in arrival order. */
+  get renderFailureRecords(): readonly RenderFailureTelemetry[] {
+    return this.#renderFailures;
+  }
+
+  readonly recordRenderFailure = (telemetry: RenderFailureTelemetry): void => {
+    this.#renderFailures.push(telemetry);
+  };
+
   clear(): void {
     this.#denies.length = 0;
+    this.#renderFailures.length = 0;
   }
 }
 
@@ -63,6 +119,9 @@ export class InMemoryTelemetrySink implements FuaranTelemetrySink {
  *  that has not wired telemetry. Mirrors F# `NoOpTelemetrySink`. */
 export const noOpTelemetrySink: FuaranTelemetrySink = {
   recordDeny: () => {
+    /* intentionally empty */
+  },
+  recordRenderFailure: () => {
     /* intentionally empty */
   },
 };
@@ -92,4 +151,5 @@ export {
   devToolsLevelRank,
   devToolsHeaderLine,
   formatDeny,
+  formatRenderFailure,
 } from './consoleDevToolsSink.js';

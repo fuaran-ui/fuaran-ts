@@ -26,18 +26,18 @@
 //  -prefixed line block where it does not — the same flat shape the F# default
 //  writer emits, so a log filter written against one tier matches the other.
 //
-//  Coverage note: the TS record contract models the deny leg only (see
-//  `./index.ts`), so this sink narrates denials. The severity model, the writer
-//  seam, the filter knobs and the option presets mirror the F# sink in full, so
-//  each further record type is one `format*` function and one toggle when its
-//  record and its emitter land here.
+//  Coverage note: the TS record contract models the deny and render-failure
+//  legs (see `./index.ts`), so this sink narrates those two. The severity
+//  model, the writer seam, the filter knobs and the option presets mirror the F#
+//  sink in full, so each further record type is one `format*` function and one
+//  toggle when its record and its emitter land here.
 // ============================================================================
 
-import type { DenyTelemetry, FuaranTelemetrySink } from './index.js';
+import type { DenyTelemetry, FuaranTelemetrySink, RenderFailureTelemetry } from './index.js';
 
-/** Severity classifier for a rendered record. Authorizer denials are `warn`;
- *  successful operations narrate at `info` and render failures at `error` as
- *  those legs land. Drives the `minSeverity` filter and the writer's per-level
+/** Severity classifier for a rendered record. Authorizer denials are `warn`
+ *  and render failures `error`; successful operations narrate at `info` as
+ *  that leg lands. Drives the `minSeverity` filter and the writer's per-level
  *  console method. */
 export type DevToolsLevel = 'info' | 'warn' | 'error';
 
@@ -149,22 +149,27 @@ export const createConsoleDevToolsWriter = (
  *  (`consoleDevToolsDenialsAndFailuresOnly`). */
 export interface ConsoleDevToolsOptions {
   readonly showDeny: boolean;
+  /** Phase 2920. Optional so an options object written before the render-failure
+   *  leg still compiles; absent means shown, as in both presets. */
+  readonly showRenderFailure?: boolean;
   readonly minSeverity: DevToolsLevel;
 }
 
 /** Show everything at every severity — the dev default. */
 export const consoleDevToolsDefaults: ConsoleDevToolsOptions = {
   showDeny: true,
+  showRenderFailure: true,
   minSeverity: 'info',
 };
 
 /** Quiet diagnostic mode — only denials and failures narrate. The preset name
  *  and the `warn` floor are parity-locked with the F# sink, so a host's wiring
- *  reads the same across tiers; with only the deny leg modelled here it admits
- *  the same records the dev default does, and starts suppressing the moment an
- *  `info`-severity leg lands. */
+ *  reads the same across tiers; with only the deny (`warn`) and render-failure
+ *  (`error`) legs modelled here it admits the same records the dev default
+ *  does, and starts suppressing the moment an `info`-severity leg lands. */
 export const consoleDevToolsDenialsAndFailuresOnly: ConsoleDevToolsOptions = {
   showDeny: true,
+  showRenderFailure: true,
   minSeverity: 'warn',
 };
 
@@ -188,6 +193,23 @@ export const formatDeny = (telemetry: DenyTelemetry): DevToolsRecord => ({
   ],
 });
 
+/** The render-failure record's rendering (Phase 2920). Error severity; the
+ *  header names the node, its kind and the seam that caught it, and the rows
+ *  carry the message, the correlation id that joins the record to the failure
+ *  element on the page, and `-` for an omitted prompt or user id. Parity-locked
+ *  with the F# sink's `Render.renderFailure`. */
+export const formatRenderFailure = (telemetry: RenderFailureTelemetry): DevToolsRecord => ({
+  level: 'error',
+  header: `render-failure nodeId=${telemetry.nodeId} (${telemetry.nodeKindName}) [${telemetry.caughtBy}]`,
+  rows: [
+    { key: 'message', value: telemetry.errorMessage },
+    { key: 'correlation', value: telemetry.correlationId },
+    { key: 'prompt', value: optional(telemetry.promptId) },
+    { key: 'user', value: optional(telemetry.userId) },
+    { key: 'ts', value: telemetry.timestamp },
+  ],
+});
+
 /** A presentational `FuaranTelemetrySink` that narrates the telemetry stream as
  *  grouped, severity-tagged DevTools-console records. Never throws — telemetry
  *  is best-effort by contract, and that holds for a misbehaving writer too. */
@@ -207,6 +229,10 @@ export class ConsoleDevToolsSink implements FuaranTelemetrySink {
   // that knows nothing about the sink, and a plain method would lose `this`.
   readonly recordDeny = (telemetry: DenyTelemetry): void => {
     this.#emit(this.#options.showDeny, formatDeny(telemetry));
+  };
+
+  readonly recordRenderFailure = (telemetry: RenderFailureTelemetry): void => {
+    this.#emit(this.#options.showRenderFailure ?? true, formatRenderFailure(telemetry));
   };
 
   #emit(enabled: boolean, record: DevToolsRecord): void {

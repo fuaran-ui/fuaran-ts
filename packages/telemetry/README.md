@@ -1,7 +1,8 @@
 # @fuaran-ui/telemetry
 
 The telemetry record contract for Fuaran hosts: the structured records a sink
-receives, and the sink interface itself. The TypeScript mirror of the F#
+receives — a deny record and a render-failure record — and the sink interface
+itself. The TypeScript mirror of the F#
 `Fuaran.UI.Telemetry.Abstractions` package — field names are camelCase and map
 1:1 onto the F# record's PascalCase fields.
 
@@ -22,8 +23,20 @@ interface DenyTelemetry {
   readonly timestamp: string; // ISO-8601
 }
 
+interface RenderFailureTelemetry {
+  readonly nodeId: string; // the node the failure is recorded against
+  readonly nodeKindName: string; // "Display.Markdown", "ErrorBoundary", …
+  readonly errorMessage: string; // the thrown error's message, verbatim
+  readonly caughtBy: 'per-node-guard' | 'error-boundary';
+  readonly correlationId: string; // the id the failure carries on the page
+  readonly promptId?: string;
+  readonly userId?: string;
+  readonly timestamp: string; // ISO-8601
+}
+
 interface FuaranTelemetrySink {
   readonly recordDeny: (telemetry: DenyTelemetry) => void;
+  readonly recordRenderFailure?: (telemetry: RenderFailureTelemetry) => void;
 }
 ```
 
@@ -31,6 +44,15 @@ A deny record is **audit evidence that policy was enforced** — emitted after t
 decision, never as part of making it. The optional fields are omitted rather than
 fabricated: an operator-initiated call (a DevTools console mutation, say)
 legitimately belongs to no module, page, or prompt.
+
+A render-failure record is one render-time failure, mirroring the F#
+`RenderFailureTelemetry`: `caughtBy` names the seam that caught it (the per-node
+guard, or an `ErrorBoundary` node), and `correlationId` is the id the failure
+carries on the page, so a record joins the element that showed it.
+
+`recordRenderFailure` is **optional**: a sink written before it still satisfies
+the interface, and an emitter reads its absence as "this sink does not take
+render failures" and records nothing.
 
 ## The sink contract
 
@@ -46,9 +68,12 @@ import { InMemoryTelemetrySink, noOpTelemetrySink } from '@fuaran-ui/telemetry';
 const sink = new InMemoryTelemetrySink();
 // … drive your host …
 sink.denyRecords; // readonly DenyTelemetry[]
+sink.renderFailureRecords; // readonly RenderFailureTelemetry[]
 sink.clear();
 ```
 
+All three provided sinks — `InMemoryTelemetrySink`, `noOpTelemetrySink` and
+`ConsoleDevToolsSink` — implement both legs, `recordRenderFailure` included.
 `noOpTelemetrySink` drops everything — the backward-compatible default for a host
 that has not wired telemetry.
 
@@ -67,8 +92,8 @@ const sink = createConsoleDevToolsSink(); // dev defaults: everything, every sev
 ```
 
 It introduces no new record type — it is a read-projection of the contract
-above. Denials narrate at `warn`; `info` and `error` are in the severity model
-for the legs that land alongside their records.
+above. Denials narrate at `warn` and render failures at `error`; `info` is in
+the severity model for the legs that land alongside their records.
 
 **Filter knobs.** Toggle a record type off, or raise the severity floor, so the
 sink runs noisily in dev and quietly in a near-prod diagnostic build:
@@ -80,7 +105,11 @@ import {
 } from '@fuaran-ui/telemetry';
 
 const quiet = createConsoleDevToolsSink(consoleDevToolsDenialsAndFailuresOnly);
-const custom = createConsoleDevToolsSink({ showDeny: true, minSeverity: 'warn' });
+const custom = createConsoleDevToolsSink({
+  showDeny: true,
+  showRenderFailure: false, // optional; absent means shown
+  minSeverity: 'warn',
+});
 ```
 
 **The writer seam.** All output goes through an injectable `DevToolsConsoleWriter`
@@ -102,9 +131,10 @@ the same content as an indented `[fuaran.devtools]`-prefixed line block. Both
 paths are best-effort — a console that throws never reaches the caller, and a
 group is always closed.
 
-**Parity.** `formatDeny` is exported because it _is_ the cross-host contract: the
+**Parity.** `formatDeny` and `formatRenderFailure` are exported because they _are_
+the cross-host contract: the
 severity, the header text and the detail-row order are parity-locked with the F#
-`ConsoleDevToolsSink`, so the same denial reads identically whichever tier
+`ConsoleDevToolsSink`, so the same record reads identically whichever tier
 narrated it and a drift detector can correlate console output across hosts.
 Rewording a header is a cross-host break, not a cosmetic edit.
 
@@ -124,3 +154,14 @@ buildDebugGlobal(tree, sources, {
 
 Both the tool name and the record shape are parity-locked with the F# mirror, so
 a drift detector can correlate denials across hosts.
+
+`@fuaran-ui/renderer` records a render failure through the sink a host hands
+`<FuaranRenderer telemetrySink>`, once per failure shown, from each of its
+failure routes — the per-node guard and a registered `Custom` renderer that
+throws (`per-node-guard`), and an `ErrorBoundary` node (`error-boundary`):
+
+```tsx
+<FuaranRenderer tree={tree} runtime={runtime} telemetrySink={sink} />
+```
+
+A sink that throws never breaks the render.

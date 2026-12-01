@@ -31,11 +31,13 @@ import {
   devToolsHeaderLine,
   devToolsLevelRank,
   formatDeny,
+  formatRenderFailure,
   type ConsoleDevToolsOptions,
   type DenyTelemetry,
   type DevToolsConsoleTarget,
   type DevToolsRecord,
   type FuaranTelemetrySink,
+  type RenderFailureTelemetry,
 } from '../src/index.js';
 
 const deny = (toolName: string, overrides: Partial<DenyTelemetry> = {}): DenyTelemetry => ({
@@ -43,6 +45,19 @@ const deny = (toolName: string, overrides: Partial<DenyTelemetry> = {}): DenyTel
   reason: `denied: ${toolName}`,
   userId: 'user-1',
   timestamp: '2026-07-29T12:00:00.000Z',
+  ...overrides,
+});
+
+const renderFailure = (
+  nodeId: string,
+  overrides: Partial<RenderFailureTelemetry> = {},
+): RenderFailureTelemetry => ({
+  nodeId,
+  nodeKindName: 'Display.Markdown',
+  errorMessage: 'boom',
+  caughtBy: 'per-node-guard',
+  correlationId: 'aa51be7d',
+  timestamp: '2026-12-01T12:00:00.000Z',
   ...overrides,
 });
 
@@ -290,5 +305,91 @@ describe('createConsoleDevToolsWriter — the flat fallback', () => {
     expect(() =>
       createConsoleDevToolsWriter(target).group(formatDeny(deny('addNode'))),
     ).not.toThrow();
+  });
+});
+
+// Phase 2920 — the render-failure leg. The header and the row order are the F#
+// sink’s `Render.renderFailure` (Fuaran.UI.Telemetry.Default/ConsoleDevToolsSink.fs):
+// "render-failure nodeId=%s (%s) [%s]", then message, correlation, prompt, user, ts.
+describe('formatRenderFailure — the host-agnostic mapping', () => {
+  it('classifies a render failure as error and renders the parity header', () => {
+    const record = formatRenderFailure(renderFailure('bad'));
+
+    expect(record.level).toBe('error');
+    expect(record.header).toBe('render-failure nodeId=bad (Display.Markdown) [per-node-guard]');
+  });
+
+  it('names the boundary seam in the header when a boundary caught it', () => {
+    const record = formatRenderFailure(
+      renderFailure('eb', { nodeKindName: 'ErrorBoundary', caughtBy: 'error-boundary' }),
+    );
+
+    expect(record.header).toBe('render-failure nodeId=eb (ErrorBoundary) [error-boundary]');
+  });
+
+  it('renders the detail rows in the parity order, `-` for an omitted optional', () => {
+    expect(formatRenderFailure(renderFailure('bad')).rows).toEqual([
+      { key: 'message', value: 'boom' },
+      { key: 'correlation', value: 'aa51be7d' },
+      { key: 'prompt', value: '-' },
+      { key: 'user', value: '-' },
+      { key: 'ts', value: '2026-12-01T12:00:00.000Z' },
+    ]);
+    expect(
+      formatRenderFailure(renderFailure('bad', { promptId: 'p-7', userId: 'user-1' })).rows,
+    ).toContainEqual({ key: 'user', value: 'user-1' });
+  });
+});
+
+describe('ConsoleDevToolsSink — render failures', () => {
+  it('narrates a render failure through the writer', () => {
+    const writer = capturingWriter();
+
+    new ConsoleDevToolsSink(consoleDevToolsDefaults, writer).recordRenderFailure(
+      renderFailure('bad'),
+    );
+
+    expect(writer.records.map((r) => r.header)).toEqual([
+      'render-failure nodeId=bad (Display.Markdown) [per-node-guard]',
+    ]);
+  });
+
+  it('still narrates a render failure in the quiet diagnostic preset', () => {
+    const writer = capturingWriter();
+
+    new ConsoleDevToolsSink(consoleDevToolsDenialsAndFailuresOnly, writer).recordRenderFailure(
+      renderFailure('bad'),
+    );
+
+    expect(writer.records).toHaveLength(1);
+  });
+
+  it('suppresses render failures when their toggle is off, and an options object written before the toggle still shows them', () => {
+    const off = capturingWriter();
+    new ConsoleDevToolsSink(
+      { showDeny: true, showRenderFailure: false, minSeverity: 'info' },
+      off,
+    ).recordRenderFailure(renderFailure('bad'));
+    expect(off.records).toEqual([]);
+
+    const older = capturingWriter();
+    new ConsoleDevToolsSink({ showDeny: true, minSeverity: 'info' }, older).recordRenderFailure(
+      renderFailure('bad'),
+    );
+    expect(older.records).toHaveLength(1);
+  });
+
+  it('exposes recordRenderFailure as a bound reference, and isolates a throwing writer', () => {
+    const writer = capturingWriter();
+    const record = new ConsoleDevToolsSink(consoleDevToolsDefaults, writer).recordRenderFailure;
+    record(renderFailure('bad'));
+    expect(writer.records).toHaveLength(1);
+
+    const throwing = new ConsoleDevToolsSink(consoleDevToolsDefaults, {
+      group: () => {
+        throw new Error('writer exploded');
+      },
+    });
+    expect(() => throwing.recordRenderFailure(renderFailure('bad'))).not.toThrow();
   });
 });
