@@ -584,10 +584,21 @@ const ensureTooltipDismissal = (): void => {
   document.addEventListener('focusout', clearDismissedTooltips);
 };
 
-let counter = 0;
-const correlationId = (): string => {
-  counter += 1;
-  return `r${counter.toString(36)}`;
+/**
+ * A deterministic correlation id derived from `seed` (the reference host's
+ * `Ids.deterministicCorrelationId`, Phase 2919): FNV-1a 32-bit over the seed's
+ * UTF-16 code units, as eight lower-case hex digits. A character outside the
+ * BMP is hashed as its two surrogate code units, as the reference host's `char`
+ * iteration does. The multiply goes through `Math.imul`: a plain `*` forms the
+ * product in a float and loses its low bits past 2^53 (Phase 960 measured
+ * `e40c2930` for "a" where the canonical value is `e40c292c`).
+ */
+export const deterministicCorrelationId = (seed: string): string => {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = Math.imul(hash ^ seed.charCodeAt(i), 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
 };
 
 /**
@@ -595,13 +606,16 @@ const correlationId = (): string => {
  * host's `ElementPlan.renderFailure`, its text `RenderParity.renderFailureText`,
  * Phase 2041). The guard in `renderNode` emits it for a kind that throws while
  * it renders; the `Custom` arm emits it for a registered component that throws
- * when React renders it, which is after `renderNode` has returned.
+ * when React renders it, which is after `renderNode` has returned. Its
+ * correlation id is the reference host's `RenderParity.renderFailureCorrelationId`
+ * of the node id and kind name, so the same failure carries the same id on
+ * every render and on both tiers (Phase 2919).
  */
 export const renderFailure = (id: string, kindName: string, error: unknown): ReactElement => (
   <div
     className="fuaran-node-fallback"
     data-fuaran-render-failed="true"
-    data-fuaran-render-correlation={correlationId()}
+    data-fuaran-render-correlation={deterministicCorrelationId(`${id}|${kindName}`)}
   >
     {`[fuaran: render failed for '${id}' (${kindName}) — ${
       error instanceof Error ? error.message : String(error)
