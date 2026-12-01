@@ -60,7 +60,7 @@ import {
   gridEditRecordValue,
   isCommittableEntry,
 } from '../gridEditRecord.js';
-import { renderNode } from './core.js';
+import { deterministicCorrelationId, renderNode } from './core.js';
 
 // Phase 534 tail / Phase 636–638 — the render dispatch consults the lowering's
 // own `isLowered` (Bar / Line / Area / Scatter / Pie), so the first-party
@@ -110,14 +110,8 @@ export const renderVis = <TMsg,>(
     case 'Chart':
       return renderChart(ctx, parentNodeId, state, vis.spec);
     case 'Map':
-      return renderMap(ctx, state, vis.spec);
+      return renderMap(ctx, parentNodeId, state, vis.spec);
   }
-};
-
-let counter = 0;
-const correlationId = (): string => {
-  counter += 1;
-  return `v${counter.toString(36)}`;
 };
 
 const renderGrid = <TMsg,>(
@@ -141,7 +135,7 @@ const renderGrid = <TMsg,>(
       state.onError({
         kind: 'BindingResolution',
         message: resolution.message,
-        correlationId: correlationId(),
+        correlationId: deterministicCorrelationId(parentNodeId),
       }),
     );
   }
@@ -1469,7 +1463,7 @@ const renderChart = <TMsg,>(
       state.onError({
         kind: 'BindingResolution',
         message: resolution.message,
-        correlationId: correlationId(),
+        correlationId: deterministicCorrelationId(nodeId),
       }),
     );
   }
@@ -1644,6 +1638,7 @@ const renderTable = <TMsg,>(
 
 const renderMap = <TMsg,>(
   ctx: RenderContext<TMsg>,
+  nodeId: string,
   state: StateBehaviour<TMsg>,
   spec: MapSpec<TMsg>,
 ): ReactNode => {
@@ -1657,7 +1652,7 @@ const renderMap = <TMsg,>(
       state.onError({
         kind: 'BindingResolution',
         message: resolution.message,
-        correlationId: correlationId(),
+        correlationId: deterministicCorrelationId(nodeId),
       }),
     );
   }

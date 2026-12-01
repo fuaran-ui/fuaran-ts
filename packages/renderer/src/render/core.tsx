@@ -93,7 +93,7 @@ export const renderKind = <TMsg,>(
     case 'Layout':
       return renderLayout(ctx, parentNodeId, kind.layout);
     case 'Display':
-      return renderDisplay(ctx, state, kind.display, semanticAttrs);
+      return renderDisplay(ctx, parentNodeId, state, kind.display, semanticAttrs);
     case 'Input':
       return renderInput(ctx, kind.input, semanticAttrs);
     case 'Visualisation':
