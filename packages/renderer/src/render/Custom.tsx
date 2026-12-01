@@ -44,7 +44,7 @@ import type { RenderContext } from '../context.js';
 import { classifyCustomHashUnder, customHashFloorOf } from '../customHash.js';
 import type { CustomHashOutcome } from '../customHash.js';
 import { GenericErrorBoundary } from './ErrorBoundary.js';
-import { nodeKindName, renderFailure, renderNode } from './core.js';
+import { deterministicCorrelationId, nodeKindName, renderFailure, renderNode } from './core.js';
 
 type CustomKind<TMsg> = Extract<NodeKind<TMsg>, { kind: 'Custom' }>;
 
@@ -132,12 +132,6 @@ const wrapBody = (
       {body}
     </div>
   );
-};
-
-let counter = 0;
-const correlationId = (): string => {
-  counter += 1;
-  return `c${counter.toString(36)}`;
 };
 
 export const renderCustom = <TMsg,>(
@@ -246,7 +240,9 @@ function CustomNodeView<TMsg>({
             state.onError({
               kind: 'BindingResolution',
               message: `Custom node ${moduleId}.${componentId} refused: ${reason}`,
-              correlationId: correlationId(),
+              // The reference host's seed (Phase 2929): the node id and the
+              // refusal's slot discriminator.
+              correlationId: deterministicCorrelationId(`${parentNodeId}|custom-hash`),
             }),
           )}
         </>

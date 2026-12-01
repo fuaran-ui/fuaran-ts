@@ -54,19 +54,18 @@ import { CODE_HIGHLIGHT_TIER, codeHighlight } from '../codeHighlight.js';
 import { sanitizeEmbedSrcForEgress, sanitizeUrlForEgress } from '../egress.js';
 import { sanitizeLinkAnchor } from '../sanitize.js';
 import { toHtmlCited } from '../markdown.js';
-import { renderNode } from './core.js';
+import { deterministicCorrelationId, renderNode } from './core.js';
 import { iconHook } from './iconHook.js';
 
-let counter = 0;
-const correlationId = (): string => {
-  counter += 1;
-  return `d${counter.toString(36)}`;
-};
-
-const bindingResolutionError = (message: string): ErrorPayload => ({
+/**
+ * The payload a bound slot's `onError` receives. Its correlation id is derived
+ * from the node id, as the reference host's `stateSlot` derives it (Phase 2929),
+ * so the same failure at the same node carries the same id on every render.
+ */
+const bindingResolutionError = (nodeId: string, message: string): ErrorPayload => ({
   kind: 'BindingResolution',
   message,
-  correlationId: correlationId(),
+  correlationId: deterministicCorrelationId(nodeId),
 });
 
 /** Resolved-value text for Metric / LabelValueRow value slots (mirrors F#). */
@@ -89,6 +88,7 @@ const resolvedValueText = (
 
 export const renderDisplay = <TMsg,>(
   ctx: RenderContext<TMsg>,
+  parentNodeId: string,
   state: StateBehaviour<TMsg>,
   display: DisplayKind,
   // Phase 951 — the node's a11y projection, for the kinds whose body IS the
@@ -125,7 +125,7 @@ export const renderDisplay = <TMsg,>(
       );
 
     case 'Metric':
-      return renderMetric(ctx, state, display.spec);
+      return renderMetric(ctx, parentNodeId, state, display.spec);
 
     case 'Text':
       // Phase 2536 — running text with no parse: the resolved words, escaped by
@@ -170,7 +170,7 @@ export const renderDisplay = <TMsg,>(
       return renderCallout(ctx, display.spec);
 
     case 'Progress':
-      return renderProgress(ctx, state, display.spec);
+      return renderProgress(ctx, parentNodeId, state, display.spec);
 
     case 'Sparkline':
       return renderSparkline(ctx, display.spec);
@@ -186,7 +186,7 @@ export const renderDisplay = <TMsg,>(
       );
 
     case 'LabelValueRow':
-      return renderLabelValueRow(ctx, state, display.spec);
+      return renderLabelValueRow(ctx, parentNodeId, state, display.spec);
 
     case 'Fact': {
       // A labeled TEXT fact tile — Metric's chrome for a TextSource value;
@@ -803,6 +803,7 @@ const renderHeading = <TMsg,>(ctx: RenderContext<TMsg>, spec: HeadingSpec): Reac
 
 const renderMetric = <TMsg,>(
   ctx: RenderContext<TMsg>,
+  nodeId: string,
   state: StateBehaviour<TMsg>,
   spec: MetricSpec,
 ): ReactNode => {
@@ -814,7 +815,7 @@ const renderMetric = <TMsg,>(
     return renderNode(ctx, state.onLoading);
   }
   if (resolution.kind === 'Errored' && state.onError !== undefined) {
-    return renderNode(ctx, state.onError(bindingResolutionError(resolution.message)));
+    return renderNode(ctx, state.onError(bindingResolutionError(nodeId, resolution.message)));
   }
   return (
     <div className={`fuaran-metric fuaran-metric-${toneVar(spec.tone)}`}>
@@ -893,6 +894,7 @@ const renderCallout = <TMsg,>(ctx: RenderContext<TMsg>, spec: CalloutSpec): Reac
 
 const renderProgress = <TMsg,>(
   ctx: RenderContext<TMsg>,
+  nodeId: string,
   state: StateBehaviour<TMsg>,
   spec: ProgressSpec,
 ): ReactNode => {
@@ -901,7 +903,7 @@ const renderProgress = <TMsg,>(
     return renderNode(ctx, state.onLoading);
   }
   if (resolution.kind === 'Errored' && state.onError !== undefined) {
-    return renderNode(ctx, state.onError(bindingResolutionError(resolution.message)));
+    return renderNode(ctx, state.onError(bindingResolutionError(nodeId, resolution.message)));
   }
   const fraction = resolution.kind === 'Resolved' ? resolution.value : 0;
   const indeterminate = spec.indeterminate ? ' fuaran-progress-indeterminate' : '';
@@ -922,6 +924,7 @@ const renderProgress = <TMsg,>(
 
 const renderLabelValueRow = <TMsg,>(
   ctx: RenderContext<TMsg>,
+  nodeId: string,
   state: StateBehaviour<TMsg>,
   spec: LabelValueRowSpec,
 ): ReactNode => {
@@ -931,7 +934,7 @@ const renderLabelValueRow = <TMsg,>(
     return renderNode(ctx, state.onLoading);
   }
   if (resolution.kind === 'Errored' && state.onError !== undefined) {
-    return renderNode(ctx, state.onError(bindingResolutionError(resolution.message)));
+    return renderNode(ctx, state.onError(bindingResolutionError(nodeId, resolution.message)));
   }
   const emphasisSuffix = spec.emphasis ? ' fuaran-label-value-row-emphasis' : '';
   return (

@@ -279,6 +279,19 @@ the records it got before; other keys are ignored, and nothing of the map reache
 redacts the user id (Phase 2932). Additive, one optional prop, so it rides the untagged 0.30.1 renderer draft. Pinned
 by `test/renderFailureTelemetry.test.tsx`.
 
+#### Unreleased — a binding failure's `ErrorPayload` carries the reference host's correlation id (Phase 2929; behaviour change: rendered output)
+
+When a bound slot errors and the tree supplies `onError`, the payload the slot receives carries a `correlationId`
+derived as the F# reference host derives it, with `Ids.deterministicCorrelationId` (FNV-1a 32-bit, eight lower-case hex
+digits): over the node id for `Metric`, `Progress`, `LabelValueRow`, a bound `Grid`, `Chart` and `Map`, and over
+`<nodeId>|custom-hash` for a `Custom` node refused on its content hash. The three module counters that minted `d<n>`,
+`v<n>` and `c<n>` are gone, so the same tree rendered twice now carries the same ids, and an `onError` subtree that
+shows the id renders the server's bytes. It is rendered output, not API: `ErrorPayload` is unchanged and no exported
+signature moved (`renderDisplay`, internal to the render modules and not exported from the package root, takes the node
+id as its second argument). A consumer that parsed the counter form reads an opaque eight-digit id instead. Pinned by
+`test/errorPayloadCorrelation.test.tsx`, whose expected values were taken by running the reference function. Rides the
+untagged 0.30.1 renderer draft.
+
 ### `@fuaran-ui/renderer-server`
 
 The **`renderToHtml` body-fragment output is stable**, subject to the same class-name + ARIA forward-coupling rule as `@fuaran-ui/renderer` – the server renderer is a pure-string twin of the F# `Fuaran.UI.Renderer.Server` that emits the same `fuaran-*` class vocabulary the React client renderer does, with no React and no DOM. This covers:
