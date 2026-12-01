@@ -251,6 +251,11 @@ export {
   type PresentedWindow,
   type RowWindow,
 } from './render/Visualisation.js';
+// The reference host's correlation-id derivation (Phase 2929). Exported for the
+// same reason: the string server renderer derives a binding failure's
+// `ErrorPayload.correlationId` through the SAME function, over the same seed, so
+// the two surfaces give the same failure the same id.
+export { deterministicCorrelationId } from './render/core.js';
 
 // Isomorphic hydration: in-browser decode (@fuaran-ui/ops) + React hydrateRoot.
 export {
