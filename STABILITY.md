@@ -233,6 +233,27 @@ that parsed the `r<n>` form reads an opaque eight-digit id instead. Pinned by `t
 whose vectors are the reference host's. The `ErrorPayload` correlation ids routed to `onError` by the `Custom`,
 `Display` and `Visualisation` arms keep their own counters. Rides the untagged 0.30.1 draft.
 
+#### Unreleased — render failures reach the host's telemetry sink (Phase 2920; additive: `@fuaran-ui/telemetry` 0.12.0, `@fuaran-ui/renderer` 0.30.1)
+
+`@fuaran-ui/telemetry` gains `RenderFailureTelemetry` and `RenderFailureSource`, mirroring the F# reference host's
+`RenderFailureTelemetry` field for field (`nodeId`, `nodeKindName`, `errorMessage`, `caughtBy`, `correlationId`, optional
+`promptId` and `userId`, `timestamp` as ISO-8601), with `caughtBy` spelled as the reference wire names
+`per-node-guard` / `error-boundary`. `FuaranTelemetrySink` gains an OPTIONAL `recordRenderFailure`, so a sink written
+before it still compiles; `InMemoryTelemetrySink` (with `renderFailureRecords`), `noOpTelemetrySink` and
+`ConsoleDevToolsSink` implement it. The console sink adds `formatRenderFailure` (error severity, parity-locked with the
+reference sink's header and rows) and an optional `showRenderFailure` toggle, absent meaning shown, so an options object
+written before it still compiles. Additive under the pre-1.0 policy, so a minor: `@fuaran-ui/telemetry` 0.11.1 → 0.12.0.
+
+`<FuaranRenderer>` gains an optional `telemetrySink` prop, carried on `RenderContext.telemetrySink`. Each failure route
+records the failure it shows once (from an effect, so StrictMode and a re-render of the same failure record nothing
+more): the per-node guard and a registered `Custom` renderer that throws outside a boundary as `per-node-guard` with the
+correlation id the failure element shows, and an `ErrorBoundary` node as `error-boundary` against its own id and kind,
+as the reference host records it. No sink, or a sink without the member, records nothing and renders the same markup; a
+sink that throws is isolated and reported through `runtime.warn`. `renderFailure` (internal to the render modules, not
+exported from the package root) takes the context as a fourth argument. Pinned by
+`test/renderFailureTelemetry.test.tsx` and the telemetry package's `sink` / `consoleDevToolsSink` tests. Rides the
+untagged 0.30.1 renderer draft.
+
 ### `@fuaran-ui/renderer-server`
 
 The **`renderToHtml` body-fragment output is stable**, subject to the same class-name + ARIA forward-coupling rule as `@fuaran-ui/renderer` – the server renderer is a pure-string twin of the F# `Fuaran.UI.Renderer.Server` that emits the same `fuaran-*` class vocabulary the React client renderer does, with no React and no DOM. This covers:

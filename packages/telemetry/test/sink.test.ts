@@ -18,7 +18,21 @@ import {
   noOpTelemetrySink,
   type DenyTelemetry,
   type FuaranTelemetrySink,
+  type RenderFailureTelemetry,
 } from '../src/index.js';
+
+const renderFailure = (
+  nodeId: string,
+  overrides: Partial<RenderFailureTelemetry> = {},
+): RenderFailureTelemetry => ({
+  nodeId,
+  nodeKindName: 'Display.Markdown',
+  errorMessage: `failed: ${nodeId}`,
+  caughtBy: 'per-node-guard',
+  correlationId: 'aa51be7d',
+  timestamp: '2026-12-01T12:00:00.000Z',
+  ...overrides,
+});
 
 const deny = (toolName: string, overrides: Partial<DenyTelemetry> = {}): DenyTelemetry => ({
   toolName,
@@ -101,9 +115,69 @@ describe('InMemoryTelemetrySink', () => {
   });
 });
 
+describe('InMemoryTelemetrySink — render failures (Phase 2920)', () => {
+  it('retains every render-failure record, in arrival order, apart from the denials', () => {
+    const sink = new InMemoryTelemetrySink();
+
+    sink.recordRenderFailure(renderFailure('a'));
+    sink.recordDeny(deny('addNode'));
+    sink.recordRenderFailure(renderFailure('b', { caughtBy: 'error-boundary' }));
+
+    expect(sink.renderFailureRecords.map((r) => [r.nodeId, r.caughtBy])).toEqual([
+      ['a', 'per-node-guard'],
+      ['b', 'error-boundary'],
+    ]);
+    expect(sink.denyRecords).toHaveLength(1);
+  });
+
+  it('records the payload verbatim — no fabricated prompt or user id', () => {
+    const sink = new InMemoryTelemetrySink();
+    const record = renderFailure('a');
+
+    sink.recordRenderFailure(record);
+
+    const [stored] = sink.renderFailureRecords;
+    expect(stored).toEqual(record);
+    expect('promptId' in stored!).toBe(false);
+    expect('userId' in stored!).toBe(false);
+  });
+
+  it('empties the render-failure records on clear()', () => {
+    const sink = new InMemoryTelemetrySink();
+    sink.recordRenderFailure(renderFailure('a'));
+
+    sink.clear();
+
+    expect(sink.renderFailureRecords).toEqual([]);
+  });
+
+  it('exposes recordRenderFailure as a bound reference a host can detach', () => {
+    const sink = new InMemoryTelemetrySink();
+    const record: NonNullable<FuaranTelemetrySink['recordRenderFailure']> =
+      sink.recordRenderFailure;
+
+    record(renderFailure('a'));
+
+    expect(sink.renderFailureRecords).toHaveLength(1);
+  });
+});
+
+describe('FuaranTelemetrySink — the optional render-failure member', () => {
+  it('a sink written before the member still satisfies the interface', () => {
+    // The pre-2920 shape: the deny leg only. It must keep compiling, which is
+    // what this assignment checks under `tsc`; an emitter reads the member's
+    // absence as "this sink does not take render failures".
+    const old: FuaranTelemetrySink = { recordDeny: () => {} };
+
+    expect(old.recordRenderFailure).toBeUndefined();
+  });
+});
+
 describe('noOpTelemetrySink', () => {
   it('accepts a record without throwing and returns nothing', () => {
     expect(noOpTelemetrySink.recordDeny(deny('addNode'))).toBeUndefined();
+    expect(noOpTelemetrySink.recordRenderFailure).toBeTypeOf('function');
+    expect(noOpTelemetrySink.recordRenderFailure?.(renderFailure('a'))).toBeUndefined();
   });
 
   it('is usable wherever the sink interface is required', () => {

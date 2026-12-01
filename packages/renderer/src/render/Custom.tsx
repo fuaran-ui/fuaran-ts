@@ -13,7 +13,8 @@
 //       when a declared interior id never appears in the rendered subtree.
 //    3. a registered React component that THROWS reaches the render-failure
 //       route (Phase 2916): the enclosing ErrorBoundary's fallback when one
-//       encloses the node, else the per-node guard's failure element.
+//       encloses the node, else the per-node guard's failure element,
+//       recorded through the host's telemetry sink as the guard's (Phase 2920).
 //
 //  Phase 1021 removed the TREE-RECORD-AUTHORITATIVE strictness read that used to
 //  live here (`treeHash.strictness === 'StrictReplay' ? … : …`). Strictness is
@@ -220,7 +221,7 @@ function CustomNodeView<TMsg>({
       body
     ) : (
       <GenericErrorBoundary
-        fallback={(error) => renderFailure(parentNodeId, nodeKindName(kind), error)}
+        fallback={(error) => renderFailure(parentNodeId, nodeKindName(kind), error, ctx)}
       >
         {body}
       </GenericErrorBoundary>

@@ -23,6 +23,7 @@ import {
 } from 'react';
 
 import type { DecodePolicy, HashStrictness, Node } from '@fuaran-ui/schema';
+import type { FuaranTelemetrySink } from '@fuaran-ui/telemetry';
 
 // Phase 1075 — the `Binding.State` seeding pass. One definition, shared with
 // the server renderer, so the two tiers cannot drift on the charter's §4/§5.
@@ -144,6 +145,15 @@ export interface FuaranRendererProps<TMsg = unknown> {
    * the console (Phase 1931). See {@link DebugGlobalOptions.decodePolicy}.
    */
   readonly decodePolicy?: DecodePolicy;
+  /**
+   * Phase 2920 — the host's telemetry sink, where a render failure is recorded
+   * as a `RenderFailureTelemetry` carrying the correlation id of the element
+   * that shows it, once per failure shown. Omitted, or a sink written before
+   * `recordRenderFailure`, records nothing and the page is unchanged. A sink that
+   * throws never breaks the render. Pass a stable reference: the context, and so
+   * every node's memo, compares it by identity.
+   */
+  readonly telemetrySink?: FuaranTelemetrySink;
 }
 
 const noopDispatch = (): void => {};
@@ -281,6 +291,7 @@ export function FuaranRenderer<TMsg>(props: FuaranRendererProps<TMsg>): ReactEle
   const egressPolicy = props.egressPolicy ?? denyNonLocalEgress;
   const customHashFloor = props.customHashFloor;
   const chartTable = props.chartTable;
+  const telemetrySink = props.telemetrySink;
   const ctx = useMemo<RenderContext<TMsg>>(
     () => ({
       sources,
@@ -295,8 +306,19 @@ export function FuaranRenderer<TMsg>(props: FuaranRendererProps<TMsg>): ReactEle
       ...(customHashFloor !== undefined ? { customHashFloor } : {}),
       gridDrag,
       ...(chartTable !== undefined ? { chartTable } : {}),
+      ...(telemetrySink !== undefined ? { telemetrySink } : {}),
     }),
-    [sources, runtime, dispatch, fragments, egressPolicy, customHashFloor, gridDrag, chartTable],
+    [
+      sources,
+      runtime,
+      dispatch,
+      fragments,
+      egressPolicy,
+      customHashFloor,
+      gridDrag,
+      chartTable,
+      telemetrySink,
+    ],
   );
 
   const rendered = renderNode(ctx, props.tree);
