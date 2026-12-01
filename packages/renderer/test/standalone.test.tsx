@@ -1,6 +1,8 @@
+import { InMemoryTelemetrySink } from '@fuaran-ui/telemetry';
 import { act } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { createCustomRendererRegistry, registerCustomRenderer } from '../src/index.js';
 import { mount, BUNDLE_VERSION, WIRE_PROFILE, type MountHandle } from '../src/standalone.js';
 
 // The standalone bundle's mount API — what a .NET host with no Node toolchain
@@ -197,5 +199,74 @@ describe('the wire boundary on Dispatch (a constraint, not a bug)', () => {
 
     expect(dispatched).toHaveLength(1);
     expect(dispatched[0]).toBe('<closure>');
+  });
+});
+
+// Phase 2930 — the embedded mount takes the host's telemetry sink and session
+// context, passed through to `<FuaranRenderer>` as `egressPolicy` is. A sink is a
+// page-side object, so a host that embeds the bundle hands it to `mount` itself.
+describe('telemetrySink and sessionContext — render failures reach the host', () => {
+  // A wire Custom node whose registered renderer throws outside any boundary:
+  // the per-node guard shows it and records it (Phase 2920's third route).
+  const failingJson = JSON.stringify({
+    id: 't1',
+    kind: { $type: 'Custom', componentId: 'gauge', moduleId: 'widgets', props: {} },
+  });
+
+  const throwingRuntime = () => {
+    const registry = createCustomRendererRegistry();
+    registerCustomRenderer(registry, 'widgets', 'gauge', () => {
+      throw new Error('gauge exploded');
+    });
+    return { registry, warn: vi.fn() };
+  };
+
+  it('a failing node records once through the sink, with the session ids', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const sink = new InMemoryTelemetrySink();
+      mountInto(failingJson, {
+        runtime: throwingRuntime(),
+        telemetrySink: sink,
+        sessionContext: { promptId: 'prompt-7', userId: 'user-42' },
+      });
+
+      expect(sink.renderFailureRecords).toHaveLength(1);
+      const [record] = sink.renderFailureRecords;
+      expect(record!.nodeId).toBe('t1');
+      expect(record!.caughtBy).toBe('per-node-guard');
+      expect(record!.promptId).toBe('prompt-7');
+      expect(record!.userId).toBe('user-42');
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it('without a sink, the same failure records nothing and renders as before', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const second = document.createElement('div');
+    document.body.appendChild(second);
+    let secondHandle: MountHandle | undefined;
+    try {
+      const sink = new InMemoryTelemetrySink();
+      const withSink = mountInto(failingJson, {
+        runtime: throwingRuntime(),
+        telemetrySink: sink,
+      });
+      // A second mount of the same failure with no sink: it records nowhere, so
+      // the first mount's sink still holds only its own record, and the page it
+      // shows is the page the sink-carrying mount shows.
+      act(() => {
+        secondHandle = mount(second, failingJson, { runtime: throwingRuntime() });
+      });
+      expect(sink.renderFailureRecords).toHaveLength(1);
+      expect('promptId' in sink.renderFailureRecords[0]!).toBe(false);
+      expect(second.querySelector('[data-fuaran-render-correlation]')).not.toBeNull();
+      expect(second.innerHTML).toBe(withSink.innerHTML);
+    } finally {
+      act(() => secondHandle?.unmount());
+      second.remove();
+      consoleError.mockRestore();
+    }
   });
 });

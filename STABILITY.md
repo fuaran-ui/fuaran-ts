@@ -292,6 +292,18 @@ id as its second argument). A consumer that parsed the counter form reads an opa
 `test/errorPayloadCorrelation.test.tsx`, whose expected values were taken by running the reference function. Rides the
 untagged 0.30.1 renderer draft.
 
+#### Unreleased — the standalone bundle's `mount` takes a telemetry sink and a session context (Phase 2930; additive: `@fuaran-ui/renderer` 0.30.1)
+
+The standalone bundle's `MountOptions` (`src/standalone.tsx`, the `FuaranRenderer.mount` global the embedded .NET
+asset exposes) gains two optional fields, `telemetrySink` (`FuaranTelemetrySink`) and `sessionContext`
+(`Readonly<Record<string, string>>`). Each is passed through to `<FuaranRenderer>` exactly as `egressPolicy` is: present,
+it becomes the renderer's prop of the same name (Phase 2920's render-failure records, Phase 2931's `promptId` /
+`userId` stamp); absent, the prop is not set and the mount renders and records exactly as before. A sink is a
+page-side object, so the page that calls `mount` supplies it; the mount keeps the references it was given. Additive,
+two optional fields, so it rides the untagged 0.30.1 renderer draft. Pinned by `test/standalone.test.tsx`: a mounted
+wire tree whose node fails records once through the sink with the session's ids, and a mount without a sink records
+nowhere and shows the same page.
+
 ### `@fuaran-ui/renderer-server`
 
 The **`renderToHtml` body-fragment output is stable**, subject to the same class-name + ARIA forward-coupling rule as `@fuaran-ui/renderer` – the server renderer is a pure-string twin of the F# `Fuaran.UI.Renderer.Server` that emits the same `fuaran-*` class vocabulary the React client renderer does, with no React and no DOM. This covers:

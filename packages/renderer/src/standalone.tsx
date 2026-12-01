@@ -15,6 +15,7 @@ import { createRoot, type Root } from 'react-dom/client';
 
 import { apply, decodeNode, decodeOps, type TreeOp } from '@fuaran-ui/ops';
 import type { DecodePolicy, HashStrictness, Node } from '@fuaran-ui/schema';
+import type { FuaranTelemetrySink } from '@fuaran-ui/telemetry';
 import * as charts from '@fuaran-ui/charts';
 
 import { FuaranRenderer } from './Renderer.js';
@@ -89,6 +90,24 @@ export interface MountOptions<TMsg = unknown> {
    * `admitting`.
    */
   readonly decodePolicy?: DecodePolicy;
+  /**
+   * Phase 2930 — the host's telemetry sink, handed to `<FuaranRenderer
+   * telemetrySink>` (Phase 2920): each render failure the mounted tree shows is
+   * recorded through it once, as a `RenderFailureTelemetry` carrying the
+   * correlation id the failure element shows. A sink is a page-side object, so
+   * the page that calls `mount` supplies it. Omitted, nothing is recorded and
+   * the mount behaves exactly as before. The mount keeps the reference it was
+   * given for its lifetime.
+   */
+  readonly telemetrySink?: FuaranTelemetrySink;
+  /**
+   * Phase 2930 — the host's opaque correlation map, handed to `<FuaranRenderer
+   * sessionContext>` (Phase 2931). Its `"promptId"` and `"userId"` values are
+   * stamped onto every render-failure record `telemetrySink` receives; other
+   * keys are ignored and nothing of it reaches the page. Omitted, or without a
+   * key, leaves that field off the record.
+   */
+  readonly sessionContext?: Readonly<Record<string, string>>;
 }
 
 /** A live mount. Keep it to update or tear down the rendered tree. */
@@ -211,6 +230,11 @@ export function mount<TMsg = unknown>(
         // The policy this mount decodes under is the renderer's policy, so its
         // debug surface's `apply` decodes under it too (Phase 1931).
         ...(options?.decodePolicy !== undefined ? { decodePolicy: options.decodePolicy } : {}),
+        // Absent, `<FuaranRenderer>` records no render failure (Phases 2920, 2931).
+        ...(options?.telemetrySink !== undefined ? { telemetrySink: options.telemetrySink } : {}),
+        ...(options?.sessionContext !== undefined
+          ? { sessionContext: options.sessionContext }
+          : {}),
       }),
     );
   };
