@@ -112,6 +112,24 @@ const custom = createConsoleDevToolsSink({
 });
 ```
 
+**Redacted by default.** Both legs carry the reader's user id and free text that
+can quote tree content — an authorizer's refusal reason, a render failure's
+message. By default the sink writes the user id as `<redacted>` and cuts the deny
+reason and the render-failure message at 120 characters, marking the cut with
+`…<truncated>` so a cut message never reads as a whole one. The structural
+fields — tool name, node id and kind, the catching seam, correlation and prompt
+ids, the timestamp — are always written in full. Both presets redact, and so
+does an options object that does not name `disclosure`. These are the F#
+`ConsoleDevToolsSink`'s rules (its `ConsoleDisclosure` and `ConsoleRedaction`),
+exported here as the `ConsoleDisclosure` type and the `ConsoleRedaction` object.
+
+A developer watching their own machine asks for the whole record by name, where
+the sink is composed:
+
+```ts
+const loud = createConsoleDevToolsSink({ ...consoleDevToolsDefaults, disclosure: 'verbose' });
+```
+
 **The writer seam.** All output goes through an injectable `DevToolsConsoleWriter`
 — never a raw `console.*` call from the sink — so a host swaps the rendering
 without touching the record-to-format logic:

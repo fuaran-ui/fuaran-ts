@@ -254,6 +254,19 @@ exported from the package root) takes the context as a fourth argument. Pinned b
 `test/renderFailureTelemetry.test.tsx` and the telemetry package's `sink` / `consoleDevToolsSink` tests. Rides the
 untagged 0.30.1 renderer draft.
 
+#### Unreleased — the console sink redacts as the reference sink does (Phase 2932; console output changes, one new optional option: `@fuaran-ui/telemetry` 0.12.0)
+
+`ConsoleDevToolsSink` now redacts by default, mirroring the F# reference host's `ConsoleDisclosure` and
+`ConsoleRedaction` rules: the `user` row reads `<redacted>`, and the deny header's reason and the render-failure
+`message` row are cut at 120 UTF-16 code units and marked `…<truncated>`. Structural fields are unchanged. **Console
+output changes:** a log reader or test that matched a user id or a long message in the default narration sees the
+redacted form instead. `ConsoleDevToolsOptions` gains an optional `disclosure` (`'redacted' | 'verbose'`), absent
+meaning redacted, and both presets set `'redacted'`; `'verbose'` restores the previous output. `formatDeny` and
+`formatRenderFailure` take an optional second `disclosure` argument, defaulting to `'redacted'`. New exports:
+`ConsoleDisclosure` (type) and `ConsoleRedaction` (the marker, the ceiling and the two rules). Additive in signature and
+pre-1.0, so it rides the untagged 0.12.0 draft. Pinned by the telemetry package's `consoleDevToolsSink` tests, whose
+expected strings were computed by running the reference rules.
+
 ### `@fuaran-ui/renderer-server`
 
 The **`renderToHtml` body-fragment output is stable**, subject to the same class-name + ARIA forward-coupling rule as `@fuaran-ui/renderer` – the server renderer is a pure-string twin of the F# `Fuaran.UI.Renderer.Server` that emits the same `fuaran-*` class vocabulary the React client renderer does, with no React and no DOM. This covers:
