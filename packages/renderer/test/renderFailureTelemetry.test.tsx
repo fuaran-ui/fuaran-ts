@@ -140,7 +140,7 @@ describe('the per-node guard records the failure it shows', () => {
     expect(shownCorrelations(container)).toEqual([record!.correlationId]);
     expect(container.textContent).toContain(record!.errorMessage);
     expect(Number.isNaN(Date.parse(record!.timestamp))).toBe(false);
-    // No session identity on this host: omitted, never fabricated.
+    // No session context given: omitted, never fabricated (Phase 2931 stamps one).
     expect('promptId' in record!).toBe(false);
     expect('userId' in record!).toBe(false);
   });
@@ -308,5 +308,86 @@ describe('the page does not depend on the sink', () => {
 
     expect(recordRenderFailure).toHaveBeenCalledTimes(3);
     expect(page).toBe(await markupWith());
+  });
+});
+
+// ─── Phase 2931 — the host's session context ─────────────────────────────────
+//
+//  The reference host stamps `RenderContext.SessionContext` onto every
+//  render-failure record: `Map.tryFind "promptId"` and `Map.tryFind "userId"`,
+//  so an absent key, and an empty map, leave the field `None`. This host takes
+//  the same map as `<FuaranRenderer sessionContext>`, read under the same two
+//  keys, on every route; without it the record is the record above.
+
+type Route = readonly [name: string, tree: () => Node<string>, nodeId: string];
+
+const routes: readonly Route[] = [
+  ['the per-node guard', () => throwingMarkdown('bad'), 'bad'],
+  [
+    'an ErrorBoundary node',
+    () => boundary('eb', throwingMarkdown('inner'), text('fb', 'fb')),
+    'eb',
+  ],
+  ['a throwing Custom renderer', () => custom('t1'), 't1'],
+];
+
+const recordsWith = async (
+  tree: Node<string>,
+  sessionContext?: Readonly<Record<string, string>>,
+): Promise<{ records: readonly RenderFailureTelemetry[]; page: string }> => {
+  const sink = new InMemoryTelemetrySink();
+  const { container } = await mount(
+    <StrictMode>
+      <FuaranRenderer<string>
+        tree={tree}
+        runtime={{ registry: throwingRegistry(), warn: vi.fn() }}
+        telemetrySink={sink}
+        {...(sessionContext !== undefined ? { sessionContext } : {})}
+      />
+    </StrictMode>,
+  );
+  return { records: sink.renderFailureRecords, page: container.innerHTML };
+};
+
+describe.each(routes)('%s stamps the session context', (_name, tree, id) => {
+  it('carries both ids when the host gives them', async () => {
+    const { records } = await recordsWith(tree(), {
+      promptId: 'prompt-7',
+      userId: 'user-42',
+      unrelated: 'never read',
+    });
+
+    expect(records).toHaveLength(1);
+    expect(records[0]!.nodeId).toBe(id);
+    expect(records[0]!.promptId).toBe('prompt-7');
+    expect(records[0]!.userId).toBe('user-42');
+    expect(Object.keys(records[0]!)).not.toContain('unrelated');
+  });
+
+  it('carries neither without the prop, and the record is otherwise identical', async () => {
+    const without = await recordsWith(tree());
+    const withIds = await recordsWith(tree(), { promptId: 'prompt-7', userId: 'user-42' });
+
+    expect(without.records).toHaveLength(1);
+    expect('promptId' in without.records[0]!).toBe(false);
+    expect('userId' in without.records[0]!).toBe(false);
+    const { promptId: _p, userId: _u, ...rest } = withoutTimestamp(withIds.records[0]!);
+    expect(rest).toEqual(withoutTimestamp(without.records[0]!));
+    // The page never shows the session context.
+    expect(withIds.page).toBe(without.page);
+  });
+
+  it('an empty map, or a map without a key, omits that field as the reference host does', async () => {
+    const empty = await recordsWith(tree(), {});
+    expect('promptId' in empty.records[0]!).toBe(false);
+    expect('userId' in empty.records[0]!).toBe(false);
+
+    const promptOnly = await recordsWith(tree(), { promptId: 'prompt-7' });
+    expect(promptOnly.records[0]!.promptId).toBe('prompt-7');
+    expect('userId' in promptOnly.records[0]!).toBe(false);
+
+    const userOnly = await recordsWith(tree(), { userId: 'user-42' });
+    expect('promptId' in userOnly.records[0]!).toBe(false);
+    expect(userOnly.records[0]!.userId).toBe('user-42');
   });
 });

@@ -267,6 +267,18 @@ meaning redacted, and both presets set `'redacted'`; `'verbose'` restores the pr
 pre-1.0, so it rides the untagged 0.12.0 draft. Pinned by the telemetry package's `consoleDevToolsSink` tests, whose
 expected strings were computed by running the reference rules.
 
+#### Unreleased — render-failure records carry the host's prompt and user id (Phase 2931; additive: `@fuaran-ui/renderer` 0.30.1)
+
+`<FuaranRenderer>` gains an optional `sessionContext` prop (`Readonly<Record<string, string>>`), carried on
+`RenderContext.sessionContext` the way `telemetrySink` is. It is the host's opaque correlation map, read under the
+reference host's two keys only: its `"promptId"` and `"userId"` values are stamped onto `promptId` and `userId` of every
+render-failure record, on every route (the per-node guard, an `ErrorBoundary` node, a registered `Custom` renderer that
+throws), as the reference host's `emitRenderFailureWithContext` stamps `Map.tryFind` of its `SessionContext`. A key
+that is absent, an empty map, or no prop leaves that field off the record, so a host that passes nothing gets exactly
+the records it got before; other keys are ignored, and nothing of the map reaches the page. The default console sink
+redacts the user id (Phase 2932). Additive, one optional prop, so it rides the untagged 0.30.1 renderer draft. Pinned
+by `test/renderFailureTelemetry.test.tsx`.
+
 ### `@fuaran-ui/renderer-server`
 
 The **`renderToHtml` body-fragment output is stable**, subject to the same class-name + ARIA forward-coupling rule as `@fuaran-ui/renderer` – the server renderer is a pure-string twin of the F# `Fuaran.UI.Renderer.Server` that emits the same `fuaran-*` class vocabulary the React client renderer does, with no React and no DOM. This covers:
