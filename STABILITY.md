@@ -254,6 +254,31 @@ exported from the package root) takes the context as a fourth argument. Pinned b
 `test/renderFailureTelemetry.test.tsx` and the telemetry package's `sink` / `consoleDevToolsSink` tests. Rides the
 untagged 0.30.1 renderer draft.
 
+#### Unreleased — the console sink redacts as the reference sink does (Phase 2932; console output changes, one new optional option: `@fuaran-ui/telemetry` 0.12.0)
+
+`ConsoleDevToolsSink` now redacts by default, mirroring the F# reference host's `ConsoleDisclosure` and
+`ConsoleRedaction` rules: the `user` row reads `<redacted>`, and the deny header's reason and the render-failure
+`message` row are cut at 120 UTF-16 code units and marked `…<truncated>`. Structural fields are unchanged. **Console
+output changes:** a log reader or test that matched a user id or a long message in the default narration sees the
+redacted form instead. `ConsoleDevToolsOptions` gains an optional `disclosure` (`'redacted' | 'verbose'`), absent
+meaning redacted, and both presets set `'redacted'`; `'verbose'` restores the previous output. `formatDeny` and
+`formatRenderFailure` take an optional second `disclosure` argument, defaulting to `'redacted'`. New exports:
+`ConsoleDisclosure` (type) and `ConsoleRedaction` (the marker, the ceiling and the two rules). Additive in signature and
+pre-1.0, so it rides the untagged 0.12.0 draft. Pinned by the telemetry package's `consoleDevToolsSink` tests, whose
+expected strings were computed by running the reference rules.
+
+#### Unreleased — render-failure records carry the host's prompt and user id (Phase 2931; additive: `@fuaran-ui/renderer` 0.30.1)
+
+`<FuaranRenderer>` gains an optional `sessionContext` prop (`Readonly<Record<string, string>>`), carried on
+`RenderContext.sessionContext` the way `telemetrySink` is. It is the host's opaque correlation map, read under the
+reference host's two keys only: its `"promptId"` and `"userId"` values are stamped onto `promptId` and `userId` of every
+render-failure record, on every route (the per-node guard, an `ErrorBoundary` node, a registered `Custom` renderer that
+throws), as the reference host's `emitRenderFailureWithContext` stamps `Map.tryFind` of its `SessionContext`. A key
+that is absent, an empty map, or no prop leaves that field off the record, so a host that passes nothing gets exactly
+the records it got before; other keys are ignored, and nothing of the map reaches the page. The default console sink
+redacts the user id (Phase 2932). Additive, one optional prop, so it rides the untagged 0.30.1 renderer draft. Pinned
+by `test/renderFailureTelemetry.test.tsx`.
+
 #### Unreleased — a binding failure's `ErrorPayload` carries the reference host's correlation id (Phase 2929; behaviour change: rendered output)
 
 When a bound slot errors and the tree supplies `onError`, the payload the slot receives carries a `correlationId`

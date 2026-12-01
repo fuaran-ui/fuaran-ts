@@ -154,6 +154,15 @@ export interface FuaranRendererProps<TMsg = unknown> {
    * every node's memo, compares it by identity.
    */
   readonly telemetrySink?: FuaranTelemetrySink;
+  /**
+   * Phase 2931 — the host's opaque correlation map. Its `"promptId"` and
+   * `"userId"` values are stamped onto every render-failure record the
+   * `telemetrySink` receives, as the reference host stamps its
+   * `RenderContext.SessionContext`; other keys are ignored, and nothing of it
+   * reaches the page. Omitted, or without a key, leaves that field off the
+   * record, exactly as before. Pass a stable reference, as for `telemetrySink`.
+   */
+  readonly sessionContext?: Readonly<Record<string, string>>;
 }
 
 const noopDispatch = (): void => {};
@@ -292,6 +301,7 @@ export function FuaranRenderer<TMsg>(props: FuaranRendererProps<TMsg>): ReactEle
   const customHashFloor = props.customHashFloor;
   const chartTable = props.chartTable;
   const telemetrySink = props.telemetrySink;
+  const sessionContext = props.sessionContext;
   const ctx = useMemo<RenderContext<TMsg>>(
     () => ({
       sources,
@@ -307,6 +317,7 @@ export function FuaranRenderer<TMsg>(props: FuaranRendererProps<TMsg>): ReactEle
       gridDrag,
       ...(chartTable !== undefined ? { chartTable } : {}),
       ...(telemetrySink !== undefined ? { telemetrySink } : {}),
+      ...(sessionContext !== undefined ? { sessionContext } : {}),
     }),
     [
       sources,
@@ -318,6 +329,7 @@ export function FuaranRenderer<TMsg>(props: FuaranRendererProps<TMsg>): ReactEle
       gridDrag,
       chartTable,
       telemetrySink,
+      sessionContext,
     ],
   );
 

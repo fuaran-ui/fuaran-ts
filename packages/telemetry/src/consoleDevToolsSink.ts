@@ -31,6 +31,13 @@
 //  model, the writer seam, the filter knobs and the option presets mirror the F#
 //  sink in full, so each further record type is one `format*` function and one
 //  toggle when its record and its emitter land here.
+//
+//  Phase 2932 — REDACTED BY DEFAULT, as the F# sink is. Both legs carry the
+//  reader's user id and free text that can quote tree content (an authorizer's
+//  refusal reason, a render failure's message). `ConsoleDisclosure` and the two
+//  `ConsoleRedaction` rules mirror fuaran-dotnet
+//  src/Fuaran.UI.Telemetry.Default/ConsoleSink.fs; a host that wants the whole
+//  record asks for `disclosure: 'verbose'` where it composes the sink.
 // ============================================================================
 
 import type { DenyTelemetry, FuaranTelemetrySink, RenderFailureTelemetry } from './index.js';
@@ -143,6 +150,38 @@ export const createConsoleDevToolsWriter = (
   },
 });
 
+/** How much of a record the sink writes (Phase 2932; the F# `ConsoleDisclosure`
+ *  in fuaran-dotnet src/Fuaran.UI.Telemetry.Default/ConsoleSink.fs).
+ *
+ *  `redacted` — the default: the user id is replaced by a fixed marker and free
+ *  text is truncated; every structural field (node id, kind, correlation and
+ *  prompt ids, timestamp) is written in full. `verbose` — everything verbatim,
+ *  for a developer watching their own machine; never the default, asked for by
+ *  name. */
+export type ConsoleDisclosure = 'redacted' | 'verbose';
+
+/** The two redaction rules, mirroring the F# `ConsoleRedaction` module in
+ *  fuaran-dotnet src/Fuaran.UI.Telemetry.Default/ConsoleSink.fs: the same
+ *  marker, the same ceiling, the same truncation marker. Lengths are UTF-16
+ *  code units on both hosts (`String.Length` / `Substring` there, `length` /
+ *  `slice` here), so the same input is cut at the same place. */
+export const ConsoleRedaction = {
+  /** What a redacted user id reads as — a fixed marker rather than a hash, since
+   *  the records already carry prompt and correlation ids for correlation. */
+  redactedUser: '<redacted>',
+  /** The ceiling on a free-text field under `redacted`. */
+  freeTextLimit: 120,
+  /** Truncate a free-text field, MARKING the cut: a silently-cut message reads
+   *  as a complete one. */
+  freeText: (disclosure: ConsoleDisclosure, text: string): string =>
+    disclosure === 'verbose' || text.length <= ConsoleRedaction.freeTextLimit
+      ? text
+      : `${text.slice(0, ConsoleRedaction.freeTextLimit)}…<truncated>`,
+  /** The user id, or the fixed marker. */
+  user: (disclosure: ConsoleDisclosure, userId: string): string =>
+    disclosure === 'verbose' ? userId : ConsoleRedaction.redactedUser,
+} as const;
+
 /** Construction-time filter knobs. Toggle a record type off, and/or raise the
  *  `minSeverity` floor, so the sink runs noisily in dev (`consoleDevToolsDefaults`)
  *  and quietly in a near-prod diagnostic build
@@ -153,13 +192,18 @@ export interface ConsoleDevToolsOptions {
    *  leg still compiles; absent means shown, as in both presets. */
   readonly showRenderFailure?: boolean;
   readonly minSeverity: DevToolsLevel;
+  /** Phase 2932. Optional so an options object written before it still
+   *  compiles; absent means `redacted`, as in both presets. */
+  readonly disclosure?: ConsoleDisclosure;
 }
 
-/** Show everything at every severity — the dev default. */
+/** Show everything at every severity — the dev default. Redacted: a sink is a
+ *  two-line wiring change away from a production composition root. */
 export const consoleDevToolsDefaults: ConsoleDevToolsOptions = {
   showDeny: true,
   showRenderFailure: true,
   minSeverity: 'info',
+  disclosure: 'redacted',
 };
 
 /** Quiet diagnostic mode — only denials and failures narrate. The preset name
@@ -171,6 +215,9 @@ export const consoleDevToolsDenialsAndFailuresOnly: ConsoleDevToolsOptions = {
   showDeny: true,
   showRenderFailure: true,
   minSeverity: 'warn',
+  // Redacted here too, and deliberately: this is the preset a near-prod
+  // diagnostic build reaches for.
+  disclosure: 'redacted',
 };
 
 const optional = (value: string | undefined): string => value ?? '-';
@@ -180,15 +227,22 @@ const optional = (value: string | undefined): string => value ?? '-';
  *
  *  The timestamp is passed through verbatim: the record's contract already says
  *  ISO-8601, so re-parsing it through `Date` would only risk throwing on a
- *  malformed input inside a sink that must not throw. */
-export const formatDeny = (telemetry: DenyTelemetry): DevToolsRecord => ({
+ *  malformed input inside a sink that must not throw.
+ *
+ *  The refusal reason is authorizer text that can quote the arguments it
+ *  refused, so it is free text: truncated under `redacted`, as the user id is
+ *  withheld (Phase 2932). */
+export const formatDeny = (
+  telemetry: DenyTelemetry,
+  disclosure: ConsoleDisclosure = 'redacted',
+): DevToolsRecord => ({
   level: 'warn',
-  header: `deny tool=${telemetry.toolName} — ${telemetry.reason}`,
+  header: `deny tool=${telemetry.toolName} — ${ConsoleRedaction.freeText(disclosure, telemetry.reason)}`,
   rows: [
     { key: 'module', value: optional(telemetry.activeModule) },
     { key: 'page', value: optional(telemetry.activePage) },
     { key: 'prompt', value: optional(telemetry.promptId) },
-    { key: 'user', value: telemetry.userId },
+    { key: 'user', value: ConsoleRedaction.user(disclosure, telemetry.userId) },
     { key: 'ts', value: telemetry.timestamp },
   ],
 });
@@ -197,15 +251,23 @@ export const formatDeny = (telemetry: DenyTelemetry): DevToolsRecord => ({
  *  header names the node, its kind and the seam that caught it, and the rows
  *  carry the message, the correlation id that joins the record to the failure
  *  element on the page, and `-` for an omitted prompt or user id. Parity-locked
- *  with the F# sink's `Render.renderFailure`. */
-export const formatRenderFailure = (telemetry: RenderFailureTelemetry): DevToolsRecord => ({
+ *  with the F# sink's `Render.renderFailure`, the message and the user id
+ *  redacted under the same `disclosure` (Phase 2932). */
+export const formatRenderFailure = (
+  telemetry: RenderFailureTelemetry,
+  disclosure: ConsoleDisclosure = 'redacted',
+): DevToolsRecord => ({
   level: 'error',
   header: `render-failure nodeId=${telemetry.nodeId} (${telemetry.nodeKindName}) [${telemetry.caughtBy}]`,
   rows: [
-    { key: 'message', value: telemetry.errorMessage },
+    { key: 'message', value: ConsoleRedaction.freeText(disclosure, telemetry.errorMessage) },
     { key: 'correlation', value: telemetry.correlationId },
     { key: 'prompt', value: optional(telemetry.promptId) },
-    { key: 'user', value: optional(telemetry.userId) },
+    {
+      key: 'user',
+      value:
+        telemetry.userId === undefined ? '-' : ConsoleRedaction.user(disclosure, telemetry.userId),
+    },
     { key: 'ts', value: telemetry.timestamp },
   ],
 });
@@ -216,6 +278,7 @@ export const formatRenderFailure = (telemetry: RenderFailureTelemetry): DevTools
 export class ConsoleDevToolsSink implements FuaranTelemetrySink {
   readonly #options: ConsoleDevToolsOptions;
   readonly #writer: DevToolsConsoleWriter;
+  readonly #disclosure: ConsoleDisclosure;
 
   constructor(
     options: ConsoleDevToolsOptions = consoleDevToolsDefaults,
@@ -223,16 +286,22 @@ export class ConsoleDevToolsSink implements FuaranTelemetrySink {
   ) {
     this.#options = options;
     this.#writer = writer;
+    // Absent means redacted: an options object written before Phase 2932 must
+    // not be the route by which a deployment discloses the whole record.
+    this.#disclosure = options.disclosure ?? 'redacted';
   }
 
   // Bound property, not a method: a host hands `sink.recordDeny` to a caller
   // that knows nothing about the sink, and a plain method would lose `this`.
   readonly recordDeny = (telemetry: DenyTelemetry): void => {
-    this.#emit(this.#options.showDeny, formatDeny(telemetry));
+    this.#emit(this.#options.showDeny, formatDeny(telemetry, this.#disclosure));
   };
 
   readonly recordRenderFailure = (telemetry: RenderFailureTelemetry): void => {
-    this.#emit(this.#options.showRenderFailure ?? true, formatRenderFailure(telemetry));
+    this.#emit(
+      this.#options.showRenderFailure ?? true,
+      formatRenderFailure(telemetry, this.#disclosure),
+    );
   };
 
   #emit(enabled: boolean, record: DevToolsRecord): void {

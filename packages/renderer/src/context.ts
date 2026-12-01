@@ -108,6 +108,15 @@ export interface RenderContext<TMsg> {
    * nothing and renders exactly as before.
    */
   readonly telemetrySink?: FuaranTelemetrySink;
+  /**
+   * Phase 2931 — the host's opaque correlation map, handed to
+   * `<FuaranRenderer sessionContext>` and inherited by every derived context.
+   * Read for `"promptId"` and `"userId"` only, whose values are stamped onto
+   * every render-failure record, as the reference host reads its
+   * `RenderContext.SessionContext`; never shown, hashed or put on the wire.
+   * Absent, or without a key, leaves that field off the record.
+   */
+  readonly sessionContext?: Readonly<Record<string, string>>;
 }
 
 /** Phase 2074 — a renderer instance's in-flight grid drag: the grid's node id and the dragged row. */

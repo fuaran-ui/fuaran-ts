@@ -140,10 +140,12 @@ export type {
   DevToolsConsoleWriter,
   DevToolsConsoleTarget,
   ConsoleDevToolsOptions,
+  ConsoleDisclosure,
 } from './consoleDevToolsSink.js';
 
 export {
   ConsoleDevToolsSink,
+  ConsoleRedaction,
   createConsoleDevToolsSink,
   createConsoleDevToolsWriter,
   consoleDevToolsDefaults,
