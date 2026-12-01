@@ -918,6 +918,19 @@ rule change in this surface is fuaran-core Phase 642: a capability states what i
   0.26.2 and `@fuaran-ui/theme-manifest` 0.13.2 are range-only patches (their published ranges exclude the new
   minors). The starter template's pins follow `schema` 0.29.0, `ui` 0.29.0 and `renderer` 0.29.2.
 
+### Rides `@fuaran-ui/conformance` 0.30.6 — the bundled corpus and schema: a pair value missing an end (Phase 2928)
+
+_Unreleased: `conformance` 0.30.6 is a patch ahead of the newest tag, `v0.33.6`, and untagged, so this rides it; the
+release-advance check asks for no further advance. No exported type, function or signature moves, and this host's
+decoder is unchanged._
+
+**The bundled corpus snapshot moved.** It gains three reject vectors (`reject-2928-datetimerange-value-empty`,
+`reject-2928-datetimerange-value-one-end`, `reject-2928-range-value-one-end`): a `DateTimeRange` or `Range` `value`
+written as an object with no `$type` and without both ends, which this host already refused `MISSING_FIELD` at
+`….value.$type`. **The bundled `schema.json` moved** with it: `Range.value` and `DateTimeRange.value` were
+match-anything and are now the bare pair with both ends, its two-element array, or a binding at the pair type
+(`Binding_RangePair`, `Binding_DateTimeRangePair`), so a pair missing an end fails the schema as it fails the decoder.
+
 ### Rides `@fuaran-ui/ops` 0.35.0 — an unreadable default is written back as carried (Phase 2911)
 
 _Unreleased: `ops` 0.35.0 is a minor ahead of the newest tag, `v0.33.6`, and untagged, so this change rides it. No
