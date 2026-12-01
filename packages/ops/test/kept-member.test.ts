@@ -470,6 +470,10 @@ describe('an unreadable default is written back as carried (Phase 2911)', () => 
       text('{"$type":"Selection","defaultValue":{"a":1},"field":"id","nodeId":"g"}'),
     ],
     [
+      'a number where a switch reads a string',
+      '{"id":"w","kind":{"$type":"Switch","cases":[{"child":{"id":"a","kind":{"$type":"Markdown","text":"A"}},"match":"a"}],"default":{"id":"b","kind":{"$type":"Markdown","text":"B"}},"on":{"$type":"Selection","defaultValue":5,"field":"status","nodeId":"g"}}}',
+    ],
+    [
       'an array where a switch reads a string',
       '{"id":"w","kind":{"$type":"Switch","cases":[{"child":{"id":"a","kind":{"$type":"Markdown","text":"A"}},"match":"a"}],"default":{"id":"b","kind":{"$type":"Markdown","text":"B"}},"on":{"$type":"Selection","defaultValue":[1],"field":"status","nodeId":"g"}}}',
     ],

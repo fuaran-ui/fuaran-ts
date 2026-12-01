@@ -3422,6 +3422,13 @@ const decodeExprParams = (
 const untypedStatic: Decoder<unknown> = (_w, _p, v) => ok(decodeAstValue(v));
 
 /**
+ * `Switch.on`'s reading: untyped for its `Static` payload, as before, but a string slot
+ * for a declared default, which the encoder writes as a string (`Binding<str>` in
+ * `idl.json`). A default that is not a string is carried (Phase 2911).
+ */
+const switchOnStatic: Decoder<unknown> = (w, p, v) => untypedStatic(w, p, v);
+
+/**
  * Phase 2911 — the carried JSON of a `defaultValue` member the slot cannot read, or
  * `undefined` when it reads. The untyped reading accepts anything, but what it writes
  * back is a scalar or the `"<opaque>"` stand-in, so an object or an array there has no
@@ -3440,7 +3447,8 @@ const unreadableDefault = (
   const parsed = parseStatic(w, path, dv);
   const unread =
     !parsed.ok ||
-    (parseStatic === untypedStatic && (dv.kind === 'JObject' || dv.kind === 'JArray'));
+    (parseStatic === untypedStatic && (dv.kind === 'JObject' || dv.kind === 'JArray')) ||
+    (parseStatic === switchOnStatic && dv.kind !== 'JString');
   return { parsed, unread, carried: unread ? carriedValue(dv) : undefined };
 };
 
@@ -7706,7 +7714,7 @@ const decodeNodeKind = (w: Walk, path: string, j: JsonAst): R<NodeKind<unknown>>
       const onJ = tryField(f, 'on');
       const on =
         onJ !== undefined
-          ? decodeBinding(w, `${path}.on`, onJ)
+          ? decodeBinding(w, `${path}.on`, onJ, switchOnStatic)
           : (() => {
               const stateKey = reqField(
                 w,
