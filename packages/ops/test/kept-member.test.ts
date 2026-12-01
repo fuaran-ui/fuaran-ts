@@ -425,3 +425,96 @@ describe('a kept member passes no gate and no edit names one', () => {
     if (!r.ok) expect(r.error.code).toBe('SlotNotFound');
   });
 });
+
+// Phase 2911 (WIRE_FORMAT.md §5, ruled 2026-11-30): a `defaultValue` the slot's parser
+// cannot read is a VALUE. It is written back as the document carried it, re-encoded
+// canonically, and the binding is then not the field's auto-binding. And §15.8 rule 5: a
+// kept member under a value equal to its auto-binding is written, with the object.
+describe('an unreadable default is written back as carried (Phase 2911)', () => {
+  const form = (field: string): string =>
+    `{"id":"t","kind":{"$type":"Form","fields":[${field}],"onSubmit":{"$type":"Chain","ops":[]},"submitLabel":"Go"}}`;
+  const dtr = (value: string): string =>
+    form(
+      `{"id":"shift","kind":{"$type":"DateTimeRange","value":${value},"variant":"Time"},"label":"Shift"}`,
+    );
+  const text = (value: string): string =>
+    form(`{"id":"f","kind":{"$type":"Text","value":${value}},"label":"F"}`);
+  const chip = (kind: string, name: string): string =>
+    `{"id":"t","kind":{"$type":"Filters","items":[{"kind":${kind},"label":"L","name":"${name}"}]}}`;
+  const same: readonly (readonly [string, string])[] = [
+    ['the empty pair at the field key', dtr('{"$type":"State","defaultValue":{},"key":"shift"}')],
+    [
+      'a pair holding only an undeclared member',
+      dtr('{"$type":"State","defaultValue":{"zzProbe":1},"key":"shift"}'),
+    ],
+    ['one end alone', dtr('{"$type":"State","defaultValue":{"from":"08:00"},"key":"other"}')],
+    [
+      'a Filter chip whose default is the empty pair',
+      chip(
+        '{"$type":"DateTimeRange","value":{"$type":"Filter","defaultValue":{},"name":"stay"},"variant":"Date"}',
+        'stay',
+      ),
+    ],
+    [
+      'a number where the options are typed',
+      form(
+        '{"id":"c","kind":{"$type":"Choice","options":{"$type":"State","defaultValue":5,"key":"opts"}},"label":"C"}',
+      ),
+    ],
+    [
+      'an object where text is typed, on the Selection arm',
+      '{"id":"f","kind":{"$type":"Fact","label":"L","value":{"$type":"Bound","binding":{"$type":"Selection","defaultValue":{"zzProbe":1},"field":"id","nodeId":"g"}}}}',
+    ],
+    [
+      'an object at a text field',
+      text('{"$type":"Selection","defaultValue":{"a":1},"field":"id","nodeId":"g"}'),
+    ],
+    [
+      'an array where a switch reads a string',
+      '{"id":"w","kind":{"$type":"Switch","cases":[{"child":{"id":"a","kind":{"$type":"Markdown","text":"A"}},"match":"a"}],"default":{"id":"b","kind":{"$type":"Markdown","text":"B"}},"on":{"$type":"Selection","defaultValue":[1],"field":"status","nodeId":"g"}}}',
+    ],
+    [
+      'a kept member under the field auto-binding',
+      text('{"$type":"State","defaultValue":"","key":"f","zzProbe":1}'),
+    ],
+    [
+      'a kept member under the chip auto-binding',
+      chip(
+        '{"$type":"Choice","options":{"$type":"Static","value":[{"label":"A","value":"a"}]},"value":{"$type":"Filter","name":"tier","zzProbe":1}}',
+        'tier',
+      ),
+    ],
+  ];
+  it.each(same)('%s re-encodes as itself', (_name, doc) => {
+    const d = decodeNode(doc);
+    expect(d.ok).toBe(true);
+    if (d.ok) expect(encodeNode(d.value)).toBe(doc);
+  });
+
+  it('a null inside a carried default goes as rule 3 says, and a null element drops the default', () => {
+    const member = decodeNode(
+      text('{"$type":"State","defaultValue":{"a":null,"b":1,"c":{"q":[null]}},"key":"other"}'),
+    );
+    expect(member.ok).toBe(true);
+    if (member.ok)
+      expect(encodeNode(member.value)).toBe(
+        text('{"$type":"State","defaultValue":{"b":1},"key":"other"}'),
+      );
+    const element = decodeNode(text('{"$type":"State","defaultValue":[1,null],"key":"other"}'));
+    expect(element.ok).toBe(true);
+    if (element.ok) expect(encodeNode(element.value)).toBe(text('{"$type":"State","key":"other"}'));
+  });
+
+  it('a carried default travels with its node through an apply', () => {
+    const doc = `{"id":"root","kind":{"$type":"Box","children":[{"id":"h","kind":{"$type":"Heading","level":2,"text":"Hi"}},${dtr('{"$type":"State","defaultValue":{},"key":"shift"}')}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Card"}}`;
+    const d = decodeNode(doc);
+    expect(d.ok).toBe(true);
+    if (!d.ok) return;
+    const op = decodeOpKept('{"$type":"UpdateProp","path":"Text","target":"h","value":"Bye"}');
+    expect(op.ok).toBe(true);
+    if (!op.ok) return;
+    const r = applyKept(d.value, op.value);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(encodeNode(r.value.newTree)).toContain('"defaultValue":{},"key":"shift"');
+  });
+});

@@ -820,6 +820,30 @@ rule change in this surface is fuaran-core Phase 642: a capability states what i
   0.26.2 and `@fuaran-ui/theme-manifest` 0.13.2 are range-only patches (their published ranges exclude the new
   minors). The starter template's pins follow `schema` 0.29.0, `ui` 0.29.0 and `renderer` 0.29.2.
 
+### Rides `@fuaran-ui/ops` 0.35.0 — an unreadable default is written back as carried (Phase 2911)
+
+_Unreleased: `ops` 0.35.0 is a minor ahead of the newest tag, `v0.33.6`, and untagged, so this change rides it. No
+other package moves, and no exported type, function or signature changes._
+
+**Recorded behaviour change (`WIRE_FORMAT.md` §5, ruled 2026-11-30).** A `defaultValue` of a `State`, `Filter` or
+`Selection` binding that the slot's parser cannot read — an empty or one-ended `DateTimeRange` or `Range` pair, a
+number where options are typed, an object where text is — is a VALUE. It decodes as declaring no default, so it
+resolves as an absent default does, and it is written back as the document carried it, re-encoded canonically.
+It used to be replaced by the slot's typed placeholder (`""`, `0`, `{"from":"","to":""}`, the `"<opaque>"` options
+or token stand-ins) or dropped, and where the placeholder equalled a form field's auto-binding the whole `value` was
+omitted. An object or array default at a slot this host reads untyped (a `Text`, `Checkbox` or `Toggle` value,
+`Switch.on`) is carried the same way rather than written as `"<opaque>"`, which also ends a throw at encode for an
+array under `Switch.on`. Inside a carried default a member that is or holds `null` is not written, and a default
+still holding a `null` array element is not written at all. The value rides the decoded binding under a key no
+exported type names. Two neighbours follow §15.8 rule 5: a control `value` equal to its auto-binding is written,
+with the object, when kept members sit under it (a form field's `{"$type":"State","defaultValue":<placeholder>,
+"key":<id>,…}`, a chip's `{"$type":"Filter","name":<n>,…}`), and a binding that declares no default is never the
+auto-binding.
+
+**Stored identity.** A stored tree or op that holds an unreadable default, or a kept member under an auto-binding
+value, re-encodes to different bytes here, so its content hash and its op-stream chain move. A tree that holds
+none of them is byte-unchanged.
+
 ### Rides `@fuaran-ui/ops` 0.35.0 — a member is kept where a hand-written reader decodes a closed table (Phase 2908)
 
 _Unreleased: `ops` 0.35.0 is a minor ahead of the newest tag, `v0.33.6`, and untagged, and this change is of the
