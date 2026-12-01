@@ -610,13 +610,37 @@ const failureMessage = (error: unknown): string =>
 export interface RenderFailureReport {
   readonly sink: FuaranTelemetrySink | undefined;
   readonly warn: ((message: string) => void) | undefined;
+  /** The host's session context, whose two ids every record carries (Phase 2931). */
+  readonly sessionContext: Readonly<Record<string, string>> | undefined;
 }
 
-/** The report a context carries: its host's sink and warn port. */
+/** The report a context carries: its host's sink, warn port and session context. */
 export const renderFailureReportOf = <TMsg,>(ctx: RenderContext<TMsg>): RenderFailureReport => ({
   sink: ctx.telemetrySink,
   warn: ctx.runtime.warn,
+  sessionContext: ctx.sessionContext,
 });
+
+// The session-context keys a record's `promptId` / `userId` are read under,
+// spelled as the reference host's `promptIdKey` / `userIdKey` (Phase 2931).
+const promptIdKey = 'promptId';
+const userIdKey = 'userId';
+
+/**
+ * The record's ids from the host's session context, as the reference host's
+ * `Map.tryFind`: a key that is absent (or an empty map, or no map) leaves its
+ * field off the record rather than fabricating one; any other key is ignored.
+ */
+const sessionIds = (
+  sessionContext: Readonly<Record<string, string>> | undefined,
+): { promptId?: string; userId?: string } => {
+  const promptId = sessionContext?.[promptIdKey];
+  const userId = sessionContext?.[userIdKey];
+  return {
+    ...(typeof promptId === 'string' ? { promptId } : {}),
+    ...(typeof userId === 'string' ? { userId } : {}),
+  };
+};
 
 interface RenderFailureRecorderProps {
   readonly report: RenderFailureReport;
@@ -663,6 +687,7 @@ function RenderFailureRecorder({
         errorMessage: message,
         caughtBy,
         correlationId: deterministicCorrelationId(`${nodeId}|${kindName}`),
+        ...sessionIds(report.sessionContext),
         timestamp: new Date().toISOString(),
       });
     } catch (ex) {
