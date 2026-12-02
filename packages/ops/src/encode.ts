@@ -2554,8 +2554,13 @@ const nodeKind = (k: NodeKind<unknown>): string => {
         ['default', node(k.spec.default)],
         // Phase 768 collapse rule — State(key, no default) keeps the compact
         // canonical `stateKey` spelling (existing fixtures stay byte-identical);
-        // any other selector encodes as `on`.
-        k.spec.on.kind === 'State' && k.spec.on.defaultValue === undefined
+        // any other selector encodes as `on`. A State the document spelled as `on`
+        // and declared no readable default for (`defaultDeclared: false`, Phase 2927:
+        // its default no longer reads as `null`) keeps the `on` spelling it had, and
+        // with it any default it carries (Phase 2911).
+        k.spec.on.kind === 'State' &&
+        k.spec.on.defaultValue === undefined &&
+        k.spec.on.defaultDeclared !== false
           ? ['stateKey', str(k.spec.on.key)]
           : ['on', binding(k.spec.on, str)],
       ]);

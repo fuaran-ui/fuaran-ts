@@ -3422,11 +3422,23 @@ const decodeExprParams = (
 const untypedStatic: Decoder<unknown> = (_w, _p, v) => ok(decodeAstValue(v));
 
 /**
- * `Switch.on`'s reading: untyped for its `Static` payload, as before, but a string slot
- * for a declared default, which the encoder writes as a string (`Binding<str>` in
- * `idl.json`). A default that is not a string is carried (Phase 2911).
+ * The typed SCALAR control slots' reading (Phase 2927, ruled 2026-12-02): untyped for the
+ * `Static` payload, as before, but the slot's scalar type for a declared default — a
+ * string at Text, TextArea, DateTime, Color and `Switch.on`, a boolean at Checkbox and
+ * Toggle (`Binding<str>` / `Binding<bool>` in `idl.json`). A default of another type is
+ * unreadable: carried, written back as carried, and it resolves to nothing, as an absent
+ * one does (§5). `Switch.on` took the string reading in Phase 2911.
  */
-const switchOnStatic: Decoder<unknown> = (w, p, v) => untypedStatic(w, p, v);
+const stringDefaultStatic: Decoder<unknown> = (w, p, v) => untypedStatic(w, p, v);
+const boolDefaultStatic: Decoder<unknown> = (w, p, v) => untypedStatic(w, p, v);
+const SCALAR_DEFAULT_KIND: ReadonlyMap<Decoder<unknown>, JsonAst['kind']> = new Map([
+  [stringDefaultStatic, 'JString'],
+  [boolDefaultStatic, 'JBool'],
+]);
+const decodeBindingStringDefault: Decoder<Binding<unknown>> = (w, p, j) =>
+  decodeBinding(w, p, j, stringDefaultStatic);
+const decodeBindingBoolDefault: Decoder<Binding<unknown>> = (w, p, j) =>
+  decodeBinding(w, p, j, boolDefaultStatic);
 
 /**
  * Phase 2911 — the carried JSON of a `defaultValue` member the slot cannot read, or
@@ -3445,10 +3457,11 @@ const unreadableDefault = (
   readonly carried: JsonValue | undefined;
 } => {
   const parsed = parseStatic(w, path, dv);
+  const scalar = SCALAR_DEFAULT_KIND.get(parseStatic);
   const unread =
     !parsed.ok ||
     (parseStatic === untypedStatic && (dv.kind === 'JObject' || dv.kind === 'JArray')) ||
-    (parseStatic === switchOnStatic && dv.kind !== 'JString');
+    (scalar !== undefined && dv.kind !== scalar);
   return { parsed, unread, carried: unread ? carriedValue(dv) : undefined };
 };
 
@@ -3652,7 +3665,10 @@ const decodeBindingCase = (
       const declared = read !== undefined && !read.unread && read.parsed.ok;
       let defaultValue: unknown;
       if (declared) defaultValue = read.parsed.ok ? read.parsed.value : undefined;
-      else {
+      // A typed scalar control slot has no typed empty: an absent or unreadable default
+      // there resolves to nothing, so it carries no value a seeding walk could read as
+      // declared (Phase 2927; the untyped reading of `null` would be `null`).
+      else if (!SCALAR_DEFAULT_KIND.has(parseStatic)) {
         const absent = parseStatic(w, `${path}.defaultValue`, { kind: 'JNull' } as const);
         if (absent.ok) defaultValue = absent.value;
       }
@@ -5958,7 +5974,11 @@ const decodeFormFieldKindCase = (
   };
   switch (d.value) {
     case 'Text': {
-      const v = valueOr(decodeBinding, controlValueDefaults.text, 'Text value binding');
+      const v = valueOr(
+        decodeBindingStringDefault,
+        controlValueDefaults.text,
+        'Text value binding',
+      );
       return v.ok ? ok({ kind: 'Text', value: v.value as Binding<string>, ...onChangeField }) : v;
     }
     case 'Number': {
@@ -5975,7 +5995,11 @@ const decodeFormFieldKindCase = (
       return v.ok ? ok({ kind: 'Number', value: v.value as Binding<number>, ...onChangeField }) : v;
     }
     case 'Checkbox': {
-      const v = valueOr(decodeBinding, controlValueDefaults.checkbox, 'Checkbox value binding');
+      const v = valueOr(
+        decodeBindingBoolDefault,
+        controlValueDefaults.checkbox,
+        'Checkbox value binding',
+      );
       return v.ok
         ? ok({
             kind: 'Checkbox',
@@ -5985,7 +6009,11 @@ const decodeFormFieldKindCase = (
         : v;
     }
     case 'Toggle': {
-      const v = valueOr(decodeBinding, controlValueDefaults.checkbox, 'Toggle value binding');
+      const v = valueOr(
+        decodeBindingBoolDefault,
+        controlValueDefaults.checkbox,
+        'Toggle value binding',
+      );
       return v.ok
         ? ok({
             kind: 'Toggle',
@@ -6250,7 +6278,7 @@ const decodeFormFieldKindCase = (
       // decoder cannot see it. CASE IS PRESERVED, never normalised — a codec
       // that lower-cased it would fail the round-trip this corpus exists to pin.
       const value = valueOr(
-        decodeBinding as Decoder<Binding<unknown>>,
+        decodeBindingStringDefault,
         controlValueDefaults.color,
         'Color value binding',
       ) as R<Binding<string>>;
@@ -6268,7 +6296,11 @@ const decodeFormFieldKindCase = (
     }
     case 'TextArea': {
       const rows = reqField(w, path, f, 'rows', 'textarea row count integer', requireInt);
-      const value = valueOr(decodeBinding, controlValueDefaults.text, 'TextArea value binding');
+      const value = valueOr(
+        decodeBindingStringDefault,
+        controlValueDefaults.text,
+        'TextArea value binding',
+      );
       if (!rows.ok || !value.ok) return failed(rows, value);
       return ok({
         kind: 'TextArea',
@@ -6285,7 +6317,11 @@ const decodeFormFieldKindCase = (
     case 'DateTime':
     case 'Date':
     case 'Time': {
-      const value = valueOr(decodeBinding, controlValueDefaults.dateTime, 'DateTime value binding');
+      const value = valueOr(
+        decodeBindingStringDefault,
+        controlValueDefaults.dateTime,
+        'DateTime value binding',
+      );
       const variant = decodeTemporalVariant(w, path, f, d.value, 'Time');
       const min = optField(w, path, f, 'min', requireString);
       const max = optField(w, path, f, 'max', requireString);
@@ -7714,7 +7750,7 @@ const decodeNodeKind = (w: Walk, path: string, j: JsonAst): R<NodeKind<unknown>>
       const onJ = tryField(f, 'on');
       const on =
         onJ !== undefined
-          ? decodeBinding(w, `${path}.on`, onJ, switchOnStatic)
+          ? decodeBinding(w, `${path}.on`, onJ, stringDefaultStatic)
           : (() => {
               const stateKey = reqField(
                 w,

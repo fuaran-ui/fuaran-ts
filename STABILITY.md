@@ -931,6 +931,24 @@ written as an object with no `$type` and without both ends, which this host alre
 match-anything and are now the bare pair with both ends, its two-element array, or a binding at the pair type
 (`Binding_RangePair`, `Binding_DateTimeRangePair`), so a pair missing an end fails the schema as it fails the decoder.
 
+### Rides `@fuaran-ui/ops` 0.35.0 — a typed scalar control slot types its default (Phase 2927)
+
+_Unreleased: `ops` 0.35.0 is a minor ahead of the newest tag, `v0.33.6`, and untagged, so this change rides it; the
+release-advance check asks for no further advance. No exported type, function or signature changes, and no bytes
+change: every document re-encodes as it did._
+
+**Recorded behaviour change (`WIRE_FORMAT.md` §5, ruled 2026-12-02: at a typed scalar control slot a default of the
+wrong type is unreadable and resolves to nothing).**
+
+- **Resolution.** The value of a `Text`, `TextArea`, `DateTime` or `Color` control and `Switch.on` read a declared
+  `State`, `Filter` or `Selection` default as a string, and the value of a `Checkbox` or `Toggle` control as a boolean.
+  A default of another type (a number at `Text`, a string at `Checkbox`) is carried and written back as the document
+  wrote it, as Phase 2911 already did for an object or an array, and it no longer seeds `$state` or resolves: it used
+  to seed its own value. An ABSENT `State` default at these seven slots no longer seeds `null` under its key; it seeds
+  nothing, as on the reference host. A right-typed default seeds and resolves as before.
+- **The `Static` payload is unchanged.** A `Static` value of another type at these slots decodes and re-encodes as
+  before.
+
 ### Rides `@fuaran-ui/ops` 0.35.0 — the unreadable-default rule holds inside an op payload (Phase 2926)
 
 _Unreleased: `ops` 0.35.0 is a minor ahead of the newest tag, `v0.33.6`, and untagged, so this change rides it; the
