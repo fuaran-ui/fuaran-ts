@@ -311,17 +311,16 @@ export const styleClassName = (style: SemanticStyle): string => {
 };
 
 /**
- * Sanitize a moduleId / componentId fragment for use inside a class name:
- * lowercases, replaces any non-`[a-z0-9-]` run with a single `-`. The reference
- * host's `sanitiseClassFragment` keeps case and replaces per character, so the
- * two spell an upper-case id's fragment differently.
+ * Sanitize a moduleId / componentId fragment for use inside a class name
+ * (WIRE_FORMAT 25.7): every UTF-16 unit outside `[a-zA-Z0-9_-]` becomes `-`,
+ * one for one. Case and `_` are kept and a run is not collapsed: the reference
+ * host's rule, which this host adopted in Phase 2917 (it lowercased and
+ * collapsed runs before).
  *
- * Exported for the `Custom` arm's plans (Phase 2916), which build their
- * per-component class with it, as `kindClass` does; not re-exported by the
- * package.
+ * The one copy in this package, shared by `kindClass` and the `Custom` arm's
+ * plans (Phase 2916); not re-exported by the package.
  */
-export const sanitiseClassFragment = (raw: string): string =>
-  raw.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+export const sanitiseClassFragment = (raw: string): string => raw.replace(/[^a-zA-Z0-9_-]/g, '-');
 
 const layoutKindClass: Record<string, string> = {
   SplitPanel: 'fuaran-kind-split-panel',
