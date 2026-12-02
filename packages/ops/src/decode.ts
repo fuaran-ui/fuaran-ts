@@ -8441,10 +8441,10 @@ export const coerce = {
   bool: (v: JsonValue): Result<boolean, string> => viaAst(v, requireBool),
   string: (v: JsonValue): Result<string, string> => viaAst(v, requireString),
   textSource: (v: JsonValue): Result<TextSource, string> => viaAst(v, decodeTextSource),
-  bindingNumber: (v: JsonValue): Result<Binding<number>, string> =>
-    viaAst(v, decodeBinding) as Result<Binding<number>, string>,
-  bindingInt: (v: JsonValue): Result<Binding<number>, string> =>
-    viaAst(v, decodeBinding) as Result<Binding<number>, string>,
+  // Phase 2926: the slot's own typed reading (§3.4), so a default it cannot read is carried
+  // (§5), not taken as a number.
+  bindingNumber: (v: JsonValue): Result<Binding<number>, string> => viaAst(v, decodeBindingFloat),
+  bindingInt: (v: JsonValue): Result<Binding<number>, string> => viaAst(v, decodeBindingInt),
   bindingBool: (v: JsonValue): Result<Binding<boolean>, string> => viaAst(v, decodeBindingBool),
   bindingString: (v: JsonValue): Result<Binding<string>, string> => viaAst(v, decodeBindingString),
   cellFormat: (v: JsonValue): Result<CellFormat, string> => viaAst(v, decodeCellFormat),
@@ -8469,6 +8469,35 @@ export const coerce = {
   iconSize: (v: JsonValue): Result<IconSize, string> => viaAst(v, decodeIconSize),
   stringOption: (v: JsonValue): Result<string | undefined, string> =>
     viaAst(v, parseStaticStringOpt) as Result<string | undefined, string>,
+};
+
+/**
+ * Phase 2926 — the binding a `ReplaceBinding` writes into a member of declared type `type`,
+ * its default read by that member's own decode rule (§3.4): a default the rule reads takes
+ * the slot's type, and one it cannot read is carried as written (§5), never coerced to the
+ * slot's type. The op's binding was read untyped, so only a default is read again: the rest
+ * of the binding is the op's. Package-internal.
+ */
+export const readBindingAt = (type: IdlType, b: Binding<unknown>): Binding<unknown> => {
+  if (b.kind !== 'State' && b.kind !== 'Filter' && b.kind !== 'Selection') return b;
+  const carried = (b as { readonly [CARRIED_DEFAULT]?: JsonValue })[CARRIED_DEFAULT];
+  const declared = b.kind === 'State' ? b.defaultDeclared !== false : 'defaultValue' in b;
+  const raw = carried ?? (declared ? (b.defaultValue as JsonValue | undefined) : undefined);
+  const dec = type.$type === 'union' && type.name === 'Binding' ? decoderFor(type) : undefined;
+  if (raw === undefined || dec === undefined) return b;
+  const wire: Record<string, JsonValue> =
+    b.kind === 'State'
+      ? { $type: 'State', key: b.key, defaultValue: raw }
+      : b.kind === 'Filter'
+        ? { $type: 'Filter', name: b.name, defaultValue: raw }
+        : {
+            $type: 'Selection',
+            nodeId: b.nodeId,
+            ...(b.field !== undefined ? { field: b.field } : {}),
+            defaultValue: raw,
+          };
+  const r = dec(newWalk(), '$value', valueToAst(wire));
+  return r.ok ? (r.value as Binding<unknown>) : b;
 };
 
 // ─── Public surface ──────────────────────────────────────────────────────────

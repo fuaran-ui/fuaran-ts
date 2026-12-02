@@ -83,6 +83,7 @@ import type {
   HoleValueSpace,
   InputKind,
   JsonValue,
+  KeptMember,
   KeptMembers,
   KeptPathSegment,
   LayoutKind,
@@ -2745,10 +2746,18 @@ const withKept = (encoded: string, shape: Declared, kept: KeptMembers | undefine
  */
 let keptUnderValue: ReadonlySet<object> = new Set();
 
-const keptUnderValueOf = (n: Node<unknown>): ReadonlySet<object> => {
-  const entries = n.keptMembers?.entries ?? [];
-  if (entries.length === 0 || n.kind.kind !== 'Input') return new Set();
-  const input = n.kind.input;
+/**
+ * The fields and chips of `kind` whose `value` holds one of `entries`, the slot's entries
+ * keyed by `member`: a node's own under `kind`, an `EditNode`'s under `newKind` (§15.8 rule 5
+ * inside an op, Phase 2926).
+ */
+const keptUnderValueIn = (
+  kind: NodeKind<unknown>,
+  entries: readonly KeptMember[],
+  member: 'kind' | 'newKind',
+): ReadonlySet<object> => {
+  if (entries.length === 0 || kind.kind !== 'Input') return new Set();
+  const input = kind.input;
   const items: readonly object[] =
     input.kind === 'Form' ? input.spec.fields : input.kind === 'Filters' ? input.specs : [];
   const list = input.kind === 'Form' ? 'fields' : 'items';
@@ -2757,7 +2766,7 @@ const keptUnderValueOf = (n: Node<unknown>): ReadonlySet<object> => {
     const at = p[2];
     if (
       p.length > 5 &&
-      p[0] === 'kind' &&
+      p[0] === member &&
       p[1] === list &&
       typeof at === 'number' &&
       p[3] === 'kind' &&
@@ -2772,7 +2781,7 @@ const keptUnderValueOf = (n: Node<unknown>): ReadonlySet<object> => {
 
 const node = (n: Node<unknown>): string => {
   const outer = keptUnderValue;
-  keptUnderValue = keptUnderValueOf(n);
+  keptUnderValue = keptUnderValueIn(n.kind, n.keptMembers?.entries ?? [], 'kind');
   try {
     return withKept(nodeOwn(n), ENVELOPE_ROWS, n.keptMembers);
   } finally {
@@ -2805,13 +2814,25 @@ const nodeOwn = (n: Node<unknown>): string => {
 
 // ─── TreeOp ──────────────────────────────────────────────────────────────────
 
-const treeOp = (op: TreeOp<unknown>): string => {
+/**
+ * An op's encoding, given its own slot's entries (none for an op an author built): an
+ * `EditNode`'s new kind writes a field or chip `value` holding one of them, with the object
+ * (§15.8 rule 5 inside an op, Phase 2926), as a node writes one its own slot holds.
+ */
+const treeOp = (op: TreeOp<unknown>, kept: readonly KeptMember[] = []): string => {
   switch (op.kind) {
-    case 'EditNode':
-      return caseObj('EditNode', [
-        ['newKind', nodeKind(op.newKind)],
-        ['target', str(op.target)],
-      ]);
+    case 'EditNode': {
+      const outer = keptUnderValue;
+      keptUnderValue = keptUnderValueIn(op.newKind, kept, 'newKind');
+      try {
+        return caseObj('EditNode', [
+          ['newKind', nodeKind(op.newKind)],
+          ['target', str(op.target)],
+        ]);
+      } finally {
+        keptUnderValue = outer;
+      }
+    }
     case 'UpdateProp':
       return caseObj('UpdateProp', [
         ['path', str(op.path)],
@@ -2869,7 +2890,23 @@ const treeOp = (op: TreeOp<unknown>): string => {
     case 'ReplaceRoot':
       return caseObj('ReplaceRoot', [['node', node(op.node)]]);
     case 'Batch':
-      return caseObj('Batch', [['ops', jArray(op.ops.map(treeOp))]]);
+      return caseObj('Batch', [
+        [
+          'ops',
+          jArray(
+            op.ops.map((m, i) =>
+              treeOp(
+                m,
+                kept.flatMap((e) =>
+                  e.path.length > 2 && e.path[0] === 'ops' && e.path[1] === i
+                    ? [{ path: e.path.slice(2), value: e.value }]
+                    : [],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ]);
     default:
       return assertNever(op);
   }
@@ -2889,7 +2926,7 @@ export const encodeOp = <TMsg>(op: TreeOp<TMsg>): string => treeOp(op as TreeOp<
  */
 export const encodeOpKept = <TMsg>(k: KeptOp<TMsg>): string =>
   withKept(
-    treeOp(k.op as TreeOp<unknown>),
+    treeOp(k.op as TreeOp<unknown>, k.keptMembers.entries),
     declaredShape({ $type: 'op' }, k.op.kind),
     k.keptMembers,
   );
