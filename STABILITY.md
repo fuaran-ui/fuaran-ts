@@ -938,6 +938,17 @@ rule change in this surface is fuaran-core Phase 642: a capability states what i
   0.26.2 and `@fuaran-ui/theme-manifest` 0.13.2 are range-only patches (their published ranges exclude the new
   minors). The starter template's pins follow `schema` 0.29.0, `ui` 0.29.0 and `renderer` 0.29.2.
 
+### Rides `@fuaran-ui/conformance` 0.30.6 — the snapshot follows the `Switch.on` State default vectors (Phase 2946)
+
+_Unreleased: `conformance` 0.30.6 is already a patch ahead of the newest tag, `v0.33.6`, and untagged, so this rides it;
+the release-advance check asks for no further advance._
+
+**No exported type, function or signature moves.** The bundled snapshot is re-synced to the corpus commit that adds
+the `kept-member` family's `unreadable-default-switch-on-state-*` decode vectors (a `Switch` whose `on` is a `State`
+with a number, boolean, object or array default keeps `on` as the binding, with the default as carried) and
+`WIRE_FORMAT.md` §5's sentence saying so: only the `corpus/snapshot.json` sentinel moves, since the snapshot does not
+bundle the `kept-member` family. This host already writes those bytes; no tree it encodes changes.
+
 ### Rides `@fuaran-ui/conformance` 0.30.6 — the bundled corpus and schema: a pair value missing an end (Phase 2928)
 
 _Unreleased: `conformance` 0.30.6 is a patch ahead of the newest tag, `v0.33.6`, and untagged, so this rides it; the
