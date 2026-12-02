@@ -308,12 +308,13 @@ nowhere and shows the same page.
 
 `sanitiseClassFragment`, the one copy that builds the `fuaran-custom-<module>-<component>` class on the node wrapper's
 kind class and on every `Custom` plan (the placeholder, the wrapper and the refusal), follows the reference host's rule
-(WIRE*FORMAT 25.7): every UTF-16 unit outside `[a-zA-Z0-9*-]`becomes`-`, one for one. It lowercased and collapsed
-each run to one `-`before, so`Deal*flow`/`Quality Ring/v2`gave`fuaran-custom-deal-flow-quality-ring-v2`where
-the reference gives`fuaran-custom-Deal_flow-Quality-Ring-v2`, and a page the reference server rendered disagreed with
-this client on that node. **Breaking for a stylesheet or a query keyed to the lowered class of an id carrying upper
-case, `*`or a run of other characters**; ids of lower-case letters, digits and single`-`are unchanged. Pinned by`test/customMarkupParity.test.tsx`, which reads the corpus's `custom-placeholder/` vectors, and by two re-recorded
-corpus snapshots (`custom-bounded-1`, `custom-bounded-advisory`). Rides the untagged 0.30.1 draft.
+(`WIRE_FORMAT.md` §25.7): every UTF-16 unit outside `[a-zA-Z0-9_-]` becomes `-`, one for one. It lowercased and
+collapsed each run to one `-` before, so `Deal_flow` / `Quality Ring/v2` gave `fuaran-custom-deal-flow-quality-ring-v2`
+where the reference gives `fuaran-custom-Deal_flow-Quality-Ring-v2`, and a page the reference server rendered
+disagreed with this client on that node. **Breaking for a stylesheet or a query keyed to the lowered class of an id
+carrying upper case, `_` or a run of other characters**; ids of lower-case letters, digits and single `-` are
+unchanged. Pinned by `test/customMarkupParity.test.tsx`, which reads the corpus's `custom-placeholder/` vectors, and by
+two re-recorded corpus snapshots (`custom-bounded-1`, `custom-bounded-advisory`). Rides the untagged 0.30.1 draft.
 
 ### `@fuaran-ui/renderer-server`
 
@@ -329,10 +330,10 @@ The **`renderToHtml` body-fragment output is stable**, subject to the same class
 #### Unreleased — the per-component class keeps case and `_` (Phase 2917; breaking: rendered output)
 
 The server twin of the `@fuaran-ui/renderer` note above: this package's own `sanitiseClassFragment` copy, shared by
-the kind class and the `Custom` placeholder, follows the reference rule (WIRE*FORMAT 25.7), so the placeholder and the
-node wrapper's class are the reference host's for every id. Breaking for a stylesheet keyed to the lowered class of an
-id carrying upper case, `*`or a run. Pinned by`test/customMarkupParity.test.ts`, which certifies every vector of the
-corpus's `custom-placeholder/` family. Rides the untagged 0.27.1 draft.
+the kind class and the `Custom` placeholder, follows the reference rule (`WIRE_FORMAT.md` §25.7), so the placeholder
+and the node wrapper's class are the reference host's for every id. Breaking for a stylesheet keyed to the lowered
+class of an id carrying upper case, `_` or a run. Pinned by `test/customMarkupParity.test.ts`, which certifies every
+vector of the corpus's `custom-placeholder/` family. Rides the untagged 0.27.1 draft.
 
 #### Unreleased — the `Custom` placeholder's per-component class is sanitised (Phase 2916; breaking: rendered output)
 
