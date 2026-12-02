@@ -98,6 +98,8 @@ export const HOST_CORPUS_FAMILIES = {
     'this host has no binding walk deriving which bindings a write makes stale for the vectors to run against yet',
   ),
   chain: 'covered', // packages/op-stream/test/parity.test.ts
+  // Phase 2917 — the identity-only Custom placeholder (WIRE_FORMAT 25.7), on both renderers.
+  'custom-placeholder': 'covered', // packages/renderer{,-server}/test/customMarkupParity.test.ts(x)
   dag: 'covered', // packages/ops/test/dag.test.ts
   'decode-policy': 'covered', // packages/ops/test/decodePolicy.test.ts
   'grid-edit': 'covered', // packages/ops/test/gridEdit.test.ts

@@ -8,12 +8,18 @@
 //  rendered and this client hydrates keeps the server's markup only when the
 //  client builds the same elements.
 //
-//  Every expected value below is copied from the reference host's own tests,
-//  never derived here: the server goldens in `SsrParityTests.fs` and the client
+//  The placeholder's bytes are the corpus's `custom-placeholder/` family
+//  (WIRE_FORMAT 25.7, Phase 2917), read here rather than copied. Every other
+//  expected value below is copied from the reference host's own tests, never
+//  derived here: the server goldens in `SsrParityTests.fs` and the client
 //  goldens in `tests/fable-render/CustomWrapperTests.fs`. Each case names the
 //  reference test it mirrors.
 // ============================================================================
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { decodeNode } from '@fuaran-ui/ops';
 import type { ContentHash, HashStrictness, Node } from '@fuaran-ui/schema';
 import { defaults, nodeId } from '@fuaran-ui/schema';
 import { act } from 'react';
@@ -26,6 +32,31 @@ import {
   FuaranRenderer,
   registerCustomRenderer,
 } from '../src/index.js';
+import { wireCorpusRoot } from '../../../dev-scripts/corpus-root.mjs';
+
+// ─── The corpus's placeholder vectors (Phase 2917) ───────────────────────────
+
+interface PlaceholderVector {
+  readonly id: string;
+  readonly node: string;
+  readonly kindClass: string;
+  readonly placeholder: string;
+}
+
+const vectors: readonly PlaceholderVector[] = (
+  JSON.parse(
+    readFileSync(
+      join(wireCorpusRoot(), 'custom-placeholder', 'custom-placeholder-vectors.json'),
+      'utf8',
+    ),
+  ) as { vectors: PlaceholderVector[] }
+).vectors;
+
+const vector = (id: string): PlaceholderVector => {
+  const found = vectors.find((v) => v.id === id);
+  if (found === undefined) throw new Error(`the custom-placeholder family holds no vector ${id}`);
+  return found;
+};
 
 // ─── The reference goldens (copied, not derived) ─────────────────────────────
 
@@ -44,9 +75,8 @@ const advisoryWrapperGolden =
   gaugeBody +
   '</div>';
 
-/** `SsrParityTests.fs` — `placeholderGolden` (Phase 2897). */
-const placeholderGolden =
-  '<div class="fuaran-kind-custom-placeholder fuaran-custom-widgets-gauge" data-fuaran-custom-module="widgets" data-fuaran-custom-component="gauge">[fuaran:custom widgets.gauge]</div>';
+/** The corpus's `plain` vector: the node is `widgets.gauge`, as `gauge` below builds. */
+const placeholderGolden = vector('plain').placeholder;
 
 /** `SsrParityTests.fs` — `strictRefusalGolden` (Phase 2897; its text names the reason since Phase 2916). */
 const strictRefusalGolden =
@@ -248,17 +278,6 @@ const firstChildTag = (id: string, html: string): string => {
   return inside.slice(0, inside.indexOf('>') + 1);
 };
 
-/** The per-component class (`fuaran-custom-*`) on the node wrapper, which the
- *  kind class builds through this host's sanitiser. */
-const kindComponentClass = (id: string, html: string): string => {
-  const at = html.indexOf(`data-fuaran-node-id="${id}"`);
-  const tag = html.slice(html.lastIndexOf('<', at), html.indexOf('>', at));
-  const classes = /class="([^"]*)"/.exec(tag)?.[1]?.split(' ') ?? [];
-  const component = classes.find((c) => c.startsWith('fuaran-custom-'));
-  if (component === undefined) throw new Error(`no per-component class on ${id}: ${tag}`);
-  return component;
-};
-
 describe('Custom markup parity — the refusal names its reason (reference Phase 2916)', () => {
   it('a mismatch under the shipped Enforced floor: the refusal names a mismatch, not StrictReplay', () => {
     // SsrParityTests.fs "a mismatch under the shipped Enforced floor: the refusal names a mismatch,
@@ -284,28 +303,29 @@ describe('Custom markup parity — the refusal names its reason (reference Phase
   });
 });
 
-// The reference host's sanitised fragment keeps case (`Gauge-Face`); this
-// host's sanitiser lowercases. So the class value is not copied: each case pins
-// what the reference cases pin, that the plan's per-component class is the
-// node wrapper's own (the kind class's) fragment, one class, while the data
-// attributes and the text keep the raw ids.
+// Since Phase 2917 this host's sanitiser is the reference's rule (case and `_`
+// kept, each other character `-`), so the reference goldens are copied as they
+// are, and the placeholder is the corpus's.
 describe('Custom markup parity — the per-component class is sanitised (reference Phase 2916)', () => {
-  it('an id needing sanitising: the placeholder’s class is the kind class’s fragment, its attributes raw', () => {
-    // SsrParityTests.fs "an id needing sanitising: the placeholder's class is the sanitised
-    // fragment, its attributes the raw ids"; CustomWrapperTests.fs "an id needing sanitising: the
-    // placeholder's class is sanitised, its attributes raw".
-    const html = render(
-      gauge('f1', undefined, [], false, 'Gauge Face'),
-      createCustomRendererRegistry(),
-    );
-    const fragment = kindComponentClass('f1', html);
-    expect(firstChildTag('f1', html)).toBe(
-      `<div class="fuaran-kind-custom-placeholder ${fragment}" data-fuaran-custom-module="widgets" data-fuaran-custom-component="Gauge Face">`,
-    );
-    expect(insideNodeWrapper('f1', html)).toContain('[fuaran:custom widgets.Gauge Face]');
-  });
+  it.each(vectors.map((v) => [v.id, v] as const))(
+    'the corpus vector %s: the wrapper opens with the kind class and holds the placeholder',
+    (_, v) => {
+      // SsrParityTests.fs / CustomWrapperTests.fs "an id needing sanitising: the placeholder's
+      // class is sanitised, its attributes raw", now the corpus's `custom-placeholder/` family.
+      const decoded = decodeNode(v.node);
+      if (!decoded.ok)
+        throw new Error(`${v.id} failed to decode: ${JSON.stringify(decoded.error)}`);
+      const id = decoded.value.id;
+      const html = render(decoded.value as Node<string>, createCustomRendererRegistry());
+      const at = html.indexOf(`data-fuaran-node-id="${id}"`);
+      const wrapperTag = html.slice(html.lastIndexOf('<', at), html.indexOf('>', at) + 1);
+      const cls = /class="([^"]*)"/.exec(wrapperTag)?.[1] ?? '';
+      expect(cls === v.kindClass || cls.startsWith(`${v.kindClass} `)).toBe(true);
+      expect(insideNodeWrapper(id, html).startsWith(v.placeholder)).toBe(true);
+    },
+  );
 
-  it('an id needing sanitising: the wrapper’s class is the kind class’s fragment', () => {
+  it('an id needing sanitising: the wrapper’s class is the sanitised fragment', () => {
     // SsrParityTests.fs "an id needing sanitising: the wrapper's class is the sanitised fragment";
     // CustomWrapperTests.fs "an id needing sanitising: the wrapper's class is sanitised".
     const html = render(
@@ -313,11 +333,11 @@ describe('Custom markup parity — the per-component class is sanitised (referen
       gaugeRegistry([], undefined, 'Gauge Face'),
     );
     expect(firstChildTag('f2', html)).toBe(
-      `<div class="fuaran-custom-wrapper ${kindComponentClass('f2', html)}" data-fuaran-exposed-node-ids="needle">`,
+      '<div class="fuaran-custom-wrapper fuaran-custom-widgets-Gauge-Face" data-fuaran-exposed-node-ids="needle">',
     );
   });
 
-  it('an id needing sanitising: the refusal’s class is the kind class’s fragment, its text raw', () => {
+  it('an id needing sanitising: the refusal’s class is the sanitised fragment, its text raw', () => {
     // SsrParityTests.fs "an id needing sanitising: the refusal's class is the sanitised fragment,
     // its text the raw ids"; CustomWrapperTests.fs "an id needing sanitising: the refusal's class
     // is sanitised, its text raw".
@@ -325,12 +345,11 @@ describe('Custom markup parity — the per-component class is sanitised (referen
       gauge('f3', hash('declared', 'StrictReplay'), [], false, 'Gauge Face'),
       gaugeRegistry([], 'registered', 'Gauge Face'),
     );
-    expect(firstChildTag('f3', html)).toBe(
-      `<div class="fuaran-custom-hash-mismatch ${kindComponentClass('f3', html)}" data-fuaran-custom-hash-mismatch="strict">`,
-    );
-    expect(insideNodeWrapper('f3', html)).toContain(
-      '[fuaran:custom widgets.Gauge Face — content-hash mismatch]',
-    );
+    expect(
+      insideNodeWrapper('f3', html).startsWith(
+        '<div class="fuaran-custom-hash-mismatch fuaran-custom-widgets-Gauge-Face" data-fuaran-custom-hash-mismatch="strict">[fuaran:custom widgets.Gauge Face — content-hash mismatch]</div>',
+      ),
+    ).toBe(true);
   });
 });
 

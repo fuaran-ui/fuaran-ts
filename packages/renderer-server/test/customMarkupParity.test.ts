@@ -8,20 +8,49 @@
 //  which is also what the React client emits for an unregistered renderer, so
 //  the two tiers here agree with each other and with the reference host.
 //
-//  Every expected value is copied from the reference host's own tests
+//  The placeholder's bytes are the corpus's `custom-placeholder/` family
+//  (WIRE_FORMAT 25.7, Phase 2917), read here rather than copied; the other
+//  expected values are copied from the reference host's own tests
 //  (`SsrParityTests.fs`, `tests/fable-render/CustomWrapperTests.fs`), never
 //  derived here. Each case names the reference test it mirrors.
 // ============================================================================
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { decodeNode } from '@fuaran-ui/ops';
 import type { ContentHash, ContractCard, Node } from '@fuaran-ui/schema';
 import { CardStore, defaults, nodeId } from '@fuaran-ui/schema';
 import { describe, expect, it } from 'vitest';
 
+import { wireCorpusRoot } from '../../../dev-scripts/corpus-root.mjs';
 import { renderToHtml } from '../src/index.js';
 
-/** `SsrParityTests.fs` — `placeholderGolden` (Phase 2897). */
-const placeholderGolden =
-  '<div class="fuaran-kind-custom-placeholder fuaran-custom-widgets-gauge" data-fuaran-custom-module="widgets" data-fuaran-custom-component="gauge">[fuaran:custom widgets.gauge]</div>';
+interface PlaceholderVector {
+  readonly id: string;
+  readonly node: string;
+  readonly kindClass: string;
+  readonly placeholder: string;
+}
+
+/** The corpus's `custom-placeholder/` vectors (Phase 2917). */
+const vectors: readonly PlaceholderVector[] = (
+  JSON.parse(
+    readFileSync(
+      join(wireCorpusRoot(), 'custom-placeholder', 'custom-placeholder-vectors.json'),
+      'utf8',
+    ),
+  ) as { vectors: PlaceholderVector[] }
+).vectors;
+
+const vector = (id: string): PlaceholderVector => {
+  const found = vectors.find((v) => v.id === id);
+  if (found === undefined) throw new Error(`the custom-placeholder family holds no vector ${id}`);
+  return found;
+};
+
+/** The `plain` vector's placeholder: the node is `widgets.gauge`, as `gauge` below builds. */
+const placeholderGolden = vector('plain').placeholder;
 
 const gauge = (
   id: string,
@@ -94,23 +123,25 @@ describe('Custom markup parity — the server placeholder (reference Phase 2897)
   });
 });
 
-describe('Custom markup parity — the placeholder’s class is sanitised (reference Phase 2916)', () => {
-  it('an id needing sanitising: the placeholder’s class is the kind class’s fragment, its attributes raw', () => {
-    // SsrParityTests.fs "an id needing sanitising: the placeholder's class is the sanitised
-    // fragment, its attributes the raw ids". The reference host's fragment keeps case
-    // (`Gauge-Face`) and this host's sanitiser lowercases, so the class value is not copied: the
-    // case pins that the placeholder's per-component class is the node wrapper's own fragment.
-    const html = renderToHtml(gauge('f1', undefined, [], 'Gauge Face'));
-    const at = html.indexOf('data-fuaran-node-id="f1"');
-    const wrapperTag = html.slice(html.lastIndexOf('<', at), html.indexOf('>', at));
-    const fragment = (/class="([^"]*)"/.exec(wrapperTag)?.[1]?.split(' ') ?? []).find((c) =>
-      c.startsWith('fuaran-custom-'),
-    );
-    expect(fragment).toBeDefined();
-    expect(
-      insideNodeWrapper('f1', html).startsWith(
-        `<div class="fuaran-kind-custom-placeholder ${fragment}" data-fuaran-custom-module="widgets" data-fuaran-custom-component="Gauge Face">[fuaran:custom widgets.Gauge Face]</div>`,
-      ),
-    ).toBe(true);
+describe('Custom markup parity — the corpus’s placeholder vectors (WIRE_FORMAT 25.7, Phase 2917)', () => {
+  it('the family holds vectors', () => {
+    expect(vectors.length).toBeGreaterThan(0);
   });
+
+  it.each(vectors.map((v) => [v.id, v] as const))(
+    '%s: the wrapper opens with the kind class and holds the placeholder',
+    (_, v) => {
+      const decoded = decodeNode(v.node);
+      if (!decoded.ok)
+        throw new Error(`${v.id} failed to decode: ${JSON.stringify(decoded.error)}`);
+      const id = decoded.value.id;
+      const html = renderToHtml(decoded.value);
+      const at = html.indexOf(`data-fuaran-node-id="${id}"`);
+      expect(at).toBeGreaterThanOrEqual(0);
+      const wrapperTag = html.slice(html.lastIndexOf('<', at), html.indexOf('>', at) + 1);
+      const cls = /class="([^"]*)"/.exec(wrapperTag)?.[1] ?? '';
+      expect(cls === v.kindClass || cls.startsWith(`${v.kindClass} `)).toBe(true);
+      expect(insideNodeWrapper(id, html).startsWith(v.placeholder)).toBe(true);
+    },
+  );
 });

@@ -39,6 +39,7 @@
     "chain": "covered",
     "contract-card-reject": "covered",
     "contract-card-round-trip": "covered",
+    "custom-placeholder": "covered",
     "dag": "covered",
     "decode-policy": "covered",
     "design-seam-reject": {
