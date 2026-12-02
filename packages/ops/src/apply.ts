@@ -52,7 +52,7 @@ import {
   Reach,
   withOrderedChildren,
 } from './children.js';
-import { coerce, keptInValue } from './decode.js';
+import { coerce, keptInValue, readBindingAt } from './decode.js';
 import { keptEntries, mintKept, type KeptOp, type TreeOp } from './treeOp.js';
 
 // ─── Error + result surface ──────────────────────────────────────────────────
@@ -1122,10 +1122,12 @@ const applyOne = (
       const targetNode = findNode(root, op.target);
       if (targetNode === undefined)
         return fail('NodeNotFound', `Node '${op.target}' not found in tree.`);
-      const newKind = replaceBinding(op.slot, op.binding, targetNode.kind);
+      // The slot reads the binding's default by its own decode rule (§3.4, Phase 2926).
+      const written = writtenMember(targetNode.kind, [{ field: op.slot }]);
+      const read = written === undefined ? op.binding : readBindingAt(written.type, op.binding);
+      const newKind = replaceBinding(op.slot, read, targetNode.kind);
       if (newKind === undefined)
         return fail('SlotNotFound', `Binding slot '${op.slot}' not found on node '${op.target}'.`);
-      const written = writtenMember(targetNode.kind, [{ field: op.slot }]);
       const brought = keptBelow(['binding'], kept);
       const newTree = mapNode(op.target, (n) => writeKind(n, newKind, written, brought), root);
       if (newTree === undefined)

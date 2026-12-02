@@ -522,3 +522,47 @@ describe('an unreadable default is written back as carried (Phase 2911)', () => 
     if (r.ok) expect(encodeNode(r.value.newTree)).toContain('"defaultValue":{},"key":"shift"');
   });
 });
+
+// Phase 2926 — the family's op and apply vectors, run here so the two shapes inside an op payload (an
+// unreadable default, a kept member under an auto-binding value) are seen through this host's op codec and
+// apply engine: each op re-encodes to its canonical bytes, and each applied tree to the expected tree.
+describe('the kept-member op and apply vectors (WIRE_FORMAT §5 and §15.8 rule 5 inside an op)', () => {
+  const family = JSON.parse(read('kept-member/kept-member-vectors.json')) as {
+    readonly ops: readonly {
+      readonly id: string;
+      readonly input: string;
+      readonly canonical: string;
+    }[];
+    readonly apply: readonly {
+      readonly id: string;
+      readonly tree: string;
+      readonly op: string;
+      readonly expected: {
+        readonly verdict: string;
+        readonly tree?: string;
+        readonly code?: string;
+      };
+    }[];
+  };
+
+  it.each(family.ops.map((v) => [v.id, v] as const))('op %s', (_id, v) => {
+    const r = decodeOpKept(v.input);
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    if (r.ok) expect(encodeOpKept(r.value)).toBe(v.canonical);
+  });
+
+  it.each(family.apply.map((v) => [v.id, v] as const))('apply %s', (_id, v) => {
+    const tree = decodeNode(v.tree);
+    const op = decodeOpKept(v.op);
+    expect(tree.ok && op.ok).toBe(true);
+    if (!tree.ok || !op.ok) return;
+    const r = applyKept(tree.value, op.value);
+    if (v.expected.verdict === 'reject') {
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.error.code).toBe(v.expected.code);
+    } else {
+      expect(r.ok, JSON.stringify(r)).toBe(true);
+      if (r.ok) expect(encodeNode(r.value.newTree)).toBe(v.expected.tree);
+    }
+  });
+});

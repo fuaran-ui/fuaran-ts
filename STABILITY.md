@@ -931,6 +931,30 @@ written as an object with no `$type` and without both ends, which this host alre
 match-anything and are now the bare pair with both ends, its two-element array, or a binding at the pair type
 (`Binding_RangePair`, `Binding_DateTimeRangePair`), so a pair missing an end fails the schema as it fails the decoder.
 
+### Rides `@fuaran-ui/ops` 0.35.0 — the unreadable-default rule holds inside an op payload (Phase 2926)
+
+_Unreleased: `ops` 0.35.0 is a minor ahead of the newest tag, `v0.33.6`, and untagged, so this change rides it; the
+release-advance check asks for no further advance. No exported type, function or signature changes. The bundled
+corpus snapshot of `@fuaran-ui/conformance` (its 0.30.6 draft) names the corpus commit that adds this phase's
+`kept-member` vectors; no family it bundles moves._
+
+**Recorded behaviour change (`WIRE_FORMAT.md` §5 and §15.8 rule 5, inside an op).**
+
+- **Apply reads what an op writes by the slot's own decode rule.** A `ReplaceBinding`'s `State`, `Filter` or
+  `Selection` default is read by the typed reading of the slot it lands in, and an `UpdateProp` binding at a number
+  slot (`Metric.value` / `.trend`, `LabelValueRow.value`, `Progress.fraction`, `Stepper.activeStep`, …) through the
+  typed number reading, where both took the value untyped. A default the slot cannot read is carried into the node as
+  written: it used to be written as the slot's type would spell it (`"x"` at a number slot as `"NaN"`, at a boolean
+  slot as `true`), and a scalar at a marker-list slot threw at encode. An `UpdateProp` `Static` value of the wrong
+  type at a number slot is now `KindMismatch`, as on the reference host.
+- **`encodeOpKept` writes §15.8 rule 5 inside an op.** An `EditNode`'s new `Form` or `Filters` kind (alone or in a
+  `Batch`) writes a field or chip `value` equal to its auto-binding, with the object, when the op's own slot holds
+  kept members under it; they were dropped with the value. `encodeOp` of an op an author built is unchanged.
+
+**Stored identity.** A stored op holding a kept member under an `EditNode` auto-binding value re-encodes to
+different bytes here, so its op-stream chain moves; replaying an op that carries an unreadable default moves the
+tree's bytes where the default now lands. An op stream holding neither is byte-unchanged.
+
 ### Rides `@fuaran-ui/ops` 0.35.0 — an unreadable default is written back as carried (Phase 2911)
 
 _Unreleased: `ops` 0.35.0 is a minor ahead of the newest tag, `v0.33.6`, and untagged, so this change rides it. No
