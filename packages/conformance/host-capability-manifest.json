@@ -43,6 +43,7 @@
     "custom-placeholder": "covered",
     "dag": "covered",
     "decode-policy": "covered",
+    "default-resolution": "covered",
     "design-seam-reject": {
       "notApplicable": "this host ships no design-provider seam: its records are read by a design-tool integration, and this host carries none"
     },

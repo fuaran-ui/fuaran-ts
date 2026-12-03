@@ -938,6 +938,19 @@ rule change in this surface is fuaran-core Phase 642: a capability states what i
   0.26.2 and `@fuaran-ui/theme-manifest` 0.13.2 are range-only patches (their published ranges exclude the new
   minors). The starter template's pins follow `schema` 0.29.0, `ui` 0.29.0 and `renderer` 0.29.2.
 
+### Rides `@fuaran-ui/conformance` 0.30.6 — the `default-resolution` family is certified (Phase 2945)
+
+_Unreleased: `conformance` 0.30.6 is already a patch ahead of the newest tag, `v0.33.6`, and untagged, so this rides it;
+the release-advance check asks for no further advance._
+
+**No exported type, function or signature moves, and no package source changes.** `WIRE_FORMAT.md` §24.9 (ruled
+2026-12-02) states that a `State` default its typed scalar slot cannot read declares nothing, so it seeds no state. This
+host's `collectStateSeeds` already seeds nothing from such a default at every position the new self-enumerated
+`default-resolution/` family carries a vector for, so `test/default-resolution-corpus.test.ts` certifies every vector
+and the capability manifest claims the family covered. The bundled snapshot is re-synced to the corpus commit that adds
+the family: only its `corpus/snapshot.json` sentinel moves, since the snapshot does not bundle the family, which is read
+from the workspace corpus as `kept-member` is.
+
 ### Rides `@fuaran-ui/conformance` 0.30.6 — `ReplaceBinding` reaches every binding-typed field (Phase 2942)
 
 _Unreleased: `conformance` 0.30.6 is already a patch ahead of the newest tag, `v0.33.6`, and untagged, so this rides it;
