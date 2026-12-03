@@ -938,6 +938,48 @@ rule change in this surface is fuaran-core Phase 642: a capability states what i
   0.26.2 and `@fuaran-ui/theme-manifest` 0.13.2 are range-only patches (their published ranges exclude the new
   minors). The starter template's pins follow `schema` 0.29.0, `ui` 0.29.0 and `renderer` 0.29.2.
 
+### Rides `@fuaran-ui/conformance` 0.30.6 — the `default-resolution` family is certified (Phase 2945)
+
+_Unreleased: `conformance` 0.30.6 is already a patch ahead of the newest tag, `v0.33.6`, and untagged, so this rides it;
+the release-advance check asks for no further advance._
+
+**No exported type, function or signature moves, and no package source changes.** `WIRE_FORMAT.md` §24.9 (ruled
+2026-12-02) states that a `State` default its typed scalar slot cannot read declares nothing, so it seeds no state. This
+host's `collectStateSeeds` already seeds nothing from such a default at every position the new self-enumerated
+`default-resolution/` family carries a vector for, so `test/default-resolution-corpus.test.ts` certifies every vector
+and the capability manifest claims the family covered. The bundled snapshot is re-synced to the corpus commit that adds
+the family: only its `corpus/snapshot.json` sentinel moves, since the snapshot does not bundle the family, which is read
+from the workspace corpus as `kept-member` is.
+
+### Rides `@fuaran-ui/ops` 0.35.0 and `@fuaran-ui/conformance` 0.30.6 — a `ReplaceBinding`'s `Static` value the slot cannot read is refused (Phase 2943)
+
+_Unreleased: `ops` 0.35.0 is a minor and `conformance` 0.30.6 a patch ahead of the newest tag, `v0.33.6`, both
+untagged, so this change rides them; the release-advance check asks for no further advance. No exported type,
+function or signature moves._
+
+**Recorded behaviour change (`WIRE_FORMAT.md` §3.4, Phase 2943).** `apply`, `applyKept` and `canApply` now refuse a
+`ReplaceBinding` whose binding is a `Static` value the slot's own decode rule cannot read, with `KindMismatch`, the
+tree unchanged. The value is read as the node decoder reads that member: the target, holding the op's binding there, is
+decoded, and a refusal at that member refuses the op. Before, this host applied such an op: it wrote a coerced value (a
+string at a `Binding<bool>` as `true`, a number at a `Binding<string>` as `""`, a string at a `Binding<float>` as a
+number, strings in a float list as `"NaN"`), or threw while writing (an object at `Metric.Value`, a non-array at a
+rows, option or marker slot). Those ops are now refused:
+
+- a non-boolean at `Button`, `Select`, `Form` or `FileUpload` `.Disabled`, or at `Disclosure`, `Modal` or `Toast`
+  `.Open`;
+- a non-number at `Metric.Value`, `Metric.Trend`, `Progress.Fraction` or `LabelValueRow.Value`, and a non-integer (a
+  fraction included) at `DataGrid.RowTotal`, `Stepper.ActiveStep` or `Tabs.ActiveIndex`;
+- a non-string at `Embed`, `Image` or `Media` `.Src`, `Link.Href`, `Select.Value` or `Tabs.ActiveTag`;
+- a value that is not a row feed at `DataGrid.Source` or `Chart.Source`, not a list of numbers at `Sparkline.Source`,
+  not a list of options at `Select.Source`, not a list of markers at `Map.Source`, not a list of strings at
+  `Select.Values`.
+
+Every well-typed op applies as before, a `State`, `Filter` or `Selection` binding whose default the slot cannot read
+is still carried (§5), and `Switch.On`, whose decoder on this host reads any value, is unchanged. The suite certifies
+the corpus family `apply/replace-binding-value-apply.json` (`replaceBindingValueApply`) and the capability manifest
+claims it. **The bundled corpus snapshot** names the corpus commit that adds the family; the snapshot does not bundle
+the `apply/` families, so only its sentinel moves.
+
 ### Rides `@fuaran-ui/conformance` 0.30.6 — `ReplaceBinding` reaches every binding-typed field (Phase 2942)
 
 _Unreleased: `conformance` 0.30.6 is already a patch ahead of the newest tag, `v0.33.6`, and untagged, so this rides it;

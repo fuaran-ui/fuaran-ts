@@ -52,7 +52,8 @@ import {
   Reach,
   withOrderedChildren,
 } from './children.js';
-import { coerce, keptInValue, readBindingAt } from './decode.js';
+import { coerce, decodeNode, keptInValue, readBindingAt } from './decode.js';
+import { encodeNode, encodeOp } from './encode.js';
 import { keptEntries, mintKept, type KeptOp, type TreeOp } from './treeOp.js';
 
 // ─── Error + result surface ──────────────────────────────────────────────────
@@ -929,6 +930,37 @@ const replaceBinding = (
   return entry === undefined ? undefined : withSpecMember(kind, entry.field, b);
 };
 
+/**
+ * Why a `ReplaceBinding`'s `Static` value cannot be read at the member it is
+ * written to, or `undefined` when it can (§3.4, Phase 2943). The op carries its
+ * binding untyped (§5), so applying it reads the value by the slot's own decode
+ * rule: the target, holding the op's binding at that member, is decoded by this
+ * host's node decoder, and a refusal AT that member is the slot's. Only a
+ * `Static` is read: a default the slot cannot read is carried.
+ */
+const staticUnreadable = (
+  op: Extract<TreeOp<unknown>, { kind: 'ReplaceBinding' }>,
+  target: N,
+  member: string,
+): string | undefined => {
+  if (op.binding.kind !== 'Static') return undefined;
+  try {
+    const wireOp = JSON.parse(encodeOp(op)) as { readonly binding: unknown };
+    const wireNode = JSON.parse(encodeNode(target)) as { kind: Record<string, unknown> };
+    wireNode.kind[member] = wireOp.binding;
+    if (member === 'on') delete wireNode.kind['stateKey'];
+    const r = decodeNode(JSON.stringify(wireNode));
+    if (r.ok) return undefined;
+    const at = `$.kind.${member}`;
+    const p = r.error.path;
+    return p === at || p.startsWith(`${at}.`) || p.startsWith(`${at}[`)
+      ? r.error.message
+      : undefined;
+  } catch (e) {
+    return String(e);
+  }
+};
+
 // ─── Kept members under an op (WIRE_FORMAT.md §15.8; Phase 2881, D45 q4) ─────
 //
 // A node's kept members are keyed by their path inside the node. An op that
@@ -1128,6 +1160,15 @@ const applyOne = (
       const newKind = replaceBinding(op.slot, read, targetNode.kind);
       if (newKind === undefined)
         return fail('SlotNotFound', `Binding slot '${op.slot}' not found on node '${op.target}'.`);
+      const unreadable =
+        written === undefined
+          ? undefined
+          : staticUnreadable(op, targetNode, written.at[1] as string);
+      if (unreadable !== undefined)
+        return fail(
+          'KindMismatch',
+          `Binding inner value does not match ${idlKindName(targetNode.kind)}.${op.slot} expected type: ${unreadable}`,
+        );
       const brought = keptBelow(['binding'], kept);
       const newTree = mapNode(op.target, (n) => writeKind(n, newKind, written, brought), root);
       if (newTree === undefined)

@@ -28,6 +28,7 @@
   "corpusFamilies": {
     "apply/duplicateIdsApply": "covered",
     "apply/limitsApply": "covered",
+    "apply/replaceBindingValueApply": "covered",
     "apply/skeletonApply": {
       "pending": "this host's suite does not yet run the skeleton-apply vectors"
     },
@@ -43,6 +44,7 @@
     "custom-placeholder": "covered",
     "dag": "covered",
     "decode-policy": "covered",
+    "default-resolution": "covered",
     "design-seam-reject": {
       "notApplicable": "this host ships no design-provider seam: its records are read by a design-tool integration, and this host carries none"
     },

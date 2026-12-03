@@ -64,6 +64,8 @@ export const HOST_CORPUS_FAMILIES = {
   'op-round-trip': 'covered', // packages/ops/test/corpus.test.ts
   // Phase 2881 — keeping an undeclared member (WIRE_FORMAT 15.8, the ruling of 2026-11-28).
   'kept-member': 'covered', // packages/conformance/test/kept-member-corpus.test.ts
+  // Phase 2945 — a default its slot cannot read seeds nothing (WIRE_FORMAT 24.9).
+  'default-resolution': 'covered', // packages/conformance/test/default-resolution-corpus.test.ts
   // Phase 2517 — the wire section runs (test/operability-wire-corpus.test.ts); the
   // derivation and the matcher (WIRE_FORMAT 31.3-31.5) are not yet ported.
   operability: pending(
@@ -92,6 +94,7 @@ export const HOST_CORPUS_FAMILIES = {
   'apply/duplicateIdsApply': 'covered', // packages/ops/test/duplicate-ids-apply-corpus.test.ts
   'apply/limitsApply': 'covered', // packages/ops/test/limits-apply-corpus.test.ts
   'apply/styleNormaliseApply': 'covered', // packages/ops/test/style-normalise-apply-corpus.test.ts
+  'apply/replaceBindingValueApply': 'covered', // packages/ops/test/update-prop-apply-corpus.test.ts
   'apply/slotReachApply': 'covered', // packages/ops/test/update-prop-apply-corpus.test.ts
   'apply/updatePropApply': 'covered', // packages/ops/test/update-prop-apply-corpus.test.ts
   'apply/skeletonApply': pending("this host's suite does not yet run the skeleton-apply vectors"),
