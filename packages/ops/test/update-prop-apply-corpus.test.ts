@@ -2,7 +2,8 @@
 //  UpdateProp through the decoder's field rules — the shared
 //  `apply/update-prop-apply.json` family (Phase 1925) — and the slots
 //  ReplaceBinding reaches, the `apply/slot-reach-apply.json` family
-//  (Phase 2942).
+//  (Phase 2942) — and a ReplaceBinding's Static value the slot cannot read,
+//  refused, the `apply/replace-binding-value-apply.json` family (Phase 2943).
 //
 //  An UpdateProp value is read by the field's own decode rule: a typed integer
 //  through the slot rule (WIRE_FORMAT 7.1), a Skeleton row count through the
@@ -10,7 +11,7 @@
 //  the applied tree (3.6). Each vector's tree and op are decoded by this host's
 //  own decoder and applied; a `reject` vector requires the named refusal code,
 //  an `accept` vector requires the applied tree to re-encode to `expected.tree`
-//  byte for byte. Both families share that vector shape, so one runner
+//  byte for byte. The families share that vector shape, so one runner
 //  certifies each.
 //
 //  The family is self-enumerated under `apply/` (the root manifest does not
@@ -47,7 +48,7 @@ interface ApplyVector {
 
 const readJson = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8')) as T;
 
-const FAMILIES = ['updatePropApply', 'slotReachApply'] as const;
+const FAMILIES = ['updatePropApply', 'slotReachApply', 'replaceBindingValueApply'] as const;
 
 for (const familyId of FAMILIES)
   describe(`${familyId} vectors (shared corpus apply/ family)`, () => {
