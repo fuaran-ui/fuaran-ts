@@ -919,13 +919,22 @@ const withSpecMember = (
  * Phase 2329): every `Binding<…>` member of the kind, under its PascalCase slot
  * name — the one table introspection and the renderer's declared slots read,
  * so a binding member the IDL gains is replaceable on regeneration. A slot the
- * kind does not declare is `undefined` (the op's `SlotNotFound`).
+ * kind does not declare is `undefined` (the op's `SlotNotFound`). A multi-select
+ * carries `values` and no `value` (§3.2), so it has no `Value` slot, whatever the
+ * binding (§3.4, ruled 2026-12-03, Phase 2954).
  */
 const replaceBinding = (
   slot: string,
   b: Binding<unknown>,
   kind: NodeKind<unknown>,
 ): NodeKind<unknown> | undefined => {
+  if (
+    slot === 'Value' &&
+    kind.kind === 'Input' &&
+    kind.input.kind === 'Select' &&
+    kind.input.spec.multiple === true
+  )
+    return undefined;
   const entry = BINDING_SLOTS[idlKindName(kind)].find((s) => s.slot === slot);
   return entry === undefined ? undefined : withSpecMember(kind, entry.field, b);
 };

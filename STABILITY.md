@@ -951,6 +951,21 @@ and the capability manifest claims the family covered. The bundled snapshot is r
 the family: only its `corpus/snapshot.json` sentinel moves, since the snapshot does not bundle the family, which is read
 from the workspace corpus as `kept-member` is.
 
+### Rides `@fuaran-ui/ops` 0.35.0 and `@fuaran-ui/conformance` 0.30.6 — a multi-select has no `Value` slot (Phase 2954)
+
+_Unreleased: `ops` 0.35.0 is a minor and `conformance` 0.30.6 a patch ahead of the newest tag, `v0.33.6`, both
+untagged, so this change rides them; the release-advance check asks for no further advance. No exported type,
+function or signature moves._
+
+**Recorded behaviour change (`WIRE_FORMAT.md` §3.4, ruled 2026-12-03, Phase 2954).** `apply` and `applyKept`
+now refuse a `ReplaceBinding` of `Value` on a `Select` whose `multiple` is `true` with `SlotNotFound`,
+whatever the binding, the tree unchanged: a multi-select carries `values` and no `value` (§3.2). Before, this host
+applied it for a `State` or a scalar `Static` binding, writing a `value` member beside `values` that every decoder then
+drops, and refused a `Static` array with `KindMismatch`. A stored op of that shape that applied before is now refused.
+A single-select's `Value` slot is unchanged. The suite certifies the three new `slotReachApply` vectors; the bundled
+snapshot is re-synced to the corpus commit that adds them, and only its `corpus/snapshot.json` sentinel moves, since
+the snapshot does not bundle `apply/`.
+
 ### Rides `@fuaran-ui/ops` 0.35.0 and `@fuaran-ui/conformance` 0.30.6 — a `ReplaceBinding`'s `Static` value the slot cannot read is refused (Phase 2943)
 
 _Unreleased: `ops` 0.35.0 is a minor and `conformance` 0.30.6 a patch ahead of the newest tag, `v0.33.6`, both
