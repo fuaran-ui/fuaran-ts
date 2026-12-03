@@ -938,6 +938,26 @@ rule change in this surface is fuaran-core Phase 642: a capability states what i
   0.26.2 and `@fuaran-ui/theme-manifest` 0.13.2 are range-only patches (their published ranges exclude the new
   minors). The starter template's pins follow `schema` 0.29.0, `ui` 0.29.0 and `renderer` 0.29.2.
 
+### Rides `@fuaran-ui/ops` 0.35.0 and `@fuaran-ui/conformance` 0.30.6 — a `ReplaceBinding`'s `Static` value is written as carried (Phase 2944)
+
+_Unreleased: `ops` 0.35.0 is a minor and `conformance` 0.30.6 a patch ahead of the newest tag, `v0.33.6`, both
+untagged, so this change rides them; the release-advance check asks for no further advance. No exported type,
+function or signature moves._
+
+**Recorded behaviour change (`WIRE_FORMAT.md` §5, _Inside an op_, ruled 2026-12-02).**
+
+- **`encodeOp` and `encodeOpKept` write a `ReplaceBinding`'s `Static` object or array value as carried**, re-encoded
+  canonically (members sorted, numbers in the pinned layout), alone or inside a `Batch`. It was written
+  `"value":"<opaque>"`, so the stored op could not be replayed. A member that is or holds a `null` is not written, and
+  a value still holding a `null` array element after that is not written at all: the binding is written
+  `{"$type":"Static"}`. A plain object or array an author built is written the same way. An object the wire cannot
+  decompose (a class instance, a `Map`) is still written `"<opaque>"`, and `"<opaque>"` is still accepted on decode.
+- **The bundled corpus snapshot** names the corpus commit that adds the `kept-member` family's `static-value-op-*`
+  op vectors and §5's sentence; the snapshot does not bundle that family, so only its sentinel moves.
+
+**Stored identity.** A stored op whose `ReplaceBinding` holds a `Static` object or array value re-encodes to different
+bytes here, so its op-stream chain moves. Every other op, and every tree, is byte-unchanged.
+
 ### Rides `@fuaran-ui/conformance` 0.30.6 — the snapshot follows the `Switch.on` State default vectors (Phase 2946)
 
 _Unreleased: `conformance` 0.30.6 is already a patch ahead of the newest tag, `v0.33.6`, and untagged, so this rides it;

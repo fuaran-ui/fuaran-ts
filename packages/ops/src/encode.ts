@@ -200,7 +200,8 @@ const OPAQUE = str('<opaque>');
  * parameter, and fuaran#665 moved grid/chart rows onto `staticRowSeq`; this
  * catch-all is the residual-opaque boundary for the remaining genuinely
  * host-typed payloads — and the best-effort CELL encoder inside a typed row,
- * where a nested array/object cell re-encodes as `"<opaque>"`.
+ * where a nested array/object cell re-encodes as `"<opaque>"`. A `ReplaceBinding`'s
+ * `Static` value is not one: it is written as carried (`replacedBinding`, Phase 2944).
  */
 const objValue = (v: unknown): string => {
   if (v === null || v === undefined) return 'null';
@@ -719,6 +720,67 @@ const flushTrigger = (t: LocalFlushTrigger): string => {
 const carriedDefault = (b: Binding<unknown>): readonly Field[] => {
   const carried = (b as { readonly [CARRIED_DEFAULT]?: JsonValue })[CARRIED_DEFAULT];
   return carried === undefined ? [] : [['defaultValue', jsonValue(carried)]];
+};
+
+/** A plain record: a decoded JSON object (null prototype) or an object literal. */
+const isPlainRecord = (v: unknown): v is Readonly<Record<string, unknown>> => {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
+  const proto: unknown = Object.getPrototypeOf(v);
+  return proto === null || proto === Object.prototype;
+};
+
+/** The value as JSON, or `undefined` when the wire cannot decompose it (a host's own object). */
+const asJson = (v: unknown): JsonValue | undefined => {
+  if (v === null || v === undefined) return null;
+  if (typeof v === 'string' || typeof v === 'boolean' || typeof v === 'number') return v;
+  if (Array.isArray(v)) {
+    const items: JsonValue[] = [];
+    for (const x of v) {
+      const j = asJson(x);
+      if (j === undefined) return undefined;
+      items.push(j);
+    }
+    return items;
+  }
+  if (!isPlainRecord(v)) return undefined;
+  const o: Record<string, JsonValue> = {};
+  for (const [k, x] of Object.entries(v)) {
+    const j = asJson(x);
+    if (j === undefined) return undefined;
+    o[k] = j;
+  }
+  return o;
+};
+
+/** §5 rule 4: a value that is or holds a null. */
+const holdsNull = (v: JsonValue): boolean =>
+  v === null ||
+  (Array.isArray(v)
+    ? v.some(holdsNull)
+    : typeof v === 'object' && Object.values(v as Record<string, JsonValue>).some(holdsNull));
+
+/** §5 rule 4 inside a value: a member that is or holds a null is not written. */
+const pruneNull = (v: JsonValue): JsonValue => {
+  if (Array.isArray(v)) return v.map(pruneNull);
+  if (v === null || typeof v !== 'object') return v;
+  return Object.fromEntries(
+    Object.entries(v as Record<string, JsonValue>).filter(([, x]) => !holdsNull(x)),
+  );
+};
+
+/**
+ * Phase 2944 — a `ReplaceBinding`'s binding (WIRE_FORMAT.md §5, *Inside an op*, ruled
+ * 2026-12-02). The op does not type its `Static` value, so an object or an array is written as
+ * carried, canonically, never as `"<opaque>"`; a member that is or holds a null is not written,
+ * and a value still holding a null is not written at all. A host's own object the wire cannot
+ * decompose stays `"<opaque>"` (§2 rule 11).
+ */
+const replacedBinding = (b: Binding<unknown>): string => {
+  if (b.kind !== 'Static' || typeof b.value !== 'object' || b.value === null) return binding(b);
+  const carried = asJson(b.value);
+  if (carried === undefined) return binding(b);
+  const pruned = pruneNull(carried);
+  return caseObj('Static', holdsNull(pruned) ? [] : [['value', jsonValue(pruned)]]);
 };
 
 const binding = <T>(b: Binding<T>, staticEnc: (v: T) => string = objValue): string => {
@@ -2846,7 +2908,7 @@ const treeOp = (op: TreeOp<unknown>, kept: readonly KeptMember[] = []): string =
       ]);
     case 'ReplaceBinding':
       return caseObj('ReplaceBinding', [
-        ['binding', binding(op.binding)],
+        ['binding', replacedBinding(op.binding)],
         ['slot', str(op.slot)],
         ['target', str(op.target)],
       ]);
