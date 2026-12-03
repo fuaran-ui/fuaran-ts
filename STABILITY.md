@@ -938,6 +938,19 @@ rule change in this surface is fuaran-core Phase 642: a capability states what i
   0.26.2 and `@fuaran-ui/theme-manifest` 0.13.2 are range-only patches (their published ranges exclude the new
   minors). The starter template's pins follow `schema` 0.29.0, `ui` 0.29.0 and `renderer` 0.29.2.
 
+### Rides `@fuaran-ui/conformance` 0.30.6 — `ReplaceBinding` reaches every binding-typed field (Phase 2942)
+
+_Unreleased: `conformance` 0.30.6 is already a patch ahead of the newest tag, `v0.33.6`, and untagged, so this rides it;
+the release-advance check asks for no further advance._
+
+**No exported type, function or signature moves, and no op this host applies changes.** `WIRE_FORMAT.md` §3.4 (ruled
+2026-12-03) states that a kind's `ReplaceBinding` slots are exactly its binding-typed fields, named by the PascalCase
+field name, and that `On` over a `Switch` spelled with `stateKey` writes `on` and removes `stateKey`. This host's
+`apply` already reached all 27 and refused every other name, the retired `Source` on `Metric` and `LabelValueRow`
+included. The `apply/slot-reach-apply.json` family (`slotReachApply`) is certified beside `updatePropApply` and claimed
+covered in the capability manifest; the bundled snapshot is re-synced to the corpus commit that adds it, and only its
+`corpus/snapshot.json` sentinel moves, since the snapshot does not bundle `apply/`.
+
 ### Rides `@fuaran-ui/ops` 0.35.0 and `@fuaran-ui/conformance` 0.30.6 — a `ReplaceBinding`'s `Static` value is written as carried (Phase 2944)
 
 _Unreleased: `ops` 0.35.0 is a minor and `conformance` 0.30.6 a patch ahead of the newest tag, `v0.33.6`, both

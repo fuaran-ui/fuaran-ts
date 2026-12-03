@@ -1,6 +1,8 @@
 // ============================================================================
 //  UpdateProp through the decoder's field rules — the shared
-//  `apply/update-prop-apply.json` family (Phase 1925).
+//  `apply/update-prop-apply.json` family (Phase 1925) — and the slots
+//  ReplaceBinding reaches, the `apply/slot-reach-apply.json` family
+//  (Phase 2942).
 //
 //  An UpdateProp value is read by the field's own decode rule: a typed integer
 //  through the slot rule (WIRE_FORMAT 7.1), a Skeleton row count through the
@@ -8,7 +10,8 @@
 //  the applied tree (3.6). Each vector's tree and op are decoded by this host's
 //  own decoder and applied; a `reject` vector requires the named refusal code,
 //  an `accept` vector requires the applied tree to re-encode to `expected.tree`
-//  byte for byte.
+//  byte for byte. Both families share that vector shape, so one runner
+//  certifies each.
 //
 //  The family is self-enumerated under `apply/` (the root manifest does not
 //  index it), so it is read from the corpus checkout beside this repo, or from
@@ -35,7 +38,7 @@ interface ApplyFamily {
   readonly vectors: number;
 }
 
-interface UpdatePropVector {
+interface ApplyVector {
   readonly id: string;
   readonly case: string;
   readonly input: { readonly tree: string; readonly op: string };
@@ -44,55 +47,58 @@ interface UpdatePropVector {
 
 const readJson = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8')) as T;
 
-describe('updatePropApply vectors (shared corpus apply/ family)', () => {
-  if (!existsSync(manifestPath)) {
-    if (declaredRoot) {
-      it('FUARAN_WIRE_FIXTURES names a corpus carrying apply/manifest.json', () => {
-        expect(existsSync(manifestPath), `${manifestPath} is missing`).toBe(true);
-      });
-    } else {
-      it.skip('apply family not present: no wire-format-fixtures checkout beside this repo', () => {});
-    }
-    return;
-  }
+const FAMILIES = ['updatePropApply', 'slotReachApply'] as const;
 
-  const manifest = readJson<{ readonly families: readonly ApplyFamily[] }>(manifestPath);
-  const family = manifest.families.find((f) => f.id === 'updatePropApply');
-
-  it('the corpus declares the updatePropApply family and holds the declared vector count', () => {
-    expect(family, 'apply/manifest.json declares no updatePropApply family').toBeDefined();
-    const file = readJson<{ readonly vectors: readonly UpdatePropVector[] }>(
-      join(applyRoot, family!.file),
-    );
-    expect(file.vectors.length).toBe(family!.vectors);
-  });
-
-  if (family === undefined) return;
-  const file = readJson<{ readonly vectors: readonly UpdatePropVector[] }>(
-    join(applyRoot, family.file),
-  );
-
-  for (const v of file.vectors) {
-    it(`${v.id} (${v.case}) -> ${v.expected.verdict}`, () => {
-      const tree = decodeNode(v.input.tree);
-      expect(tree.ok, 'the tree did not decode').toBe(true);
-      const op = decodeOp(v.input.op);
-      expect(op.ok, 'the op did not decode').toBe(true);
-      if (!tree.ok || !op.ok) return;
-
-      const r = apply(tree.value, op.value);
-      switch (v.expected.verdict) {
-        case 'accept':
-          expect(r.ok, r.ok ? '' : `expected accept, refused: ${r.error.message}`).toBe(true);
-          if (r.ok) expect(encodeNode(r.value.newTree)).toBe(v.expected.tree);
-          break;
-        case 'reject':
-          expect(r.ok, `expected a ${v.expected.code} refusal, the op applied`).toBe(false);
-          if (!r.ok) expect(r.error.code).toBe(v.expected.code);
-          break;
-        default:
-          throw new Error(`unknown verdict '${v.expected.verdict}' on vector ${v.id}`);
+for (const familyId of FAMILIES)
+  describe(`${familyId} vectors (shared corpus apply/ family)`, () => {
+    if (!existsSync(manifestPath)) {
+      if (declaredRoot) {
+        it('FUARAN_WIRE_FIXTURES names a corpus carrying apply/manifest.json', () => {
+          expect(existsSync(manifestPath), `${manifestPath} is missing`).toBe(true);
+        });
+      } else {
+        it.skip('apply family not present: no wire-format-fixtures checkout beside this repo', () => {});
       }
+      return;
+    }
+
+    const manifest = readJson<{ readonly families: readonly ApplyFamily[] }>(manifestPath);
+    const family = manifest.families.find((f) => f.id === familyId);
+
+    it(`the corpus declares the ${familyId} family and holds the declared vector count`, () => {
+      expect(family, `apply/manifest.json declares no ${familyId} family`).toBeDefined();
+      const file = readJson<{ readonly vectors: readonly ApplyVector[] }>(
+        join(applyRoot, family!.file),
+      );
+      expect(file.vectors.length).toBe(family!.vectors);
     });
-  }
-});
+
+    if (family === undefined) return;
+    const file = readJson<{ readonly vectors: readonly ApplyVector[] }>(
+      join(applyRoot, family.file),
+    );
+
+    for (const v of file.vectors) {
+      it(`${v.id} (${v.case}) -> ${v.expected.verdict}`, () => {
+        const tree = decodeNode(v.input.tree);
+        expect(tree.ok, 'the tree did not decode').toBe(true);
+        const op = decodeOp(v.input.op);
+        expect(op.ok, 'the op did not decode').toBe(true);
+        if (!tree.ok || !op.ok) return;
+
+        const r = apply(tree.value, op.value);
+        switch (v.expected.verdict) {
+          case 'accept':
+            expect(r.ok, r.ok ? '' : `expected accept, refused: ${r.error.message}`).toBe(true);
+            if (r.ok) expect(encodeNode(r.value.newTree)).toBe(v.expected.tree);
+            break;
+          case 'reject':
+            expect(r.ok, `expected a ${v.expected.code} refusal, the op applied`).toBe(false);
+            if (!r.ok) expect(r.error.code).toBe(v.expected.code);
+            break;
+          default:
+            throw new Error(`unknown verdict '${v.expected.verdict}' on vector ${v.id}`);
+        }
+      });
+    }
+  });
