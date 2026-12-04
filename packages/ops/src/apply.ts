@@ -41,7 +41,9 @@ import {
   MAX_NODES,
   MAX_NODE_DEPTH,
   RECORD_FIELDS,
+  UNION_CASES,
   idlKindName,
+  wireRows,
 } from '@fuaran-ui/schema';
 
 import {
@@ -52,7 +54,7 @@ import {
   Reach,
   withOrderedChildren,
 } from './children.js';
-import { coerce, decodeNode, keptInValue, readBindingAt } from './decode.js';
+import { coerce, decodeNode, decodeOp, keptInValue, readBindingAt } from './decode.js';
 import { encodeNode, encodeOp } from './encode.js';
 import { keptEntries, mintKept, type KeptOp, type TreeOp } from './treeOp.js';
 
@@ -689,7 +691,7 @@ const parsePath = (path: string): Result<readonly PathSeg[], string> => {
 // ─── UpdateProp nested dispatch — per-kind typed traversal (Phase 364) ───────
 //
 // Mirrors the F# `dispatchNestedUpdate` legs: DataGrid Columns[i].{Label,
-// Format,Width}, Chart YFields[i], Tabs TabHeaders[i].{Label,Icon,Disabled},
+// Field,Format,Width}, Chart YFields[i], Tabs TabHeaders[i].{Label,Icon,Disabled},
 // Form Fields[i].{Label,Required,Help}. Closure-bearing sub-fields are never
 // addressable.
 
@@ -756,12 +758,18 @@ const updateNested = (
             return nestedPatch(coerce.cellFormat(value), (x) => rebuild({ ...col, format: x }));
           case 'Width':
             return nestedPatch(coerce.columnWidth(value), (x) => rebuild({ ...col, width: x }));
+          case 'Field':
+            return nestedPatch(coerce.string(value), (x) => rebuild({ ...col, field: x }));
           case 'Value':
           case 'Kind':
             // Closure-bearing — never addressable.
             return { tag: 'notSupported' };
           default:
-            return { tag: 'fieldNotFound', segment: leaf, available: ['Label', 'Format', 'Width'] };
+            return {
+              tag: 'fieldNotFound',
+              segment: leaf,
+              available: ['Label', 'Field', 'Format', 'Width'],
+            };
         }
       }
       return { tag: 'fieldNotFound', segment: head.field, available: ['Columns'] };
@@ -1059,6 +1067,101 @@ const writeKind = (
   return written === undefined ? next : rekeep(written.at, brought, next);
 };
 
+// ─── UpdateProp reach (WIRE_FORMAT.md §3.4, Phase 2948) ──────────────────────
+
+/** Whether a value of the type can carry a node: a node, or a list, map, record
+ * field, union case field or type argument that does. */
+const holdsNode = (t: IdlType, seen: Set<string>): boolean => {
+  switch (t.$type) {
+    case 'node':
+      return true;
+    case 'list':
+      return holdsNode(t.of, seen);
+    case 'map':
+      return holdsNode(t.values, seen);
+    case 'record': {
+      if (seen.has(t.name)) return false;
+      seen.add(t.name);
+      const rows = (RECORD_FIELDS as Record<string, readonly FieldRow[]>)[t.name] ?? [];
+      return wireRows(rows).some((f) => holdsNode(f.type, seen));
+    }
+    case 'union': {
+      if (t.args.some((a) => holdsNode(a, seen))) return true;
+      if (seen.has(t.name)) return false;
+      seen.add(t.name);
+      const cases = (UNION_CASES as Record<string, Record<string, readonly FieldRow[]>>)[t.name];
+      return Object.values(cases ?? {}).some((rows) =>
+        wireRows(rows).some((f) => holdsNode(f.type, seen)),
+      );
+    }
+    default:
+      return false;
+  }
+};
+
+/**
+ * The row of the member a top-level `UpdateProp` path names, when §3.4's rule
+ * reaches it: every member the kind declares, named by its PascalCase field
+ * name, except a closure-typed member and one that holds a node. Derived from
+ * the generated table, never listed, so a member a later revision declares is
+ * reached as soon as it is declared.
+ */
+const reachedMember = (kind: NodeKind<unknown>, path: string): FieldRow | undefined => {
+  const rows = (KIND_FIELDS as Record<string, readonly FieldRow[]>)[idlKindName(kind)] ?? [];
+  return wireRows(rows).find(
+    (r) =>
+      r.name.charAt(0).toUpperCase() + r.name.slice(1) === path &&
+      r.type.$type !== 'fn' &&
+      !holdsNode(r.type, new Set()),
+  );
+};
+
+const isBindingType = (t: IdlType): boolean => t.$type === 'union' && t.name === 'Binding';
+
+/**
+ * Write a reached member the per-kind dispatch does not name. The node, holding
+ * the op's value at the member (`null` clears it), is encoded and decoded by this
+ * host's node decoder, and the decoded kind is the result: the value is read by
+ * the member's own decode rule and an omitted default dropped, so the tree holds
+ * only what a decode could have produced.
+ */
+const writeReached = (row: FieldRow, value: unknown, target: N): UpdateOutcome => {
+  try {
+    const wireNode = JSON.parse(encodeNode(target)) as { kind: Record<string, unknown> };
+    if (value === null) delete wireNode.kind[row.name];
+    else wireNode.kind[row.name] = value;
+    const r = decodeNode(JSON.stringify(wireNode));
+    if (r.ok) return updated(r.value.kind);
+    return r.error.code === 'LIMIT_EXCEEDED'
+      ? { tag: 'overLimit', detail: r.error.message }
+      : typeMismatch(r.error.message);
+  } catch (e) {
+    return typeMismatch(String(e));
+  }
+};
+
+/**
+ * `UpdateProp` at a binding-typed member, as the `ReplaceBinding` naming the
+ * member as its slot (§3.4): the value is read as the decoder reads that member,
+ * a binding object as itself and any other value as a `Static`.
+ */
+const asReplaceBinding = (
+  target: NodeId,
+  slot: string,
+  value: unknown,
+): Result<TreeOp<unknown>, string> => {
+  const tag =
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)['$type']
+      : undefined;
+  const binding =
+    typeof tag === 'string' && tag in (UNION_CASES as Record<string, object>)['Binding']!
+      ? value
+      : { $type: 'Static', value };
+  const r = decodeOp(JSON.stringify({ $type: 'ReplaceBinding', binding, slot, target }));
+  return r.ok ? r : { ok: false, error: r.error.message };
+};
+
 // ─── Single-op apply ─────────────────────────────────────────────────────────
 
 const applyOne = (
@@ -1099,8 +1202,30 @@ const applyOne = (
         return ok(newTree);
       };
       if (segs.length === 1 && segs[0]!.index === undefined) {
-        // Top-level path — the original per-kind field dispatch.
-        const outcome = updateField(op.path, op.value, targetNode.kind);
+        // Top-level path — the per-kind field dispatch answers first; a member
+        // it does not name is reached by §3.4's derived rule.
+        let outcome = updateField(op.path, op.value, targetNode.kind);
+        const row =
+          outcome.tag === 'unknownField' || outcome.tag === 'notSupported'
+            ? reachedMember(targetNode.kind, op.path)
+            : undefined;
+        if (row !== undefined && isBindingType(row.type) && op.value !== null) {
+          const rb = asReplaceBinding(op.target, op.path, op.value);
+          if (!rb.ok)
+            return fail(
+              'KindMismatch',
+              `UpdateProp value for '${op.path}' on node '${op.target}' does not match the field's expected type: ${rb.error}`,
+            );
+          const applied = applyOne(rb.value, root, []);
+          if (applied.ok) telem.push({ op: 'UpdateProp', targetId: op.target });
+          else if (applied.error.code === 'SlotNotFound')
+            return fail(
+              'FieldNotFound',
+              `Field '${op.path}' not found on node '${op.target}': ${applied.error.message}`,
+            );
+          return applied;
+        }
+        if (row !== undefined) outcome = writeReached(row, op.value, targetNode);
         switch (outcome.tag) {
           case 'updated':
             return finish(outcome.kind);

@@ -938,6 +938,41 @@ rule change in this surface is fuaran-core Phase 642: a capability states what i
   0.26.2 and `@fuaran-ui/theme-manifest` 0.13.2 are range-only patches (their published ranges exclude the new
   minors). The starter template's pins follow `schema` 0.29.0, `ui` 0.29.0 and `renderer` 0.29.2.
 
+### Rides `@fuaran-ui/ops` 0.35.0 and `@fuaran-ui/conformance` 0.30.6 — `UpdateProp` reaches every declared member but a closure or a node (Phase 2949)
+
+_Unreleased: `ops` 0.35.0 is a minor and `conformance` 0.30.6 a patch ahead of the newest tag, `v0.33.6`, both
+untagged, so this change rides them; the release-advance check asks for no further advance. No exported type,
+function or signature moves._
+
+**Recorded behaviour change (`WIRE_FORMAT.md` §3.4, ruled in Phase 2948).** `apply`, `applyKept` and `canApply` now
+apply a top-level `UpdateProp` at every member the target's kind declares, except a closure-typed member and one that
+holds a node, where before they refused all but 60 with `FieldNotFound` or `PathNotSupportedYet`. The reach is derived
+from the generated `KIND_FIELDS`, `RECORD_FIELDS` and `UNION_CASES` tables, not listed, and the per-kind dispatch
+still answers first, so no refusal code it gave moves. A member it does not name is written through the decoder: the
+value is read by the member's own decode rule (a value it refuses is `KindMismatch`, or `LimitExceeded` past a §21
+bound) and an omitted default dropped. At a binding-typed member the op applies as the `ReplaceBinding` naming the
+member as its slot, a bare value read as `Static`. The retired `Box` names `Orientation`, `Wrap`, `Cols` and
+`TemplateColumns` stay reached. `UpdateProp` at `DataGrid` `Columns[i].Field` now writes the column's `field` (it was
+`FieldNotFound`). No op that applied before is refused. The 148 members now applied: `Box` (BreakBefore, KeepTogether,
+Layout, Role); `Button` (Affordance, Disabled, Icon, Label, OnClick, Variant); `Chart` (Annotations, DataLabels,
+Interval, Kind, LegendPosition, PathField, Scale, SizeField, SortBy, Source, Stacked, Subtitle, Title, ValueFormat,
+WithheldField, XField, XScale, XTitle, YFields, YTitle); `CodeBlock` (Code, Copyable, HighlightLines, Language,
+LineNumbers); `Custom` (ComponentId, ContentHash, ExposedNodeIds, ModuleId, Props); `DataGrid` (Columns, DefaultSort,
+EditOpKey, EditStateKey, Editable, Exportable, KeepRowsTogether, PageSize, PageStateKey, Reorderable, RepeatHeader,
+RowKeyField, RowTotal, SortStateKey, Source, StaticRows, TransferInKey, TransferOutKey, WindowStateKey); `Drawing`
+(Description, Shapes, Style, Title, ViewBox); `Embed` (AspectRatio, Permissions, Src, Title); `FileUpload` (Accept,
+AcceptPaste, Capture, Destination, Disabled, DropTarget, Label, MaxBytes, MaxFiles, Multiple); `Filters` (Items);
+`Form` (Disabled, Fields, OnSubmit, SubmitLabel); `FragmentDecl` (Effect, Holes); `Image` (Alt, AspectRatio, Caption,
+Expandable, Fit, Loading, Src, SrcSet, Variant); `Link` (Protection); `List` (Items, Ordered); `Map` (CentreLatitude,
+CentreLongitude, Source, Zoom); `Markdown` (Citations); `Math` (Display, Source); `Media` (Controls, Kind, Label,
+Loop, Src, Tracks, Transcript); `Metric` (Comparisons); `Modal` (Anchor, Dismissable, Heading, Modality, OnDismiss,
+Open); `Mount` (Capabilities, Channel, ScopeId); `ScrollArea` (MaxHeight, MaxWidth, Orientation); `Select`
+(Affordance, Disabled, Groups, Label, Multiple, Placeholder, Source, Value, Values); `Sparkline` (Source); `Switch`
+(AutoAdvanceMs, On, StateKey); `Tabs` (ActiveIndex, ActiveTag, TabHeaders, TabTags); `Toast` (Dismissable, Message,
+Open, Tone); `Tree` (ExpandedStateKey, Items, SelectionStateKey). The suite certifies the new `updatePropReachApply`
+family (`packages/ops/test/update-prop-apply-corpus.test.ts`, which now admits a refusal vector that names no code),
+and the capability manifest claims it.
+
 ### Rides `@fuaran-ui/ops` 0.35.0 and `@fuaran-ui/conformance` 0.30.6 — a `Switch.on` State with no default is written as `stateKey`, and a default declared by nobody seeds nothing (Phase 2952)
 
 _Unreleased: `ops` 0.35.0 is a minor and `conformance` 0.30.6 a patch ahead of the newest tag, `v0.33.6`, both
