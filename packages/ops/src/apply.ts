@@ -1100,6 +1100,16 @@ const holdsNode = (t: IdlType, seen: Set<string>): boolean => {
 };
 
 /**
+ * The row of the member a top-level `UpdateProp` path names by its PascalCase
+ * field name, reached or not. A refusal at a declared member is
+ * `PathNotSupportedYet`, and at any other name `FieldNotFound` (ruled Phase 2950).
+ */
+const declaredMember = (kind: NodeKind<unknown>, path: string): FieldRow | undefined =>
+  ((KIND_FIELDS as Record<string, readonly FieldRow[]>)[idlKindName(kind)] ?? []).find(
+    (r) => r.name.charAt(0).toUpperCase() + r.name.slice(1) === path,
+  );
+
+/**
  * The row of the member a top-level `UpdateProp` path names, when §3.4's rule
  * reaches it: every member the kind declares, named by its PascalCase field
  * name, except a closure-typed member and one that holds a node. Derived from
@@ -1107,13 +1117,13 @@ const holdsNode = (t: IdlType, seen: Set<string>): boolean => {
  * reached as soon as it is declared.
  */
 const reachedMember = (kind: NodeKind<unknown>, path: string): FieldRow | undefined => {
-  const rows = (KIND_FIELDS as Record<string, readonly FieldRow[]>)[idlKindName(kind)] ?? [];
-  return wireRows(rows).find(
-    (r) =>
-      r.name.charAt(0).toUpperCase() + r.name.slice(1) === path &&
-      r.type.$type !== 'fn' &&
-      !holdsNode(r.type, new Set()),
-  );
+  const row = declaredMember(kind, path);
+  return row !== undefined &&
+    row.opt !== 'hostOnly' &&
+    row.type.$type !== 'fn' &&
+    !holdsNode(row.type, new Set())
+    ? row
+    : undefined;
 };
 
 const isBindingType = (t: IdlType): boolean => t.$type === 'union' && t.name === 'Binding';
@@ -1226,6 +1236,15 @@ const applyOne = (
           return applied;
         }
         if (row !== undefined) outcome = writeReached(row, op.value, targetNode);
+        else if (outcome.tag === 'unknownField' || outcome.tag === 'notSupported')
+          // Refused: a declared member the rule does not reach (a closure, or one
+          // that holds a node) is PathNotSupportedYet, an undeclared name FieldNotFound.
+          outcome = {
+            tag:
+              declaredMember(targetNode.kind, op.path) === undefined
+                ? 'unknownField'
+                : 'notSupported',
+          };
         switch (outcome.tag) {
           case 'updated':
             return finish(outcome.kind);

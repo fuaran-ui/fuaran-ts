@@ -950,6 +950,25 @@ leaves something of is written as what remains): only the `corpus/snapshot.json`
 does not bundle the `kept-member` family. This host already writes those bytes, measured before the corpus change; no
 op it encodes changes.
 
+### Rides `@fuaran-ui/ops` 0.35.0 and `@fuaran-ui/conformance` 0.30.6 — `UpdateProp` refuses with one code on every host (Phase 2950)
+
+_Unreleased: `ops` 0.35.0 is a minor and `conformance` 0.30.6 a patch ahead of the newest tag, `v0.33.6`, both
+untagged, so this change rides them; the release-advance check asks for no further advance. No exported type,
+function or signature moves._
+
+**Recorded behaviour change (`WIRE_FORMAT.md` §3.4's error mapping, two rows ruled 2026-12-04).** No op moves between
+applied and refused: a refused top-level `UpdateProp` now carries the code the mapping names. A member the kind
+declares and the rule does not reach (a closure-typed member, or one that holds a node) answers `PathNotSupportedYet`,
+where `apply`, `applyKept` and `canApply` answered `FieldNotFound` at `Disclosure.OnToggle`, `FragmentDecl.Body`,
+`FragmentRef.Args`, `Modal.Children`, `ScrollArea.Children`, `Stepper.OnSelect`, `Tabs.OnSelect`, `Tabs.OnSelectTag`
+and `Tree.OnSelect`. A name the kind does not declare answers `FieldNotFound`, where they answered
+`PathNotSupportedYet` at 13 kinds (`Button`, `Chart`, `Custom`, `DataGrid`, `ErrorBoundary`, `FileUpload`, `Filters`,
+`Form`, `Map`, `Mount`, `Select`, `Sparkline`, `Switch`). The code is read from the generated `KIND_FIELDS` table (a
+declared member, `hostOnly` rows included), not listed. A consumer that branches on the code meets the new one at
+exactly these paths. Certified by the coded refusal vectors of the corpus's `updatePropReachApply` family (22 were red
+here before the change), run by `packages/ops/test/update-prop-apply-corpus.test.ts`. The snapshot does not bundle
+`apply/`, so only its `corpus/snapshot.json` sentinel moves, to the corpus commit that adds the vectors.
+
 ### Rides `@fuaran-ui/ops` 0.35.0 and `@fuaran-ui/conformance` 0.30.6 — `UpdateProp` reaches every declared member but a closure or a node (Phase 2949)
 
 _Unreleased: `ops` 0.35.0 is a minor and `conformance` 0.30.6 a patch ahead of the newest tag, `v0.33.6`, both
