@@ -938,6 +938,18 @@ rule change in this surface is fuaran-core Phase 642: a capability states what i
   0.26.2 and `@fuaran-ui/theme-manifest` 0.13.2 are range-only patches (their published ranges exclude the new
   minors). The starter template's pins follow `schema` 0.29.0, `ui` 0.29.0 and `renderer` 0.29.2.
 
+### Rides `@fuaran-ui/conformance` 0.30.6 — the snapshot follows the `ReplaceBinding` State default vectors (Phase 2953)
+
+_Unreleased: `conformance` 0.30.6 is already a patch ahead of the newest tag, `v0.33.6`, and untagged, so this rides it;
+the release-advance check asks for no further advance._
+
+**No exported type, function or signature moves.** The bundled snapshot is re-synced to the corpus commit that adds
+the `kept-member` family's six `state-default-op-*` op vectors (`WIRE_FORMAT.md` §5 rule 4 and §15.8 rule 3 at a
+`ReplaceBinding`'s `State` default: a default that still holds a `null` array element is not written, and one rule 3
+leaves something of is written as what remains): only the `corpus/snapshot.json` sentinel moves, since the snapshot
+does not bundle the `kept-member` family. This host already writes those bytes, measured before the corpus change; no
+op it encodes changes.
+
 ### Rides `@fuaran-ui/ops` 0.35.0 and `@fuaran-ui/conformance` 0.30.6 — a `Switch.on` State with no default is written as `stateKey`, and a default declared by nobody seeds nothing (Phase 2952)
 
 _Unreleased: `ops` 0.35.0 is a minor and `conformance` 0.30.6 a patch ahead of the newest tag, `v0.33.6`, both
