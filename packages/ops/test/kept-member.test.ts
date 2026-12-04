@@ -123,6 +123,22 @@ describe('a record omitted at its default still holds a kept member', () => {
   });
 });
 
+// Phase 2952 — a `Switch.on` State with no default is written as the compact
+// `stateKey`, which has no object to hold a member; a kept member under it writes
+// the selector in full instead, as on the reference, Go and Rust hosts.
+describe('a kept member under a compact Switch selector writes it in full (Phase 2952)', () => {
+  const sw = (on: string): string =>
+    `{"id":"w","kind":{"$type":"Switch","cases":[{"child":{"id":"a","kind":{"$type":"Markdown","text":"A"}},"match":"a"}],"default":{"id":"b","kind":{"$type":"Markdown","text":"B"}},${on}}}`;
+  it.each([
+    ['no default', '"on":{"$type":"State","key":"k","x":1}'],
+    ['a null default', '"on":{"$type":"State","defaultValue":null,"key":"k","x":1}'],
+  ])('%s', (_name, on) => {
+    const r = decodeNode(sw(on));
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(encodeNode(r.value)).toBe(sw('"on":{"$type":"State","key":"k","x":1}'));
+  });
+});
+
 // ─── 2b. The hand-decoded positions (Phase 2908, ruled 2026-11-29) ───────────
 //
 // An object this host's own hand-written reader decodes against a closed table
