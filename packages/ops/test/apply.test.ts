@@ -603,7 +603,7 @@ describe('apply engine — nested paths (Phase 364)', () => {
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.error.code).toBe('FieldNotFound');
-      expect(r.error.message).toContain('Label, Format, Width');
+      expect(r.error.message).toContain('Label, Field, Format, Width');
     }
   });
 
