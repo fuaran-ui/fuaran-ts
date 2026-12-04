@@ -8294,6 +8294,18 @@ const decodeTreeOpAstInner = (w: Walk, path: string, j: JsonAst): R<TreeOp<unkno
       const p = reqField(w, path, f, 'path', 'dot-separated path string', requireString);
       const valueJ = requireField(path, f, 'value', 'JsonValue payload');
       if (!t.ok || !p.ok || !valueJ.ok) return failed(t, p, valueJ);
+      // Phase 2951: the closure placeholder is no value an op can carry. It
+      // stands in for a function (WIRE_FORMAT §4), and this position is a
+      // structured JSON value (rule 12), not a closure slot, so it is refused
+      // here as the reference host refuses it. Only the TOP-LEVEL value: the
+      // string nested inside a structured value is user data.
+      if (valueJ.value.kind === 'JString' && valueJ.value.value === CLOSURE)
+        return makeError(
+          'WRONG_TYPE',
+          `${path}.value`,
+          `'${CLOSURE}' is the closure placeholder, not a wire value — an UpdateProp carries a value, never a function`,
+          'a wire-representable JSON value (the sentinels are reserved vocabulary)',
+        );
       const value = decodeJVal(w, `${path}.value`, valueJ.value);
       return value.ok
         ? ok({
