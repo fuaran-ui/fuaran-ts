@@ -54,7 +54,7 @@
 // ============================================================================
 
 import type { Node } from '@fuaran-ui/schema';
-import { controlValueDefaults } from '@fuaran-ui/schema';
+import { controlValueDefaults, stateDefaultDeclared } from '@fuaran-ui/schema';
 
 import { children, Reach } from './children.js';
 
@@ -77,16 +77,20 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> =>
 
 /**
  * A `Binding.State` declaration, as the walk recognises one: the `kind` tag,
- * a string `key`, and a PRESENT `defaultValue`. The `into` target of an
- * `Action.SetState` wears the same tag and carries no `defaultValue`, which is
- * exactly what tells a write destination from a declaring read.
+ * a string `key`, and a DECLARED `defaultValue` — the encoder's own test
+ * (`stateDefaultDeclared`), so a binding seeds exactly when it writes a default.
+ * The `into` target of an `Action.SetState` wears the same tag and carries no
+ * `defaultValue`, which is exactly what tells a write destination from a
+ * declaring read. A decoded binding whose document declared none (absent,
+ * `null`, or a default its reader could not read: `defaultDeclared: false`)
+ * declares nothing, though its decoder may hold the slot's typed reading of
+ * `null` there (§5, §24.4 rule 1; Phase 2952).
  */
 const isStateDeclaration = (v: unknown): v is { key: string; defaultValue: unknown } =>
   isPlainObject(v) &&
   v['kind'] === 'State' &&
   typeof v['key'] === 'string' &&
-  'defaultValue' in v &&
-  v['defaultValue'] !== undefined;
+  stateDefaultDeclared(v as { readonly defaultValue: unknown; readonly defaultDeclared?: boolean });
 
 const controlDefaults: readonly unknown[] = Object.values(controlValueDefaults);
 
