@@ -97,6 +97,7 @@ export const HOST_CORPUS_FAMILIES = {
   'apply/replaceBindingValueApply': 'covered', // packages/ops/test/update-prop-apply-corpus.test.ts
   'apply/slotReachApply': 'covered', // packages/ops/test/update-prop-apply-corpus.test.ts
   'apply/updatePropApply': 'covered', // packages/ops/test/update-prop-apply-corpus.test.ts
+  'apply/updatePropReachApply': 'covered', // packages/ops/test/update-prop-apply-corpus.test.ts
   'apply/skeletonApply': pending("this host's suite does not yet run the skeleton-apply vectors"),
   'binding-propagation': pending(
     'this host has no binding walk deriving which bindings a write makes stale for the vectors to run against yet',

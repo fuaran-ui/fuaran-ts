@@ -3,13 +3,16 @@
 //  `apply/update-prop-apply.json` family (Phase 1925) — and the slots
 //  ReplaceBinding reaches, the `apply/slot-reach-apply.json` family
 //  (Phase 2942) — and a ReplaceBinding's Static value the slot cannot read,
-//  refused, the `apply/replace-binding-value-apply.json` family (Phase 2943).
+//  refused, the `apply/replace-binding-value-apply.json` family (Phase 2943) —
+//  and the members UpdateProp reaches, the `apply/update-prop-reach-apply.json`
+//  family (Phase 2949).
 //
 //  An UpdateProp value is read by the field's own decode rule: a typed integer
 //  through the slot rule (WIRE_FORMAT 7.1), a Skeleton row count through the
 //  21.9 bound as well, and a field set to its declared default is omitted from
 //  the applied tree (3.6). Each vector's tree and op are decoded by this host's
-//  own decoder and applied; a `reject` vector requires the named refusal code,
+//  own decoder and applied; a `reject` vector requires the named refusal code
+//  (any refusal where it names none: an excluded member's code is not pinned),
 //  an `accept` vector requires the applied tree to re-encode to `expected.tree`
 //  byte for byte. The families share that vector shape, so one runner
 //  certifies each.
@@ -48,7 +51,12 @@ interface ApplyVector {
 
 const readJson = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8')) as T;
 
-const FAMILIES = ['updatePropApply', 'slotReachApply', 'replaceBindingValueApply'] as const;
+const FAMILIES = [
+  'updatePropApply',
+  'slotReachApply',
+  'replaceBindingValueApply',
+  'updatePropReachApply',
+] as const;
 
 for (const familyId of FAMILIES)
   describe(`${familyId} vectors (shared corpus apply/ family)`, () => {
@@ -94,8 +102,10 @@ for (const familyId of FAMILIES)
             if (r.ok) expect(encodeNode(r.value.newTree)).toBe(v.expected.tree);
             break;
           case 'reject':
-            expect(r.ok, `expected a ${v.expected.code} refusal, the op applied`).toBe(false);
-            if (!r.ok) expect(r.error.code).toBe(v.expected.code);
+            expect(r.ok, `expected a ${v.expected.code ?? 'any'} refusal, the op applied`).toBe(
+              false,
+            );
+            if (!r.ok && v.expected.code !== undefined) expect(r.error.code).toBe(v.expected.code);
             break;
           default:
             throw new Error(`unknown verdict '${v.expected.verdict}' on vector ${v.id}`);
