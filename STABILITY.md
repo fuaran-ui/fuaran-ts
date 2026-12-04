@@ -938,6 +938,29 @@ rule change in this surface is fuaran-core Phase 642: a capability states what i
   0.26.2 and `@fuaran-ui/theme-manifest` 0.13.2 are range-only patches (their published ranges exclude the new
   minors). The starter template's pins follow `schema` 0.29.0, `ui` 0.29.0 and `renderer` 0.29.2.
 
+### Rides `@fuaran-ui/ops` 0.35.0 and `@fuaran-ui/conformance` 0.30.6 — a `Switch.on` State with no default is written as `stateKey`, and a default declared by nobody seeds nothing (Phase 2952)
+
+_Unreleased: `ops` 0.35.0 is a minor and `conformance` 0.30.6 a patch ahead of the newest tag, `v0.33.6`, both
+untagged, so this change rides them; the release-advance check asks for no further advance. No exported type,
+function or signature moves._
+
+**Changed bytes (`WIRE_FORMAT.md` §3.2 and §5, Phase 2952).** `encodeNode` (and every encoder that writes a `Switch`)
+now writes a `Switch` whose `on` is a `State` with no default in the compact `"stateKey":"k"` spelling whichever way the
+document spelled it: `on` with the member missing, with `"defaultValue":null`, or with a `null` alias. Before, a
+document that spelled it as `on` re-encoded as `"on":{"$type":"State","key":"k"}`; the reference, Go, Rust and Python
+hosts already wrote `stateKey`. A stored tree of that shape therefore re-encodes to different bytes here, and so has a
+different content hash. A `State` carrying a default, declared or carried unread (Phase 2946), still writes `on`; a
+member kept under a compact selector writes `on` in full to hold it, as before and as on the reference host.
+
+**Changed seeding (`WIRE_FORMAT.md` §24.4 rule 1, §5).** `collectStateSeeds` now seeds a `State` only when it
+declares a default by the encoder's own test (`stateDefaultDeclared`). At the positions this host reads untyped
+(`Binding.Format.source`, both I18n argument bags, `TransformParam.from`) a `State` with no default, or a `null` one,
+seeded `null` under its key; it now seeds nothing, as on the four other hosts. So does a default this host reads as
+unreadable there (an object or an array), which seeded `null`. Pinned by `test/scalar-default-typing.test.ts` and
+`test/kept-member.test.ts`, and by the corpus vectors `kept-member` `switch-on-state-default-{null,absent}` and
+`default-resolution` `absent-*`; the bundled snapshot is re-synced to the corpus commit that adds them, and only its
+`corpus/snapshot.json` sentinel moves, since the snapshot bundles neither family.
+
 ### Rides `@fuaran-ui/conformance` 0.30.6 — the `default-resolution` family is certified (Phase 2945)
 
 _Unreleased: `conformance` 0.30.6 is already a patch ahead of the newest tag, `v0.33.6`, and untagged, so this rides it;

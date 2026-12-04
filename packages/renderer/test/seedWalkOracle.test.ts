@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { ChildReach, children, collectStateSeeds, decodeNode } from '@fuaran-ui/ops';
-import { controlValueDefaults, type Node } from '@fuaran-ui/schema';
+import { controlValueDefaults, stateDefaultDeclared, type Node } from '@fuaran-ui/schema';
 
 import { wireCorpusRoot } from '../../../dev-scripts/corpus-root.mjs';
 
@@ -29,12 +29,13 @@ import { wireCorpusRoot } from '../../../dev-scripts/corpus-root.mjs';
 const HOST_RESERVED_PREFIX = 'host.';
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
+// The declaration test is the one the walk shares with the encoder (Phase 2952): the
+// oracle holds the WALK to account, not which bindings declare, so it reads the same one.
 const isStateDeclaration = (v: unknown): v is { key: string; defaultValue: unknown } =>
   isPlainObject(v) &&
   v['kind'] === 'State' &&
   typeof v['key'] === 'string' &&
-  'defaultValue' in v &&
-  v['defaultValue'] !== undefined;
+  stateDefaultDeclared(v as { readonly defaultValue: unknown; readonly defaultDeclared?: boolean });
 const controlDefaults: readonly unknown[] = Object.values(controlValueDefaults);
 const deepEqual = (a: unknown, b: unknown): boolean => {
   try {

@@ -117,7 +117,6 @@ for (const s of slots) {
 }
 for (const w of ['5', 'true', '[1]', '{"a":1}'])
   nothingCases.push([`Switch.on: default ${w}`, switchOn(state(w))]);
-nothingCases.push(['Switch.on: no default', switchOn(state(undefined))]);
 valueCases.push(['Switch.on: default "a"', switchOn(state('"a"')), 'a']);
 
 describe('a default of the wrong type at a typed scalar control slot resolves to nothing (ruled 2026-12-02)', () => {
@@ -143,4 +142,88 @@ describe('the Static payload reading is unchanged', () => {
     expect(d.ok).toBe(true);
     if (d.ok) expect(encodeNode(d.value)).toBe(doc);
   });
+});
+
+// ============================================================================
+//  Phase 2952 — a `Switch.on` State with no default is written compact, and an
+//  absent default seeds nothing at the positions this host reads untyped.
+//
+//  §5 (Phase 1656): the member missing, the member `null` and a `null` alias are
+//  one fact, no default; §3.2 / §15.x: a `State` selector carrying no default is
+//  written in the compact `stateKey` spelling. §24.4 rule 1: only a PRESENT
+//  default declares. Measured on the reference, Go, Rust and Python hosts first.
+// ============================================================================
+
+const compact = (key: string): string =>
+  `{"id":"w","kind":{"$type":"Switch","cases":[{"child":{"id":"a","kind":{"$type":"Markdown","text":"A"}},"match":"a"}],"default":{"id":"b","kind":{"$type":"Markdown","text":"B"}},"stateKey":"${key}"}}`;
+
+describe('a Switch.on State with no default re-encodes as the compact stateKey (Phase 2952)', () => {
+  it.each([
+    ['no default', switchOn('{"$type":"State","key":"k"}')],
+    ['a null default', switchOn('{"$type":"State","defaultValue":null,"key":"k"}')],
+    ['a null initialValue alias', switchOn('{"$type":"State","initialValue":null,"key":"k"}')],
+    ['the compact spelling itself', compact('k')],
+  ])('%s', (_name, doc) => {
+    const d = decodeNode(doc);
+    expect(d.ok, JSON.stringify(d)).toBe(true);
+    if (!d.ok) return;
+    expect(encodeNode(d.value)).toBe(compact('k'));
+    expect(Object.keys(collectStateSeeds(d.value))).toEqual([]);
+  });
+});
+
+const badge = (label: string): string =>
+  `{"id":"s","kind":{"$type":"Badge","label":${label},"variant":"Info"}}`;
+const untyped: readonly (readonly [string, (b: string) => string])[] = [
+  [
+    'Binding.Format.source',
+    (b) =>
+      badge(
+        `{"$type":"Bound","binding":{"$type":"Format","format":{"$type":"Currency","decimals":0,"isoCode":"GBP"},"locale":{"$type":"Explicit","tag":"en-GB"},"source":${b}}}`,
+      ),
+  ],
+  [
+    'a Binding.I18n argument',
+    (b) => badge(`{"$type":"Bound","binding":{"$type":"I18n","args":{"n":${b}},"key":"greet"}}`),
+  ],
+  ['a TextSource.I18n argument', (b) => badge(`{"$type":"I18n","args":{"n":${b}},"key":"greet"}`)],
+  [
+    'TransformParam.from',
+    (b) =>
+      badge(
+        `{"$type":"Bound","binding":{"$type":"Transform","params":[{"from":${b},"name":"t"}],"pipeline":[{"$type":"filter","pred":{"$type":"binary","left":{"$type":"col","name":"a"},"op":"gt","right":{"$type":"param","name":"t"}}}],"source":{"$type":"State","key":"orders"}}}`,
+      ),
+  ],
+];
+
+describe('an absent default seeds nothing where this host reads the default untyped (Phase 2952)', () => {
+  const cases = untyped.flatMap(([where, wrap]) => [
+    [
+      `${where}: no default`,
+      wrap('{"$type":"State","key":"k"}'),
+      wrap('{"$type":"State","key":"k"}'),
+    ] as const,
+    [
+      `${where}: a null default`,
+      wrap('{"$type":"State","defaultValue":null,"key":"k"}'),
+      wrap('{"$type":"State","key":"k"}'),
+    ] as const,
+  ]);
+  it.each(cases)('%s', (_name, doc, canonical) => {
+    const d = decodeNode(doc);
+    expect(d.ok, JSON.stringify(d)).toBe(true);
+    if (!d.ok) return;
+    expect(encodeNode(d.value)).toBe(canonical);
+    const seeds = collectStateSeeds(d.value);
+    expect(Object.hasOwn(seeds, 'k'), `seeded ${JSON.stringify(seeds['k'])}`).toBe(false);
+  });
+  it.each(untyped.map(([where, wrap]) => [where, wrap] as const))(
+    '%s: a declared default still seeds',
+    (_where, wrap) => {
+      const doc = wrap('{"$type":"State","defaultValue":5,"key":"k"}');
+      const d = decodeNode(doc);
+      expect(d.ok).toBe(true);
+      if (d.ok) expect(collectStateSeeds(d.value)['k']).toBe(5);
+    },
+  );
 });

@@ -722,6 +722,12 @@ const carriedDefault = (b: Binding<unknown>): readonly Field[] => {
   return carried === undefined ? [] : [['defaultValue', jsonValue(carried)]];
 };
 
+/** A `Switch` selector written as the compact `stateKey`: a State with no default at all (§3.2, §5). */
+const isCompactSelector = (
+  b: Binding<string>,
+): b is Extract<Binding<string>, { readonly kind: 'State' }> =>
+  b.kind === 'State' && !stateDefaultDeclared(b) && carriedDefault(b).length === 0;
+
 /** A plain record: a decoded JSON object (null prototype) or an object literal. */
 const isPlainRecord = (v: unknown): v is Readonly<Record<string, unknown>> => {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
@@ -2614,15 +2620,13 @@ const nodeKind = (k: NodeKind<unknown>): string => {
           ),
         ],
         ['default', node(k.spec.default)],
-        // Phase 768 collapse rule — State(key, no default) keeps the compact
-        // canonical `stateKey` spelling (existing fixtures stay byte-identical);
-        // any other selector encodes as `on`. A State the document spelled as `on`
-        // and declared no readable default for (`defaultDeclared: false`, Phase 2927:
-        // its default no longer reads as `null`) keeps the `on` spelling it had, and
-        // with it any default it carries (Phase 2911).
-        k.spec.on.kind === 'State' &&
-        k.spec.on.defaultValue === undefined &&
-        k.spec.on.defaultDeclared !== false
+        // Phase 768 collapse rule — a State selector with no default is written in
+        // the compact `stateKey` spelling, whichever spelling the document used: no
+        // default, a `null` one and a `null` alias are one fact (§5, Phase 2952). A
+        // State carrying a default, declared or carried unread (Phase 2946), and any
+        // other selector encode as `on`. Kept members under a compact `on` write it
+        // in full (`setKept`).
+        isCompactSelector(k.spec.on)
           ? ['stateKey', str(k.spec.on.key)]
           : ['on', binding(k.spec.on, str)],
       ]);
@@ -2757,6 +2761,25 @@ const omittable = (t: IdlType | undefined): boolean => {
 };
 
 /**
+ * A `Switch` written with the compact `stateKey`, as `j` would be with its `on` selector
+ * written in full, when a kept member sits under `on` (Phase 2952): a compact selector
+ * has no object to hold one. `undefined` for anything else.
+ */
+const expandCompact = (j: JsonAst & { kind: 'JObject' }, step: string): JsonAst | undefined => {
+  const tag = j.fields.get('$type');
+  const key = j.fields.get('stateKey');
+  if (step !== 'on' || tag?.kind !== 'JString' || tag.value !== 'Switch' || key?.kind !== 'JString')
+    return undefined;
+  const fields = new Map(j.fields);
+  fields.delete('stateKey');
+  const on = new Map<string, JsonAst>([
+    ['$type', { kind: 'JString', value: 'State' }],
+    ['key', key],
+  ]);
+  return { kind: 'JObject', fields: fields.set('on', { kind: 'JObject', fields: on }) };
+};
+
+/**
  * `j` (of declared shape `declared`) with `member` set at `path`, the steps to its
  * object and then its name. A record member the encoding omits is written again
  * as an empty object to hold it; any other unresolved step leaves `j`.
@@ -2780,8 +2803,10 @@ const setKept = (
   }
   if (j.kind !== 'JObject') return j;
   if (last) return { kind: 'JObject', fields: new Map(j.fields).set(step, member) };
-  const t = shape?.find((r) => r.name === step)?.type;
   const present = j.fields.get(step);
+  const compact = present === undefined ? expandCompact(j, step) : undefined;
+  if (compact !== undefined) return setKept(compact, shape, path, member, itemType, i);
+  const t = shape?.find((r) => r.name === step)?.type;
   const inner: JsonAst | undefined =
     present ?? (omittable(t) ? { kind: 'JObject', fields: new Map() } : undefined);
   if (inner === undefined) return j;
