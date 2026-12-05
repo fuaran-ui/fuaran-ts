@@ -12,8 +12,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import type { ChartSpec, Node } from '@fuaran-ui/schema';
+import type { ChartSpec, ColumnSchema, Node } from '@fuaran-ui/schema';
 import { defaults, nodeId } from '@fuaran-ui/schema';
+
+import { decodeNode } from '@fuaran-ui/ops';
 
 import { FuaranRenderer, chartLowerSpecOf } from '../src/index.js';
 
@@ -428,5 +430,63 @@ describe('the `TextSource` rule — every arm crosses, unresolved (Phase 1143)',
   it('leaves the axis nameless-proofing intact when nothing is declared', () => {
     expect(chartLowerSpecOf(baseSpec).xTitle).toBeUndefined();
     expect(renderSpec(baseSpec)).toContain('Quarter');
+  });
+});
+
+// Phase 2976 — a derived chart draws its series in the column order its source
+// states (WIRE_FORMAT §3.6.29): rows read off a table — a `Transform` result, or
+// a `Query` whose host-fed value is canonical columnar data — keep the table's
+// column order through the bridge (`chartLowerSpecOf`'s `columns`), and rows
+// supplied as row objects stay Ordinal.
+describe('a derived chart follows the order its source states (Phase 2976)', () => {
+  const table =
+    '{"columns":{"day":{"validity":[true,true],"values":["2026-10-29","2026-10-30"]},' +
+    '"store-a":{"validity":[true,true],"values":[76,90]},' +
+    '"store-b":{"validity":[true,true],"values":[52,61]},' +
+    '"store-c":{"validity":[true,true],"values":[132,128]}},' +
+    '"schema":[{"name":"day","type":"string"},{"name":"store-c","type":"float"},' +
+    '{"name":"store-a","type":"float"},{"name":"store-b","type":"float"}]}';
+
+  const derived = (source: string): Node<never> => {
+    const decoded = decodeNode(
+      `{"id":"trend","kind":{"$type":"Chart","kind":"Line","source":${source},` +
+        `"title":"Revenue by store","xField":"day","yFields":[]}}`,
+    );
+    if (!decoded.ok) throw new Error(JSON.stringify(decoded.error));
+    return decoded.value as Node<never>;
+  };
+
+  const order = (html: string): string[] =>
+    ['store-a', 'store-b', 'store-c'].sort((a, b) => html.indexOf(a) - html.indexOf(b));
+
+  it('a Transform over a table draws its series in the schema order', () => {
+    const html = renderToStaticMarkup(
+      <FuaranRenderer tree={derived(`{"$type":"Transform","pipeline":[],"source":${table}}`)} />,
+    );
+    expect(html).toContain('<svg');
+    expect(order(html)).toEqual(['store-c', 'store-a', 'store-b']);
+  });
+
+  it('a Query whose host-fed value is a table draws its series in the schema order', () => {
+    const html = renderToStaticMarkup(
+      <FuaranRenderer
+        tree={derived('{"$type":"Query","name":"trend"}')}
+        sources={{ queryResults: { trend: JSON.parse(table) } }}
+      />,
+    );
+    expect(order(html)).toEqual(['store-c', 'store-a', 'store-b']);
+  });
+
+  it('the bridge hands the schema order across only when the chart derives its series', () => {
+    const fields: ColumnSchema = [
+      { name: 'day', type: 'string' },
+      { name: 'store-c', type: 'float' },
+    ];
+    const spec: ChartSpec<never> = { ...baseSpec, yFields: [] };
+    expect(chartLowerSpecOf(spec, fields).columns).toEqual(['day', 'store-c']);
+    expect(Object.hasOwn(chartLowerSpecOf(spec), 'columns')).toBe(false);
+    expect(
+      Object.hasOwn(chartLowerSpecOf({ ...spec, yFields: ['store-c'] }, fields), 'columns'),
+    ).toBe(false);
   });
 });

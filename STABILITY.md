@@ -3086,6 +3086,26 @@ family's seven `manifest-validation` vectors, an additive conformance minor.
 gains the new tier; its published code does not move. The repack writes `^0.13.0`: `@fuaran-ui/style-observer`
 0.11.3 → 0.11.4.
 
+### Rides `@fuaran-ui/charts` 0.16.1, `@fuaran-ui/renderer` 0.30.1 and `@fuaran-ui/renderer-server` 0.27.1 — a derived chart draws its series in the order its source states (Phase 2976)
+
+**Additive.** The three drafts are untagged and above `v0.33.6` (which published 0.16.0, 0.30.0 and 0.27.0), so the
+change rides them; `check-release-advances.mjs` accepts the tree with no further advance. No wire change: a table's
+`schema` was always an ordered array; the rule is `WIRE_FORMAT.md` §3.6.29.
+
+- **Lowering (`@fuaran-ui/charts`).** `ChartLowerSpec` gains the optional `columns` — the column order the rows'
+  source states, never an authored chart member — and `derivedSeriesFields(xField, rows, columns?)` reads it. With an
+  empty `yFields`, the listed series come first in list order; a listed name that is not a series is skipped, never
+  an error; unlisted series follow, Ordinal. Absent or empty `columns` is the Ordinal order, so every existing golden
+  lowers byte-identically; `tableModel` follows the same order. An additive surface: one optional interface member
+  and one optional parameter.
+- **Renderers.** `chartLowerSpecOf` fills `columns` from the resolved schema when the chart derives its series. A rows
+  slot whose `Query` (or other non-`Transform`) value is canonical columnar data (§3.6.25) is read as that table: its
+  rows, with its schema beside them as a `Transform` result's is (§3.6.27 applies to it). A value of any other shape
+  resolves as before.
+- **Certified by** `packages/charts/test/chart-lowering.test.ts` over the `chart-lowering/derived-order/` goldens the
+  F# reference emits, byte for byte, and `packages/renderer/test/chartLowering.test.tsx` /
+  `packages/renderer-server/test/derivedOrder.test.ts` on both renderers.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.

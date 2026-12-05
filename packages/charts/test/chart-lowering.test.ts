@@ -34,7 +34,7 @@ import type {
   TextSource,
 } from '@fuaran-ui/schema';
 
-import { derivedSeriesFields } from '../src/spec.js';
+import { derivedSeriesFields, seriesFieldsOf } from '../src/spec.js';
 
 import { wireCorpusRoot } from '../../../dev-scripts/corpus-root.mjs';
 
@@ -47,6 +47,11 @@ interface ChartInput {
   readonly kind: ChartLowerSpec['kind'];
   readonly xField: string;
   readonly yFields: readonly string[];
+  // Phase 2976 — the column order the rows' source states (the table's schema
+  // names, in order). An input of the vector, never a chart member: it is handed
+  // to the lowering as `ChartLowerSpec.columns`. Omitted where the source states
+  // none (`chart-lowering/derived-order/`, WIRE_FORMAT §3.6.29).
+  readonly columns?: readonly string[];
   // ABSENT and explicit `null` both mean "no title", and the harness must read
   // either. The corpus has shipped both spellings — `"title":null` historically,
   // and omission once the family adopted the omitted-when-absent posture every
@@ -258,6 +263,8 @@ const specAndRows = (
     ...(inp.sizeField !== undefined ? { sizeField: inp.sizeField } : {}),
     ...(inp.sortBy !== undefined ? { sortBy: inp.sortBy } : {}),
     ...(inp.pathField !== undefined ? { pathField: inp.pathField } : {}),
+    // Phase 2976 — the rows' stated column order, omitted when absent.
+    ...(inp.columns !== undefined ? { columns: inp.columns } : {}),
   },
   rows: inp.data,
   style: inp.axisUnitMode !== undefined ? { axisUnitMode: inp.axisUnitMode } : {},
@@ -286,6 +293,7 @@ const KNOWN_INPUT_MEMBERS: ReadonlySet<string> = new Set([
   'sizeField',
   'sortBy',
   'pathField',
+  'columns',
   'data',
 ]);
 
@@ -446,6 +454,67 @@ describe('chart lowering — series read from the rows (Phase 2568)', () => {
         { x: 'b', b: null, a: 3, t: 'more', f: false, n: 4 },
       ]),
     ).toEqual(['a', 'b', 'n']);
+  });
+});
+
+// Phase 2976 — the order a source states (`chart-lowering/derived-order/`,
+// WIRE_FORMAT §3.6.29). Where the rows were read off a table, its column order is
+// the series order: listed series first, in list order; a listed name that is not
+// a series is skipped; an unlisted series follows, Ordinal. No list is Ordinal.
+// A second subfamily, so the derived-series block above does not reach it.
+describe('chart lowering — the order a source states (Phase 2976)', () => {
+  const dir = join(CHART_LOWERING_DIR, 'derived-order');
+  const names = existsSync(dir)
+    ? readdirSync(dir)
+        .filter((f) => f.endsWith('.input.json'))
+        .map((f) => f.slice(0, -'.input.json'.length))
+        .sort()
+    : [];
+
+  it.runIf(existsSync(CHART_LOWERING_DIR))('the subfamily is present', () => {
+    expect(names.length).toBeGreaterThan(0);
+  });
+
+  it.each(names)('%s — TS lowering is byte-identical to the golden', (name) => {
+    const expected = readFileSync(join(dir, `${name}.expected.json`), 'utf8');
+    const { spec, rows, style } = specAndRows(readInput(name, dir));
+    expect(spec.yFields).toEqual([]);
+    expect(encodeNode(lowerNode(`chart-${name}`, spec, rows, style))).toBe(expected);
+  });
+
+  it.each(names)('%s — stated lowers to the bytes of the chart naming the same columns', (name) => {
+    const { spec, rows, style } = specAndRows(readInput(name, dir));
+    const named = derivedSeriesFields(spec.xField, rows, spec.columns);
+    const { columns: _stated, ...authored } = spec;
+    expect(encodeNode(lowerNode('c', spec, rows, style))).toBe(
+      encodeNode(lowerNode('c', { ...authored, yFields: named }, rows, style)),
+    );
+  });
+
+  it('follows the stated order, skips non-series names, then the rest Ordinal', () => {
+    const rows = [
+      { day: 'Mon', c: 1, a: 2, b: 3, note: 'x', flag: true },
+      { day: 'Tue', c: 4, a: 5, b: 6, note: 'y', flag: false },
+    ];
+    expect(derivedSeriesFields('day', rows, ['day', 'c', 'a', 'b'])).toEqual(['c', 'a', 'b']);
+    expect(derivedSeriesFields('day', rows, ['b'])).toEqual(['b', 'a', 'c']);
+    expect(derivedSeriesFields('day', rows, ['note', 'flag', 'absent', 'b', 'b', 'a'])).toEqual([
+      'b',
+      'a',
+      'c',
+    ]);
+    expect(derivedSeriesFields('day', rows, [])).toEqual(['a', 'b', 'c']);
+    expect(derivedSeriesFields('day', rows)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('an authored list wins over a stated order', () => {
+    const spec: ChartLowerSpec = {
+      kind: 'Line',
+      xField: 'day',
+      yFields: ['b', 'a'],
+      columns: ['c', 'a', 'b'],
+    };
+    expect(seriesFieldsOf(spec, [{ day: 'Mon', a: 1, b: 2, c: 3 }])).toEqual(['b', 'a']);
   });
 });
 

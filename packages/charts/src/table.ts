@@ -187,7 +187,8 @@ const heatmapTable = (spec: ChartLowerSpec, rows: readonly ChartRow[]): ChartTab
 export const tableModel = (spec: ChartLowerSpec, rows: readonly ChartRow[]): ChartTable | null => {
   if (rows.length === 0 || rows.length > MAX_POINTS) return null;
   if (spec.kind === 'Heatmap') return heatmapTable(spec, rows);
-  const fields = spec.yFields.length > 0 ? spec.yFields : derivedSeriesFields(spec.xField, rows);
+  const fields =
+    spec.yFields.length > 0 ? spec.yFields : derivedSeriesFields(spec.xField, rows, spec.columns);
   if (fields.length > MAX_DERIVED_SERIES) return null;
   return seriesTable({ ...spec, yFields: fields }, rows);
 };

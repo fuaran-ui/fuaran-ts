@@ -54,7 +54,8 @@ export interface ChartLowerSpec {
   readonly xField: string;
   /**
    * The series columns. EMPTY means every numeric column of the rows but
-   * `xField`, Ordinal-ordered and named by column (Phase 2568).
+   * `xField`, named by column, in the order `columns` states and else Ordinal
+   * (Phases 2568 and 2976).
    */
   readonly yFields: readonly string[];
   readonly title?: TextSource;
@@ -147,6 +148,15 @@ export interface ChartLowerSpec {
   readonly sizeField?: string;
   readonly sortBy?: { readonly field: string; readonly direction: 'asc' | 'desc' };
   readonly pathField?: string;
+  /**
+   * Phase 2976 — the column order the rows' SOURCE states: the schema names of
+   * the table the rows were read off (WIRE_FORMAT §3.6.29). Never an authored
+   * member of the chart — a renderer fills it from the resolved schema, and it is
+   * read only when `yFields` is empty: listed series first, in list order; a
+   * listed name that is not a series is skipped; unlisted series follow, Ordinal.
+   * Absent (or empty) is the Ordinal order.
+   */
+  readonly columns?: readonly string[];
 }
 
 /**
@@ -281,14 +291,26 @@ export const sortedRows = (
 // or a decimal cell) and no row carries as a string, a boolean or a date. An empty
 // cell (`null`, or a key the row does not hold) says nothing either way, and so —
 // as in the reference host's cell projection — does a value of no recognised
-// type. Ordinal by column name: a decoded row is a map, and the canonical wire
-// writes an object's members Ordinal-sorted, so it is the one order every host
-// derives alike. A non-empty `yFields` is returned as authored.
+// type. The order is the one the rows' source states, else Ordinal (Phase 2976):
+// a decoded row is a map, and the canonical wire writes an object's members
+// Ordinal-sorted, so a row holds no order of its own; the table it was read off
+// does, in its schema, and the caller hands it in as `columns`. Ordinal is the
+// one order every host derives alike where none is stated. A non-empty `yFields`
+// is returned as authored.
 
 const ordinal = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-/** The numeric columns of `rows` other than `xField`, Ordinal-ordered (Phase 2568). */
-export const derivedSeriesFields = (xField: string, rows: readonly ChartRow[]): string[] => {
+/**
+ * The numeric columns of `rows` other than `xField` (Phase 2568), in the order
+ * `columns` states and then Ordinal (Phase 2976): a listed series takes its place
+ * in list order (a name listed twice, its first); a listed name that is not a
+ * series is skipped, never an error; an unlisted series follows, Ordinal.
+ */
+export const derivedSeriesFields = (
+  xField: string,
+  rows: readonly ChartRow[],
+  columns: readonly string[] = [],
+): string[] => {
   const numeric = new Set<string>();
   const disqualified = new Set<string>();
   for (const row of rows) {
@@ -300,7 +322,10 @@ export const derivedSeriesFields = (xField: string, rows: readonly ChartRow[]): 
         disqualified.add(column);
     }
   }
-  return [...numeric].filter((c) => !disqualified.has(c)).sort(ordinal);
+  const series = new Set([...numeric].filter((c) => !disqualified.has(c)));
+  const listed = [...new Set(columns.filter((c) => series.has(c)))];
+  const stated = new Set(listed);
+  return [...listed, ...[...series].filter((c) => !stated.has(c)).sort(ordinal)];
 };
 
 /** The series a chart plots: its authored `yFields`, or the columns derived from `rows`. */
@@ -308,7 +333,7 @@ export const seriesFieldsOf = (
   spec: ChartLowerSpec,
   rows: readonly ChartRow[],
 ): readonly string[] =>
-  spec.yFields.length > 0 ? spec.yFields : derivedSeriesFields(spec.xField, rows);
+  spec.yFields.length > 0 ? spec.yFields : derivedSeriesFields(spec.xField, rows, spec.columns);
 
 export const stringOf = (row: ChartRow, field: string): string => {
   const v = row[field];

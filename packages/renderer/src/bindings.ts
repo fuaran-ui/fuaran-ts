@@ -1019,6 +1019,15 @@ export const resolveScalarBool = (
   binding: Binding<boolean>,
 ): Resolution<boolean> => resolveScalarWith(cellToBool, sources, binding);
 
+/** Canonical columnar data (WIRE_FORMAT §3.6.25): an object whose `columns` is an object. */
+const isColumnarData = (v: unknown): boolean =>
+  typeof v === 'object' &&
+  v !== null &&
+  !Array.isArray(v) &&
+  typeof (v as { readonly columns?: unknown }).columns === 'object' &&
+  (v as { readonly columns?: unknown }).columns !== null &&
+  !Array.isArray((v as { readonly columns?: unknown }).columns);
+
 /**
  * Resolve a ROWS slot (a `DataGrid` / `Chart` `source`) together with the
  * result schema its columns are read from (Phase 2209). A `Binding.Transform`
@@ -1031,7 +1040,23 @@ export const resolveRowsWithFields = <T>(
   sources: BindingSources,
   binding: Binding<T>,
 ): { readonly resolution: Resolution<T>; readonly fields: ColumnSchema } => {
-  if (binding.kind !== 'Transform') return { resolution: resolve(sources, binding), fields: [] };
+  if (binding.kind !== 'Transform') {
+    const resolution = resolve(sources, binding);
+    // Phase 2976 — a source whose value is a TABLE (canonical columnar data,
+    // WIRE_FORMAT §3.6.25) is read as one: its rows are read off it, and its
+    // schema — the column order its source states (§3.6.29) — rides beside them,
+    // as a `Transform` result's does. Any other value resolves as before.
+    if (resolution.kind === 'Resolved' && isColumnarData(resolution.value)) {
+      const table = liveValueToTable(resolution.value);
+      if (table.ok) {
+        return {
+          resolution: { kind: 'Resolved', value: tableToRows(table.value) as T },
+          fields: table.value.schema,
+        };
+      }
+    }
+    return { resolution, fields: [] };
+  }
   const frame = evalTransformFrame(sources, binding);
   if (!frame.ok) return { resolution: { kind: 'Errored', message: frame.error }, fields: [] };
   return {

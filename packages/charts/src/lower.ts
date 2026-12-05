@@ -162,8 +162,8 @@ import {
  * `stacked: true` on a kind where stacking is meaningless (`Line`, `Scatter`,
  * `Pie`) is ignored — the flag only changes `Bar` / `Area` geometry.
  * An EMPTY `yFields` reads the series off the rows — every numeric column but
- * `xField`, Ordinal-ordered and named by column (Phase 2568, WIRE_FORMAT
- * §3.6.29) — and then lowers exactly as the chart naming those columns would.
+ * `xField`, named by column, in the order `columns` states and else Ordinal
+ * (Phases 2568 and 2976, WIRE_FORMAT §3.6.29) — and then lowers exactly as the chart naming those columns would.
  * More derived series than {@link MAX_DERIVED_SERIES} is a typed refusal (the
  * refusal drawing), never a truncation.
  * Wrap the result in a node with {@link lowerNode}.
@@ -175,7 +175,7 @@ export const lower = (
 ): DrawingSpec => {
   if (spec.kind === 'Heatmap') return lowerHeatmap(spec, rows);
   if (spec.yFields.length > 0) return lowerSeries(spec, rows, style);
-  const fields = derivedSeriesFields(spec.xField, rows);
+  const fields = derivedSeriesFields(spec.xField, rows, spec.columns);
   return fields.length > MAX_DERIVED_SERIES
     ? refusalDrawing(spec, fields.length, MAX_DERIVED_SERIES)
     : lowerSeries({ ...spec, yFields: fields }, rows, style);

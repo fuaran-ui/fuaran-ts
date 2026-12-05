@@ -110,5 +110,12 @@ export const chartLowerSpecOf = <TMsg>(
       ? { sortBy: { field: spec.sortBy.field, direction: spec.sortBy.direction } }
       : {}),
     ...(spec.pathField !== undefined ? { pathField: spec.pathField } : {}),
+    // Phase 2976 — not a `ChartSpec` field: the column order the rows' source
+    // states, read off the schema they were read from (WIRE_FORMAT §3.6.29). It
+    // crosses only where the chart derives its series and a schema was read, so a
+    // chart naming its series, or one over row objects, lowers as before.
+    ...(spec.yFields.length === 0 && fields.length > 0
+      ? { columns: fields.map((field) => field.name) }
+      : {}),
   };
 };
