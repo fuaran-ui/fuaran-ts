@@ -22,7 +22,7 @@ import {
   type NodeKindName,
 } from '@fuaran-ui/schema';
 
-import { apply } from '../src/index.js';
+import { apply, decodeNode, decodeOp, encodeNode } from '../src/index.js';
 
 const nid = (s: string): NodeId => s as NodeId;
 
@@ -126,5 +126,61 @@ describe('ReplaceBinding — the slot set is the IDL binding-slot table', () => 
     const r = replace(k, slot);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error.code).toBe('SlotNotFound');
+  });
+});
+
+// Phase 2955 — a `Static` value the slot CAN read is read by the slot's own decode
+// rule and written as the typed value it reads (§3.4). A Map's markers and a
+// Select's options are records, so the value the op carries untyped must become
+// the typed list the decoder makes of it: this host used to write the raw array
+// into the typed slot, and encoding the applied tree then threw.
+describe('ReplaceBinding — a readable Static value is written as the slot reads it', () => {
+  const applyWire = (tree: string, op: string): string => {
+    const t = decodeNode(tree);
+    const o = decodeOp(op);
+    if (!t.ok || !o.ok) throw new Error('the vector did not decode');
+    const r = apply(t.value, o.value);
+    if (!r.ok) throw new Error(`refused: ${r.error.code} ${r.error.message}`);
+    return encodeNode(r.value.newTree);
+  };
+  const rb = (target: string, slot: string, value: unknown): string =>
+    JSON.stringify({
+      $type: 'ReplaceBinding',
+      binding: { $type: 'Static', value },
+      slot,
+      target,
+    });
+
+  const map =
+    '{"id":"depots","kind":{"$type":"Map","centreLatitude":51.5,"centreLongitude":-0.12,"source":{"$type":"State","key":"depots"},"zoom":6}}';
+  const select =
+    '{"id":"region","kind":{"$type":"Select","label":"Region","source":{"$type":"State","key":"regionOptions"},"value":{"$type":"State","key":"region"}}}';
+
+  it('applies a marker list at Map.Source', () => {
+    const marker = { label: 'Depot', latitude: 51.5, longitude: -0.12 };
+    expect(applyWire(map, rb('depots', 'Source', [marker]))).toBe(
+      '{"id":"depots","kind":{"$type":"Map","centreLatitude":51.5,"centreLongitude":-0.12,"source":{"$type":"Static","value":[{"label":"Depot","latitude":51.5,"longitude":-0.12}]},"zoom":6}}',
+    );
+  });
+
+  it('applies an option list at Select.Source', () => {
+    expect(applyWire(select, rb('region', 'Source', [{ label: 'North', value: 'n' }]))).toBe(
+      '{"id":"region","kind":{"$type":"Select","label":"Region","source":{"$type":"Static","value":[{"label":"North","value":"n"}]},"value":{"$type":"State","key":"region"}}}',
+    );
+  });
+
+  it('writes a bare option string at Select.Source as the option the decoder reads', () => {
+    expect(applyWire(select, rb('region', 'Source', ['a']))).toBe(
+      '{"id":"region","kind":{"$type":"Select","label":"Region","source":{"$type":"Static","value":[{"label":"a","value":"a"}]},"value":{"$type":"State","key":"region"}}}',
+    );
+  });
+
+  it('still refuses a value the slot cannot read with KindMismatch', () => {
+    const t = decodeNode(map);
+    const o = decodeOp(rb('depots', 'Source', ['a']));
+    if (!t.ok || !o.ok) throw new Error('the vector did not decode');
+    const r = apply(t.value, o.value);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.code).toBe('KindMismatch');
   });
 });

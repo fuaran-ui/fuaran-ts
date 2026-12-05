@@ -938,6 +938,23 @@ rule change in this surface is fuaran-core Phase 642: a capability states what i
   0.26.2 and `@fuaran-ui/theme-manifest` 0.13.2 are range-only patches (their published ranges exclude the new
   minors). The starter template's pins follow `schema` 0.29.0, `ui` 0.29.0 and `renderer` 0.29.2.
 
+### Rides `@fuaran-ui/ops` 0.35.0 and `@fuaran-ui/conformance` 0.30.6 — a `ReplaceBinding`'s readable `Static` value is written as the slot reads it (Phase 2955)
+
+_Unreleased: `ops` 0.35.0 is a minor and `conformance` 0.30.6 a patch ahead of the newest tag, `v0.33.6`, both
+untagged, so this change rides them; the release-advance check asks for no further advance. No exported type,
+function or signature moves._
+
+**Recorded behaviour change (`WIRE_FORMAT.md` §3.4, Phase 2955).** A `ReplaceBinding`'s `Static` value is read by the
+slot's own decode rule when the op is applied, as its State default is; a value the rule reads is written as the typed
+value it reads, and a value it cannot read is refused with `KindMismatch`. The value is read as the node decoder reads
+that member (the read Phase 2943 made for the refusal), and the binding it decodes is the one written. Before, this
+host wrote the op's untyped value into the typed slot: an array of markers at `Map.Source` or of options at
+`Select.Source` applied, and encoding the applied tree then threw; a bare option string at `Select.Source` threw while
+applying. Those ops now apply, the options and markers written as typed records (a bare `"a"` as
+`{"label":"a","value":"a"}`, as a decode of it reads). Every other op applies to the same bytes as before. The suite
+certifies the `replaceBindingValueApply` family's eleven new accepting vectors; the bundled snapshot is re-synced to the
+corpus commit that adds them.
+
 ### Rides `@fuaran-ui/conformance` 0.30.6 — the snapshot follows the `ReplaceBinding` State default vectors (Phase 2953)
 
 _Unreleased: `conformance` 0.30.6 is already a patch ahead of the newest tag, `v0.33.6`, and untagged, so this rides it;

@@ -43,6 +43,7 @@ import {
   RECORD_FIELDS,
   UNION_CASES,
   idlKindName,
+  kindSpec,
   wireRows,
 } from '@fuaran-ui/schema';
 
@@ -948,18 +949,20 @@ const replaceBinding = (
 };
 
 /**
- * Why a `ReplaceBinding`'s `Static` value cannot be read at the member it is
- * written to, or `undefined` when it can (§3.4, Phase 2943). The op carries its
- * binding untyped (§5), so applying it reads the value by the slot's own decode
- * rule: the target, holding the op's binding at that member, is decoded by this
- * host's node decoder, and a refusal AT that member is the slot's. Only a
- * `Static` is read: a default the slot cannot read is carried.
+ * A `ReplaceBinding`'s `Static` value read by the slot's own decode rule (§3.4): the
+ * target, holding the op's binding at that member, is decoded by this host's node
+ * decoder. A refusal AT that member is the slot's (Phase 2943, `refused`); a value the
+ * slot reads is written as the typed value the decoder makes of it (Phase 2955, `read`),
+ * since the op carries its binding untyped (§5). `undefined` when nothing is re-read:
+ * a binding other than `Static` (a default the slot cannot read is carried), or a
+ * target that does not decode for a reason elsewhere.
  */
-const staticUnreadable = (
+const readStatic = (
   op: Extract<TreeOp<unknown>, { kind: 'ReplaceBinding' }>,
   target: N,
   member: string,
-): string | undefined => {
+  field: string,
+): { readonly refused: string } | { readonly read: Binding<unknown> } | undefined => {
   if (op.binding.kind !== 'Static') return undefined;
   try {
     const wireOp = JSON.parse(encodeOp(op)) as { readonly binding: unknown };
@@ -967,14 +970,17 @@ const staticUnreadable = (
     wireNode.kind[member] = wireOp.binding;
     if (member === 'on') delete wireNode.kind['stateKey'];
     const r = decodeNode(JSON.stringify(wireNode));
-    if (r.ok) return undefined;
+    if (r.ok) {
+      const read = kindSpec(r.value.kind)?.[field] as Binding<unknown> | undefined;
+      return read === undefined ? undefined : { read };
+    }
     const at = `$.kind.${member}`;
     const p = r.error.path;
     return p === at || p.startsWith(`${at}.`) || p.startsWith(`${at}[`)
-      ? r.error.message
+      ? { refused: r.error.message }
       : undefined;
   } catch (e) {
-    return String(e);
+    return { refused: String(e) };
   }
 };
 
@@ -1310,18 +1316,24 @@ const applyOne = (
       // The slot reads the binding's default by its own decode rule (§3.4, Phase 2926).
       const written = writtenMember(targetNode.kind, [{ field: op.slot }]);
       const read = written === undefined ? op.binding : readBindingAt(written.type, op.binding);
-      const newKind = replaceBinding(op.slot, read, targetNode.kind);
-      if (newKind === undefined)
+      const replaced = replaceBinding(op.slot, read, targetNode.kind);
+      if (replaced === undefined)
         return fail('SlotNotFound', `Binding slot '${op.slot}' not found on node '${op.target}'.`);
-      const unreadable =
-        written === undefined
+      // A `Static` value is read by the slot's own decode rule too (Phase 2955).
+      const field = BINDING_SLOTS[idlKindName(targetNode.kind)].find((s) => s.slot === op.slot);
+      const reread =
+        written === undefined || field === undefined
           ? undefined
-          : staticUnreadable(op, targetNode, written.at[1] as string);
-      if (unreadable !== undefined)
+          : readStatic(op, targetNode, written.at[1] as string, field.field);
+      if (reread !== undefined && 'refused' in reread)
         return fail(
           'KindMismatch',
-          `Binding inner value does not match ${idlKindName(targetNode.kind)}.${op.slot} expected type: ${unreadable}`,
+          `Binding inner value does not match ${idlKindName(targetNode.kind)}.${op.slot} expected type: ${reread.refused}`,
         );
+      const newKind =
+        reread === undefined
+          ? replaced
+          : (replaceBinding(op.slot, reread.read, targetNode.kind) ?? replaced);
       const brought = keptBelow(['binding'], kept);
       const newTree = mapNode(op.target, (n) => writeKind(n, newKind, written, brought), root);
       if (newTree === undefined)
