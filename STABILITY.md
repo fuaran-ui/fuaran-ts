@@ -3103,10 +3103,12 @@ family's seven `manifest-validation` vectors, an additive conformance minor.
 gains the new tier; its published code does not move. The repack writes `^0.13.0`: `@fuaran-ui/style-observer`
 0.11.3 → 0.11.4.
 
-### Rides `@fuaran-ui/charts` 0.16.1, `@fuaran-ui/renderer` 0.30.1 and `@fuaran-ui/renderer-server` 0.27.1 — a derived chart draws its series in the order its source states (Phase 2976)
+### `@fuaran-ui/charts` 0.17.0, `@fuaran-ui/renderer` 0.31.0 and `@fuaran-ui/renderer-server` 0.28.0 — a derived chart draws its series in the order its source states (Phase 2976)
 
-**Additive.** The three drafts are untagged and above `v0.33.6` (which published 0.16.0, 0.30.0 and 0.27.0), so the
-change rides them; `check-release-advances.mjs` accepts the tree with no further advance. No wire change: a table's
+**Additive**, a minor because a spec interface gains an optional member (see the versioning policy above). The three
+untagged patch drafts above `v0.33.6` (which published 0.16.0, 0.30.0 and 0.27.0) advance to minors: charts
+0.16.1 → 0.17.0, renderer 0.30.1 → 0.31.0, renderer-server 0.27.1 → 0.28.0. The starter template's renderer pin
+follows. No wire change: a table's
 `schema` was always an ordered array; the rule is `WIRE_FORMAT.md` §3.6.29.
 
 - **Lowering (`@fuaran-ui/charts`).** `ChartLowerSpec` gains the optional `columns` — the column order the rows'
