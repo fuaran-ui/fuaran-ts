@@ -3424,10 +3424,11 @@ const untypedStatic: Decoder<unknown> = (_w, _p, v) => ok(decodeAstValue(v));
 /**
  * The typed SCALAR control slots' reading (Phase 2927, ruled 2026-12-02): untyped for the
  * `Static` payload, as before, but the slot's scalar type for a declared default — a
- * string at Text, TextArea, DateTime, Color and `Switch.on`, a boolean at Checkbox and
+ * string at Text, TextArea, DateTime and Color, a boolean at Checkbox and
  * Toggle (`Binding<str>` / `Binding<bool>` in `idl.json`). A default of another type is
  * unreadable: carried, written back as carried, and it resolves to nothing, as an absent
- * one does (§5). `Switch.on` took the string reading in Phase 2911.
+ * one does (§5). `Switch.on` reads its `Static` payload as a string too (Phase 2956), so it
+ * takes `decodeBindingString`, whose default reading is the same.
  */
 const stringDefaultStatic: Decoder<unknown> = (w, p, v) => untypedStatic(w, p, v);
 const boolDefaultStatic: Decoder<unknown> = (w, p, v) => untypedStatic(w, p, v);
@@ -7747,10 +7748,14 @@ const decodeNodeKind = (w: Walk, path: string, j: JsonAst): R<NodeKind<unknown>>
       // Phase 768 — `on` (any Binding) or the compact `stateKey` (the State
       // form's canonical spelling). Both absent keeps the stateKey
       // MISSING_FIELD, so the reject fixture's error is unchanged.
+      // Phase 2956 (ruled 2026-12-03) — `on` is a `Binding<string>`, read as
+      // every other one is: a `Static` holding anything but a string (`null`
+      // and no value included) is WRONG_TYPE at `on.value`, as at `Link.href`,
+      // and a default the string reading refuses is carried (§5, Phase 2946).
       const onJ = tryField(f, 'on');
       const on =
         onJ !== undefined
-          ? decodeBinding(w, `${path}.on`, onJ, stringDefaultStatic)
+          ? decodeBindingString(w, `${path}.on`, onJ)
           : (() => {
               const stateKey = reqField(
                 w,
