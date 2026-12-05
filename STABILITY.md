@@ -938,6 +938,22 @@ rule change in this surface is fuaran-core Phase 642: a capability states what i
   0.26.2 and `@fuaran-ui/theme-manifest` 0.13.2 are range-only patches (their published ranges exclude the new
   minors). The starter template's pins follow `schema` 0.29.0, `ui` 0.29.0 and `renderer` 0.29.2.
 
+### Rides `@fuaran-ui/ops` 0.35.0 and `@fuaran-ui/conformance` 0.30.6 — `Switch.on` is read as a `Binding<string>` (Phase 2956)
+
+_Unreleased: `ops` 0.35.0 is a minor and `conformance` 0.30.6 a patch ahead of the newest tag, `v0.33.6`, both
+untagged, so this change rides them; the release-advance check asks for no further advance. No exported type,
+function or signature moves._
+
+**Recorded behaviour change (`WIRE_FORMAT.md` §3.2 and §3.4, ruled 2026-12-03, Phase 2956).** `Switch.on` is a
+`Binding<string>`, decoded as every other one is: a `Static` whose value is not a string (a number, a boolean, an
+object, an array, `null`, or no value) is refused by `decodeNode` with `WRONG_TYPE` at `$.kind.on.value`, as at
+`Link.href`. Before, this host read `on` through the looser reader a `Binding<JSON>` takes and kept such a value, so a
+document the reference host refuses decoded here. `apply` reads a `ReplaceBinding`'s `Static` value at `On` by the same
+rule, so such a value is now refused with `KindMismatch` where it applied. A `State` whose default the string reading
+refuses is not refused: its default is carried (§5), as before. The suite certifies the six
+`reject-2956-switch-on-static-*` fixtures and the `kept-member/` family's `replacebinding-at-switch-on-*` and
+`updateprop-at-switch-on-*` apply vectors; the bundled snapshot is re-synced to the corpus commit that adds them.
+
 ### Rides `@fuaran-ui/ops` 0.35.0 and `@fuaran-ui/conformance` 0.30.6 — a `ReplaceBinding`'s readable `Static` value is written as the slot reads it (Phase 2955)
 
 _Unreleased: `ops` 0.35.0 is a minor and `conformance` 0.30.6 a patch ahead of the newest tag, `v0.33.6`, both
