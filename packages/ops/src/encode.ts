@@ -855,10 +855,16 @@ const binding = <T>(b: Binding<T>, staticEnc: (v: T) => string = objValue): stri
       // now decides RESOLUTION as well as emission (§24.8: an undeclared
       // default resolves to nothing), and three seams that must agree about one
       // fact get one definition.
-      const declared = stateDefaultDeclared(b);
-      const defaultFields: readonly Field[] = declared
-        ? [['defaultValue', staticEnc(b.defaultValue)]]
-        : carriedDefault(b);
+      // Phase 2960 — a CARRIED default is written as the document carried it, before the typed
+      // reading: a default the decoder read through its `Static` envelope is declared AND carried,
+      // and its envelope is what the document wrote (§24.9).
+      const carried = carriedDefault(b);
+      const defaultFields: readonly Field[] =
+        carried.length > 0
+          ? carried
+          : stateDefaultDeclared(b)
+            ? [['defaultValue', staticEnc(b.defaultValue)]]
+            : [];
       return caseObj('State', [...defaultFields, ['key', str(b.key)]]);
     }
     case 'Computed':
