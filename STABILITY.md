@@ -938,6 +938,21 @@ rule change in this surface is fuaran-core Phase 642: a capability states what i
   0.26.2 and `@fuaran-ui/theme-manifest` 0.13.2 are range-only patches (their published ranges exclude the new
   minors). The starter template's pins follow `schema` 0.29.0, `ui` 0.29.0 and `renderer` 0.29.2.
 
+### Rides `@fuaran-ui/conformance` 0.30.6 — a `Format` locale and three required members decode one way on every host (Phase 2961)
+
+_Unreleased: `conformance` 0.30.6 is a patch ahead of the newest tag, `v0.33.6`, and untagged, so this change rides
+it; the release-advance check asks for no further advance. No exported type, function or signature moves, and no
+`@fuaran-ui/ops` byte changes._
+
+**No behaviour change on this host (`WIRE_FORMAT.md` §3 and §6, ruled 2026-12-03, Phase 2961).** Two rules settle
+decode disagreements between other hosts, and this host already gave the ruled answer to both. A `Binding.Format`
+locale is `Ambient` or `Explicit` with a string `tag`, and anything else is refused: another discriminator is
+`UNKNOWN_DU_CASE` at `locale.$type`, a value that is not an object (`null` included) is `WRONG_TYPE` at `locale`, an
+absent `locale`, `$type` or `tag` is `MISSING_FIELD`, and a `tag` that is not a string is `WRONG_TYPE`. A member
+`idl.json` declares required, with no default, is refused with `MISSING_FIELD` when absent: `Disclosure.defaultOpen`,
+`Disclosure.open` and `Drawing.style`. The bundled snapshot is re-synced to the corpus commit that adds the nine
+`reject-2961-*` fixtures pinning both, and the suite certifies them.
+
 ### Rides `@fuaran-ui/ops` 0.35.0 and `@fuaran-ui/conformance` 0.30.6 — a `Static`-envelope `State` default seeds the value it wraps (Phase 2960)
 
 _Unreleased: `ops` 0.35.0 is a minor and `conformance` 0.30.6 a patch ahead of the newest tag, `v0.33.6`, both
