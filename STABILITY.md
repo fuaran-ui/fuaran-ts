@@ -938,6 +938,24 @@ rule change in this surface is fuaran-core Phase 642: a capability states what i
   0.26.2 and `@fuaran-ui/theme-manifest` 0.13.2 are range-only patches (their published ranges exclude the new
   minors). The starter template's pins follow `schema` 0.29.0, `ui` 0.29.0 and `renderer` 0.29.2.
 
+### Rides `@fuaran-ui/ops` 0.35.0 and `@fuaran-ui/conformance` 0.30.6 — a `Static`-envelope `State` default seeds the value it wraps (Phase 2960)
+
+_Unreleased: `ops` 0.35.0 is a minor and `conformance` 0.30.6 a patch ahead of the newest tag, `v0.33.6`, both
+untagged, so this change rides them; the release-advance check asks for no further advance. No exported type,
+function or signature moves._
+
+**Recorded behaviour change (`WIRE_FORMAT.md` §24.9, ruled 2026-12-03, Phase 2960).** A `State` default written as a
+`Static` envelope, `{"$type":"Static","value":v}`, seeds the unwrapped `v` where the slot can read `v`, and nothing
+otherwise; the envelope object is never seeded. Before, `decodeNode` declared no default for an envelope a typed slot
+could not read as written, so `collectStateSeeds` seeded nothing at a `Text`, `Checkbox` or `Select.value` slot or at
+the options slot even when the wrapped value was readable there. Now the `State` arm reads a carried envelope through to
+the value it wraps: a string at a string slot, a boolean at a bool slot, and at the options slot a list of option
+objects or bare strings, seeded as the option list it decodes to; anything else still seeds nothing. **Bytes: none
+move.** The envelope stays the carried default and `encodeNode` writes it back as the document carried it (the
+`Number` and `Switch.on` slots, whose readers already unwrapped the envelope, keep writing the bare value, as before).
+The suite certifies the `default-resolution/` family's 19 `static-envelope-*` vectors; its runner now compares a
+seeded option list by its wire form. The bundled snapshot is re-synced to the corpus commit that adds them.
+
 ### Rides `@fuaran-ui/ops` 0.35.0 and `@fuaran-ui/conformance` 0.30.6 — `Switch.on` is read as a `Binding<string>` (Phase 2956)
 
 _Unreleased: `ops` 0.35.0 is a minor and `conformance` 0.30.6 a patch ahead of the newest tag, `v0.33.6`, both

@@ -3467,6 +3467,37 @@ const unreadableDefault = (
 };
 
 /**
+ * Phase 2960 — a `State` default written as a `Static` envelope (WIRE_FORMAT §24.9, ruled
+ * 2026-12-03). Where a typed slot cannot read the envelope as written, it reads the value the
+ * envelope wraps, as it reads that value written bare: a readable one is DECLARED, so it seeds
+ * and resolves for its own reader, and the envelope stays carried, so it is written back as the
+ * document carried it. One the slot cannot read either is unreadable, as before. The untyped
+ * reading is not read through: it reads the envelope itself.
+ */
+const readStateDefault = (
+  w: Walk,
+  path: string,
+  dv: JsonAst,
+  parseStatic: Decoder<unknown>,
+): ReturnType<typeof unreadableDefault> => {
+  const read = unreadableDefault(w, path, dv, parseStatic);
+  const wrapped =
+    read.unread && parseStatic !== untypedStatic ? staticEnvelopeValue(dv) : undefined;
+  if (wrapped === undefined) return read;
+  const inner = unreadableDefault(w, path, wrapped, parseStatic);
+  return inner.unread || !inner.parsed.ok
+    ? read
+    : { parsed: inner.parsed, unread: false, carried: read.carried };
+};
+
+/** The value a `{"$type":"Static","value":…}` envelope wraps, or `undefined` for anything else. */
+const staticEnvelopeValue = (j: JsonAst): JsonAst | undefined => {
+  if (j.kind !== 'JObject') return undefined;
+  const tag = j.fields.get('$type');
+  return tag?.kind === 'JString' && tag.value === 'Static' ? j.fields.get('value') : undefined;
+};
+
+/**
  * A `Binding`, recorded against its case's table (`readAgainst`) wherever it
  * sits, so a case below a `hosted` member or a type parameter keeps its
  * undeclared members (Phase 2908). The hosted slot's two cases are not recorded.
@@ -3661,7 +3692,7 @@ const decodeBindingCase = (
       const dvRaw = fieldAliased(f, 'defaultValue', ['initialValue', 'default']);
       const read =
         dvRaw !== undefined && dvRaw.kind !== 'JNull'
-          ? unreadableDefault(w, `${path}.defaultValue`, dvRaw, parseStatic)
+          ? readStateDefault(w, `${path}.defaultValue`, dvRaw, parseStatic)
           : undefined;
       const declared = read !== undefined && !read.unread && read.parsed.ok;
       let defaultValue: unknown;
@@ -3679,7 +3710,13 @@ const decodeBindingCase = (
       // read by the encoder exactly as it always was.
       return ok(
         declared
-          ? { kind: 'State', key: key.value, defaultValue }
+          ? {
+              kind: 'State',
+              key: key.value,
+              defaultValue,
+              // Phase 2960 — a default read through its `Static` envelope is written back enveloped.
+              ...(read?.carried !== undefined ? { [CARRIED_DEFAULT]: read.carried } : {}),
+            }
           : {
               kind: 'State',
               key: key.value,
