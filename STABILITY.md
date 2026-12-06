@@ -950,7 +950,8 @@ locale is `Ambient` or `Explicit` with a string `tag`, and anything else is refu
 `UNKNOWN_DU_CASE` at `locale.$type`, a value that is not an object (`null` included) is `WRONG_TYPE` at `locale`, an
 absent `locale`, `$type` or `tag` is `MISSING_FIELD`, and a `tag` that is not a string is `WRONG_TYPE`. A member
 `idl.json` declares required, with no default, is refused with `MISSING_FIELD` when absent: `Disclosure.defaultOpen`,
-`Disclosure.open` and `Drawing.style`. The bundled snapshot is re-synced to the corpus commit that adds the nine
+`Disclosure.open` and `Drawing.style`. A required member whose absence every host already reads alike as a value, such as
+a `Shape`'s `style` (the empty style) or a closure slot (its sentinel), is not changed by this rule. The bundled snapshot is re-synced to the corpus commit that adds the nine
 `reject-2961-*` fixtures pinning both, and the suite certifies them.
 
 ### Rides `@fuaran-ui/ops` 0.35.0 and `@fuaran-ui/conformance` 0.30.6 — a `Static`-envelope `State` default seeds the value it wraps (Phase 2960)
