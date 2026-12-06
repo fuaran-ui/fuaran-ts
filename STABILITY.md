@@ -938,6 +938,22 @@ rule change in this surface is fuaran-core Phase 642: a capability states what i
   0.26.2 and `@fuaran-ui/theme-manifest` 0.13.2 are range-only patches (their published ranges exclude the new
   minors). The starter template's pins follow `schema` 0.29.0, `ui` 0.29.0 and `renderer` 0.29.2.
 
+### Rides `@fuaran-ui/conformance` 0.30.6 — a binding equal to its field's declared default is omitted after an op (Phase 2962)
+
+_Unreleased: `conformance` 0.30.6 is a patch ahead of the newest tag, `v0.33.6`, and untagged, so this change rides
+it; the release-advance check asks for no further advance. No exported type, function or signature moves, and no
+`@fuaran-ui/ops` byte changes._
+
+**No behaviour change on this host (`WIRE_FORMAT.md` §3.4, ruled 2026-12-03, Phase 2962).** A binding equal to its
+field's declared default is omitted after an op, as on the node path: a `ReplaceBinding`, or an `UpdateProp` at a
+binding-typed member, whose binding equals the field's declared default leaves the member ABSENT from the applied tree,
+so it encodes byte-identical to a node that never set it (§3.6 rule 1). The binding-typed fields with a declared
+default are `Tabs.activeIndex` and `Stepper.activeStep` (`Static{value=0}`), and this host's `apply` already omitted
+the member at both, measured before the corpus change. The corpus's two new `replaceBindingValueApply`
+`declared-default` vectors pin it, and `packages/ops`'s apply-family leg certifies them from the corpus checkout. The
+bundled snapshot carries no `apply/` family, so only its `corpus/snapshot.json` sentinel moves, to the corpus commit
+that adds the vectors.
+
 ### Rides `@fuaran-ui/conformance` 0.30.6 — a `Format` locale and three required members decode one way on every host (Phase 2961)
 
 _Unreleased: `conformance` 0.30.6 is a patch ahead of the newest tag, `v0.33.6`, and untagged, so this change rides
