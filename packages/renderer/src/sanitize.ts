@@ -652,6 +652,28 @@ export const sanitizeCssValueForSlot = (
 ): [string, Array<[string, string]>] =>
   isSafeCssValue(value) ? [value ?? '', []] : ['', [[cssRefusalAttribute, slot]]];
 
+/**
+ * Is this value safe to write into raw `<style>` element CONTENT?
+ *
+ * Two gates, and the second is the one this sink adds. `isSafeCssValue` is the
+ * shared emission grammar every host agrees on: it denies `;`, `{`, `}`, `\`
+ * and the C0 range, which stops a value closing its own declaration or its
+ * rule. It does NOT deny `<`, and deliberately so — in an ATTRIBUTE value `<`
+ * is escaped, so it can neither open a tag nor end one.
+ *
+ * A `<style>` element's content is not escaped, and the HTML parser looks for
+ * `</style` inside it BEFORE any CSS parser sees the text. So a value carrying
+ * that sequence would end the element and put the remainder of the stylesheet
+ * into the document as markup. `<` and `>` are therefore refused here on top of
+ * the shared grammar.
+ *
+ * Both raw-`<style>` producers read this one rule: the strict-CSP collector
+ * (`@fuaran-ui/renderer-server`'s `isCollectableValue`) and the theme
+ * stylesheet (`themeToCss`).
+ */
+export const isSafeStyleContentValue = (value: string): boolean =>
+  isSafeCssValue(value) && !value.includes('<') && !value.includes('>');
+
 const colourFunctions = [
   'rgb(',
   'rgba(',

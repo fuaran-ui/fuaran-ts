@@ -27,7 +27,7 @@
 //  emission has always formatted the same number differently.
 // ============================================================================
 
-import { isSafeCssValue } from '@fuaran-ui/renderer/sanitize';
+import { isSafeStyleContentValue } from '@fuaran-ui/renderer/sanitize';
 
 /** The Content-Security-Policy posture a render runs under. */
 export type CspMode =
@@ -55,26 +55,16 @@ export type Declaration = readonly [property: string, value: string];
 // ─── The raw-`<style>`-content floor ─────────────────────────────────────────
 
 /**
- * Is this value safe to write into raw `<style>` element CONTENT?
- *
- * Two gates, and the second is the one this sink adds. `isSafeCssValue` is the
- * shared emission grammar every host agrees on: it denies `;`, `{`, `}`, `\`
- * and the C0 range, which stops a value closing its own declaration or its
- * rule. It does NOT deny `<`, and deliberately so — in an ATTRIBUTE value `<`
- * is escaped by `escapeAttr`, so it can neither open a tag nor end one.
- *
- * A `<style>` element's content is not escaped, and the HTML parser looks for
- * `</style` inside it BEFORE any CSS parser sees the text. So a value carrying
- * that sequence would end the element and put the remainder of the stylesheet
- * into the document as markup. `<` and `>` are therefore refused here on top of
- * the shared grammar.
+ * Is this value safe to write into raw `<style>` element CONTENT? The rule is
+ * `isSafeStyleContentValue` — the shared CSS grammar plus a refusal of `<` and
+ * `>` — which the theme stylesheet reads too, so the two raw-`<style>`
+ * producers cannot disagree about what that element may carry.
  *
  * In practice this never fires: every value reaching the collector has already
  * passed its own emission-site gate or is a renderer-formatted number. It is
  * the floor that makes that true by construction rather than by audit.
  */
-export const isCollectableValue = (value: string): boolean =>
-  isSafeCssValue(value) && !value.includes('<') && !value.includes('>');
+export const isCollectableValue = (value: string): boolean => isSafeStyleContentValue(value);
 
 /**
  * The canonical declaration text for a rule body — `prop:value;prop:value`, in

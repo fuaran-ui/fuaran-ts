@@ -28,6 +28,7 @@ import {
   sanitizeUrl,
   sanitizeUrlOrBlank,
 } from '../src/sanitize.js';
+import { defaultTheme, type Theme, themeToCss } from '../src/theme.js';
 
 import { wireCorpusRoot } from '../../../dev-scripts/corpus-root.mjs';
 
@@ -40,8 +41,11 @@ interface Case {
   forbiddenPattern?: string[];
   /** `inert` only — substrings that MUST appear (the legitimate cases). */
   required?: string[];
-  /** `extra-attributes` only — which predicate the case addresses. */
-  target?: 'key' | 'value';
+  /**
+   * `extra-attributes`: which predicate the case addresses. `theme-css`: which
+   * token slots carry the payload (`colour`, `length`, or `every-slot`).
+   */
+  target?: string;
 }
 
 interface Group {
@@ -61,6 +65,27 @@ const loadGroups = (): Group[] => {
 };
 
 const groups = loadGroups();
+
+/**
+ * Phase 3029 — the default theme with `payload` in every slot `target` names. A
+ * colour is a string under `tones`; every other string is a dimension; numbers
+ * stay as they are. Walked rather than named field by field, so a slot added to
+ * `Theme` later is substituted here unchanged.
+ */
+const themeWith = (target: string, payload: string): Theme => {
+  const colours = target === 'colour' || target === 'every-slot';
+  const lengths = target === 'length' || target === 'every-slot';
+  const rewrite = (node: unknown, inTones: boolean): unknown => {
+    if (typeof node === 'string') return (inTones ? colours : lengths) ? payload : node;
+    if (node !== null && typeof node === 'object') {
+      return Object.fromEntries(
+        Object.entries(node).map(([k, v]) => [k, rewrite(v, inTones || k === 'tones')]),
+      );
+    }
+    return node;
+  };
+  return rewrite(defaultTheme, false) as Theme;
+};
 const casesOf = (id: string): Case[] => groups.find((g) => g.id === id)?.cases ?? [];
 
 /**
@@ -94,7 +119,13 @@ describe('sanitization corpus — the §22 render-time floor', () => {
     // A group added to the corpus that no block runs would be silently untested
     // here while reading as covered in the family — the exact shape §22.2
     // refuses. Fail rather than pass by omission.
-    const known = new Set(['url-floor', 'markdown-body', 'text-source', 'extra-attributes']);
+    const known = new Set([
+      'url-floor',
+      'markdown-body',
+      'text-source',
+      'extra-attributes',
+      'theme-css',
+    ]);
     const unclaimed = groups.map((g) => g.id).filter((id) => !known.has(id));
     expect(
       unclaimed,
@@ -142,6 +173,14 @@ describe('sanitization corpus — the §22 render-time floor', () => {
       expect(admitted, `${c.id}: payload ${JSON.stringify(c.input)}`).toBe(
         c.invariant === 'accept',
       );
+    });
+  });
+
+  describe('theme-css — no theme token leaves its declaration or the <style> element (§22)', () => {
+    // `themeToCss` is the text a host embeds in its `<style>` element, so it is
+    // the output the invariant is over.
+    it.each(casesOf('theme-css').map((c) => [c.id, c] as const))('%s', (_id, c) => {
+      expectInert(themeToCss(themeWith(c.target ?? 'every-slot', c.input)), c);
     });
   });
 });

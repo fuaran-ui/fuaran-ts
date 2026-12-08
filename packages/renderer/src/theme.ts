@@ -10,6 +10,8 @@
 //  importing the stylesheet.
 // ============================================================================
 
+import { isSafeStyleContentValue } from './sanitize.js';
+
 /** A resolved CSS colour value (hex / oklch / any raw CSS colour string). */
 export type ColorValue = string;
 
@@ -85,7 +87,22 @@ const tonesInOrder = (tones: Tones): Array<readonly [string, ToneStops]> => [
   ['info', tones.info],
 ];
 
-/** Emit the `[name, value]` CSS-variable pairs a Theme projects (stable order). */
+/**
+ * Phase 3029 — the floor every theme token meets on its way into a stylesheet:
+ * the raw-`<style>`-content rule (`isSafeStyleContentValue` — no `;` `{` `}`
+ * `\`, no C0, no `url(` or `expression(`, no `<` or `>`), plus a refused `/*`.
+ * A comment opener is harmless in an attribute, but in a stylesheet an unclosed
+ * one swallows every following declaration and the closing brace. A refused
+ * token is the empty string, which both projections below omit, so the
+ * variable falls back to the reference stylesheet's own value.
+ */
+const themeToken = (value: string): string =>
+  isSafeStyleContentValue(value) && !value.includes('/*') ? value : '';
+
+/**
+ * Emit the `[name, value]` CSS-variable pairs a Theme projects (stable order).
+ * Every value has met `themeToken`'s floor; a refused one is `''`.
+ */
 export const themeToCssVariables = (theme: Theme): Array<readonly [string, string]> => {
   const pairs: Array<readonly [string, string]> = [];
   for (const [name, stops] of tonesInOrder(theme.tones)) {
@@ -115,21 +132,37 @@ export const themeToCssVariables = (theme: Theme): Array<readonly [string, strin
   pairs.push(['--fuaran-radius-sm', theme.radius.sm]);
   pairs.push(['--fuaran-radius-md', theme.radius.md]);
   pairs.push(['--fuaran-radius-lg', theme.radius.lg]);
-  return pairs;
+  return pairs.map(([name, value]) => [name, themeToken(value)] as const);
 };
 
-/** Project a Theme to a `:root { … }` CSS string. */
+/**
+ * Project a Theme to a `:root { … }` CSS string, for a host to embed in a
+ * `<style>` element.
+ *
+ * A refused token's declaration is OMITTED rather than emitted empty: `--x: ;`
+ * is a valid empty value under the current custom-property grammar and would
+ * override the reference stylesheet's `:root` value instead of falling back to
+ * it. Last, `<` and `>` are written as CSS escapes, so the `<style>` element
+ * cannot be ended from inside it even by a slot added later without the token
+ * floor.
+ */
 export const themeToCss = (theme: Theme): string => {
   const body = themeToCssVariables(theme)
+    .filter(([, value]) => value !== '')
     .map(([name, value]) => `  ${name}: ${value};`)
     .join('\n');
-  return `:root {\n${body}\n}`;
+  return `:root {\n${body}\n}`.replaceAll('<', '\\3c ').replaceAll('>', '\\3e ');
 };
 
-/** Project a Theme to a React inline-style record (CSS custom properties). */
+/**
+ * Project a Theme to a React inline-style record (CSS custom properties). A
+ * refused token is omitted, as in `themeToCss`: server rendering serialises
+ * this record into a `style` attribute, where a `;` would have declared a
+ * property the theme never named.
+ */
 export const themeToStyle = (theme: Theme): Record<string, string> => {
   const style: Record<string, string> = {};
-  for (const [name, value] of themeToCssVariables(theme)) style[name] = value;
+  for (const [name, value] of themeToCssVariables(theme)) if (value !== '') style[name] = value;
   return style;
 };
 
