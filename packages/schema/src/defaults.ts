@@ -38,6 +38,10 @@ import type {
   DashboardSpec,
   DateFieldConstraints,
   DisclosureSpec,
+  DrawStyle,
+  DrawingAxisBinding,
+  DrawingManipulation,
+  DrawingSpec,
   ErrorBoundarySpec,
   FileUploadSpec,
   FilterSpec,
@@ -223,6 +227,20 @@ const metric: MetricSpec = withDefaults('Metric', {
 const badge: BadgeSpec = { label: emptyLiteral, variant: 'Neutral' };
 
 const sparkline: SparklineSpec = { source: noBinding<readonly number[]>() };
+
+const drawStyle: DrawStyle = {};
+
+const drawingAxisBinding = (stateKey: string): DrawingAxisBinding => ({ stateKey });
+
+const drawingManipulation: DrawingManipulation = recordDefaults(
+  'DrawingManipulation',
+) as unknown as DrawingManipulation;
+
+const drawing: DrawingSpec = {
+  viewBox: { minX: 0, minY: 0, width: 1, height: 1 },
+  shapes: [],
+  style: drawStyle,
+};
 
 const skeleton: SkeletonSpec = { rows: 3 };
 
@@ -428,6 +446,10 @@ export const defaults = {
   metric,
   badge,
   sparkline,
+  drawStyle,
+  drawingAxisBinding,
+  drawingManipulation,
+  drawing,
   skeleton,
   icon,
   callout,

@@ -24,7 +24,15 @@ import type {
   Node,
   TextSource,
 } from '@fuaran-ui/schema';
-import type { ChartSpec, ColumnErased, ColumnType, GridSpec, Result } from '@fuaran-ui/schema';
+import type {
+  ChartSpec,
+  ColumnErased,
+  ColumnType,
+  DrawingAxisBinding,
+  DrawingSpec,
+  GridSpec,
+  Result,
+} from '@fuaran-ui/schema';
 import { defaults, isTimestampType } from '@fuaran-ui/schema';
 
 import {
@@ -278,7 +286,66 @@ export type PreEmitDefect =
    * `Text` field written like the `Text` node) would otherwise round-trip
    * unremarked; drop it, or check its spelling against the declared members.
    */
-  | { readonly code: 'KEPT_MEMBER'; readonly nodeId: string; readonly path: string };
+  | { readonly code: 'KEPT_MEMBER'; readonly nodeId: string; readonly path: string }
+  /**
+   * FUARAN184 (error, Phase 3076) — `DrawingSpec.manipulation` is present with
+   * all five channels (`x`, `y`, `panX`, `panY`, `zoom`) absent (even if
+   * `reset: true`).
+   */
+  | { readonly code: 'DRAWING_MANIPULATION_EMPTY'; readonly nodeId: string }
+  /**
+   * FUARAN185 (error, Phase 3076) — a manipulation channel's `stateKey` is
+   * empty/whitespace or starts with the host-reserved `'host.'` prefix.
+   */
+  | {
+      readonly code: 'DRAWING_MANIPULATION_STATE_KEY_INVALID';
+      readonly nodeId: string;
+      readonly channel: string;
+      readonly stateKey: string;
+      readonly detail: string;
+    }
+  /**
+   * FUARAN186 (error, Phase 3076) — a manipulation channel carries non-finite
+   * `min`/`max`/`initial`, `min > max`, `initial` outside effective `[min, max]`,
+   * or invalid `zoom` bounds (`<= 0` or inverted against defaults `[0.25, 4.0]`).
+   */
+  | {
+      readonly code: 'DRAWING_MANIPULATION_BOUNDS_INVALID';
+      readonly nodeId: string;
+      readonly channel: string;
+      readonly detail: string;
+    }
+  /**
+   * FUARAN187 (error, Phase 3076) — a manipulation channel carries a non-finite
+   * or `0` `sensitivity`, or a non-finite or `<= 0` `step`.
+   */
+  | {
+      readonly code: 'DRAWING_MANIPULATION_PARAM_INVALID';
+      readonly nodeId: string;
+      readonly channel: string;
+      readonly detail: string;
+    }
+  /**
+   * FUARAN188 (error, Phase 3076) — two or more channels in
+   * `DrawingSpec.manipulation` bind the same `stateKey`.
+   */
+  | {
+      readonly code: 'DRAWING_MANIPULATION_DUPLICATE_STATE_KEY';
+      readonly nodeId: string;
+      readonly stateKey: string;
+      readonly channels: readonly string[];
+    }
+  /**
+   * FUARAN189 (error, Phase 3076) — `DrawingSpec.manipulation` is present on a
+   * drawing whose `viewBox` has non-finite components or `width <= 0` /
+   * `height <= 0`.
+   */
+  | {
+      readonly code: 'DRAWING_MANIPULATION_VIEWBOX_DEGENERATE';
+      readonly nodeId: string;
+      readonly width: number;
+      readonly height: number;
+    };
 
 /**
  * Phase 2418 — the canonical pre-emit defect code each finding carries, as a
@@ -314,6 +381,12 @@ export const PRE_EMIT_FUARAN_CODES = {
   GRID_PILL_FIELD_UNGROUNDED: 'FUARAN114',
   ACTION_COLUMN_FIELD: 'FUARAN163',
   KEPT_MEMBER: 'FUARAN175',
+  DRAWING_MANIPULATION_EMPTY: 'FUARAN184',
+  DRAWING_MANIPULATION_STATE_KEY_INVALID: 'FUARAN185',
+  DRAWING_MANIPULATION_BOUNDS_INVALID: 'FUARAN186',
+  DRAWING_MANIPULATION_PARAM_INVALID: 'FUARAN187',
+  DRAWING_MANIPULATION_DUPLICATE_STATE_KEY: 'FUARAN188',
+  DRAWING_MANIPULATION_VIEWBOX_DEGENERATE: 'FUARAN189',
 } as const satisfies { readonly [K in PreEmitDefect['code']]: `FUARAN${string}` };
 
 /** A canonical pre-emit defect code this host raises (Phase 2418). */
@@ -687,6 +760,205 @@ function runPreEmit<TMsg>(
     for (const child of Object.values(o)) collectFilterEdges(child, nodeId, seen);
   };
 
+  const checkDrawingManipulation = (nodeId: string, spec: DrawingSpec): void => {
+    const m = spec.manipulation;
+    if (m === undefined) return;
+    const vb = spec.viewBox;
+    if (
+      !Number.isFinite(vb.minX) ||
+      !Number.isFinite(vb.minY) ||
+      !Number.isFinite(vb.width) ||
+      !Number.isFinite(vb.height) ||
+      vb.width <= 0 ||
+      vb.height <= 0
+    ) {
+      defects.push({
+        code: 'DRAWING_MANIPULATION_VIEWBOX_DEGENERATE',
+        nodeId,
+        width: vb.width,
+        height: vb.height,
+      });
+    }
+
+    const channels: (readonly [string, DrawingAxisBinding])[] = [];
+    const rawChannels: readonly (readonly [string, DrawingAxisBinding | undefined])[] = [
+      ['x', m.x],
+      ['y', m.y],
+      ['panX', m.panX],
+      ['panY', m.panY],
+      ['zoom', m.zoom],
+    ];
+    for (const [name, binding] of rawChannels) {
+      if (binding !== undefined) channels.push([name, binding]);
+    }
+
+    if (channels.length === 0) {
+      defects.push({ code: 'DRAWING_MANIPULATION_EMPTY', nodeId });
+      return;
+    }
+
+    const seenKeys = new Map<string, string[]>();
+    for (const [channel, b] of channels) {
+      const key = b.stateKey;
+      if (key.trim() === '') {
+        defects.push({
+          code: 'DRAWING_MANIPULATION_STATE_KEY_INVALID',
+          nodeId,
+          channel,
+          stateKey: key,
+          detail: 'stateKey must be non-empty',
+        });
+      } else if (key.startsWith('host.')) {
+        defects.push({
+          code: 'DRAWING_MANIPULATION_STATE_KEY_INVALID',
+          nodeId,
+          channel,
+          stateKey: key,
+          detail: "stateKey must not start with 'host.'",
+        });
+      } else {
+        const list = seenKeys.get(key);
+        if (list !== undefined) list.push(channel);
+        else seenKeys.set(key, [channel]);
+      }
+
+      const isZoom = channel === 'zoom';
+
+      const checkFiniteBound = (fieldName: string, v: number | undefined): boolean => {
+        if (v !== undefined && !Number.isFinite(v)) {
+          defects.push({
+            code: 'DRAWING_MANIPULATION_BOUNDS_INVALID',
+            nodeId,
+            channel,
+            detail: `${fieldName} must be a finite number`,
+          });
+          return false;
+        }
+        return true;
+      };
+
+      const minFinite = checkFiniteBound('min', b.min);
+      const maxFinite = checkFiniteBound('max', b.max);
+      const initFinite = checkFiniteBound('initial', b.initial);
+
+      if (isZoom) {
+        let minPosOk = true;
+        if (b.min !== undefined && minFinite && b.min <= 0) {
+          defects.push({
+            code: 'DRAWING_MANIPULATION_BOUNDS_INVALID',
+            nodeId,
+            channel,
+            detail: `zoom min (${b.min}) must be strictly positive`,
+          });
+          minPosOk = false;
+        }
+        let maxPosOk = true;
+        if (b.max !== undefined && maxFinite && b.max <= 0) {
+          defects.push({
+            code: 'DRAWING_MANIPULATION_BOUNDS_INVALID',
+            nodeId,
+            channel,
+            detail: `zoom max (${b.max}) must be strictly positive`,
+          });
+          maxPosOk = false;
+        }
+        if (minFinite && maxFinite && minPosOk && maxPosOk) {
+          const effMin = b.min ?? 0.25;
+          const effMax = b.max ?? 4.0;
+          if (effMin > effMax) {
+            defects.push({
+              code: 'DRAWING_MANIPULATION_BOUNDS_INVALID',
+              nodeId,
+              channel,
+              detail: `effective zoom bounds [${effMin}, ${effMax}] have min > max`,
+            });
+          } else if (
+            b.initial !== undefined &&
+            initFinite &&
+            (b.initial < effMin || b.initial > effMax)
+          ) {
+            defects.push({
+              code: 'DRAWING_MANIPULATION_BOUNDS_INVALID',
+              nodeId,
+              channel,
+              detail: `initial (${b.initial}) lies outside effective zoom bounds [${effMin}, ${effMax}]`,
+            });
+          }
+        }
+      } else {
+        let orderOk = true;
+        if (b.min !== undefined && b.max !== undefined && minFinite && maxFinite && b.min > b.max) {
+          defects.push({
+            code: 'DRAWING_MANIPULATION_BOUNDS_INVALID',
+            nodeId,
+            channel,
+            detail: `min (${b.min}) is greater than max (${b.max})`,
+          });
+          orderOk = false;
+        }
+        if (orderOk && initFinite && b.initial !== undefined) {
+          const belowMin = b.min !== undefined && minFinite && b.initial < b.min;
+          const aboveMax = b.max !== undefined && maxFinite && b.initial > b.max;
+          if (belowMin || aboveMax) {
+            defects.push({
+              code: 'DRAWING_MANIPULATION_BOUNDS_INVALID',
+              nodeId,
+              channel,
+              detail: `initial (${b.initial}) lies outside declared bounds`,
+            });
+          }
+        }
+      }
+
+      if (b.sensitivity !== undefined) {
+        if (!Number.isFinite(b.sensitivity)) {
+          defects.push({
+            code: 'DRAWING_MANIPULATION_PARAM_INVALID',
+            nodeId,
+            channel,
+            detail: 'sensitivity must be a finite non-zero number',
+          });
+        } else if (b.sensitivity === 0) {
+          defects.push({
+            code: 'DRAWING_MANIPULATION_PARAM_INVALID',
+            nodeId,
+            channel,
+            detail: 'sensitivity must be non-zero',
+          });
+        }
+      }
+
+      if (b.step !== undefined) {
+        if (!Number.isFinite(b.step)) {
+          defects.push({
+            code: 'DRAWING_MANIPULATION_PARAM_INVALID',
+            nodeId,
+            channel,
+            detail: 'step must be a finite strictly positive number',
+          });
+        } else if (b.step <= 0) {
+          defects.push({
+            code: 'DRAWING_MANIPULATION_PARAM_INVALID',
+            nodeId,
+            channel,
+            detail: `step (${b.step}) must be strictly positive`,
+          });
+        }
+      }
+    }
+
+    for (const [stateKey, boundChannels] of seenKeys) {
+      if (boundChannels.length > 1) {
+        defects.push({
+          code: 'DRAWING_MANIPULATION_DUPLICATE_STATE_KEY',
+          nodeId,
+          stateKey,
+          channels: boundChannels,
+        });
+      }
+    }
+  };
+
   const walk = (n: Node<TMsg>): void => {
     visitedNodes.set(n, n.id);
 
@@ -780,6 +1052,9 @@ function runPreEmit<TMsg>(
       }
       case 'Display':
         // A leaf for tree-walk purposes (form fields / columns are not Nodes).
+        if (k.display.kind === 'Drawing') {
+          checkDrawingManipulation(n.id, k.display.spec);
+        }
         break;
       case 'Visualisation': {
         // Also a tree-walk leaf — a grid's columns are not Nodes — but the grid

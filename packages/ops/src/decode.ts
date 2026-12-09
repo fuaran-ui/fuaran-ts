@@ -114,6 +114,8 @@ import type {
   CurveCommand,
   DrawPoint,
   DrawStyle,
+  DrawingAxisBinding,
+  DrawingManipulation,
   Shape,
   ViewBox,
   ErrorPayload,
@@ -189,6 +191,7 @@ import {
   tryNumberText,
 } from './localCodec.js';
 import { type JsonAst, parse } from './parse.js';
+import { HOST_RESERVED_PREFIX } from './seeds.js';
 import {
   ENVELOPE_ROWS,
   EMPTY_KEPT,
@@ -5086,6 +5089,8 @@ const dialect = (() => {
         ContentHash: decodeContentHash,
         DefaultSort: decodeDefaultSort,
         DrawStyle: decodeDrawStyle,
+        DrawingAxisBinding: decodeDrawingAxisBinding(false),
+        DrawingManipulation: decodeDrawingManipulation,
         EffectClass: decodeEffectClass,
         FilterSpec: decodeFilterSpec,
         FormField: decodeFormField,
@@ -5855,6 +5860,162 @@ const decodeShape = (w: Walk, path: string, j: JsonAst): R<Shape> => {
         'Group | Rectangle | Line | Polyline | Polygon | Curve | Circle | Ellipse | Label',
       );
   }
+};
+
+const requireFiniteAxisParam = (w: Walk, path: string, j: JsonAst): R<number> => {
+  const r = requireFloat(w, path, j);
+  if (!r.ok) return r;
+  if (!Number.isFinite(r.value)) {
+    return wrongType(
+      path,
+      'a finite JSON number (NaN and Infinity are not valid manipulation parameters)',
+    );
+  }
+  return r;
+};
+
+const decodeDrawingAxisBinding =
+  (isZoom: boolean): Decoder<DrawingAxisBinding> =>
+  (w, path, j) => {
+    const fo = requireObject(w, path, j);
+    if (!fo.ok) return fo;
+    const f = fo.value;
+
+    const stateKeyRaw = reqField(
+      w,
+      path,
+      f,
+      'stateKey',
+      'DrawingAxisBinding stateKey string',
+      requireString,
+    );
+    const stateKey: R<string> = !stateKeyRaw.ok
+      ? stateKeyRaw
+      : stateKeyRaw.value.trim() === ''
+        ? wrongType(`${path}.stateKey`, 'a non-empty stateKey string')
+        : stateKeyRaw.value.startsWith(HOST_RESERVED_PREFIX)
+          ? wrongType(`${path}.stateKey`, "a stateKey outside the host-reserved 'host.' prefix")
+          : stateKeyRaw;
+
+    const initial = optField(w, path, f, 'initial', requireFiniteAxisParam);
+    const minVal = optField(w, path, f, 'min', requireFiniteAxisParam);
+    const maxVal = optField(w, path, f, 'max', requireFiniteAxisParam);
+    const sensitivityRaw = optField(w, path, f, 'sensitivity', requireFiniteAxisParam);
+    const sensitivity: R<number | undefined> =
+      sensitivityRaw.ok && sensitivityRaw.value === 0
+        ? wrongType(`${path}.sensitivity`, 'a finite non-zero sensitivity factor')
+        : sensitivityRaw;
+    const stepRaw = optField(w, path, f, 'step', requireFiniteAxisParam);
+    const step: R<number | undefined> =
+      stepRaw.ok && stepRaw.value !== undefined && stepRaw.value <= 0
+        ? wrongType(`${path}.step`, 'a finite strictly-positive step (> 0)')
+        : stepRaw;
+
+    if (!stateKey.ok || !initial.ok || !minVal.ok || !maxVal.ok || !sensitivity.ok || !step.ok) {
+      return failed(stateKey, initial, minVal, maxVal, sensitivity, step);
+    }
+
+    const lo = minVal.value;
+    const hi = maxVal.value;
+    const init = initial.value;
+
+    if (isZoom) {
+      if (lo !== undefined && lo <= 0) {
+        return wrongType(`${path}.min`, 'a strictly-positive zoom minimum (> 0)');
+      }
+      if (hi !== undefined && hi <= 0) {
+        return wrongType(`${path}.max`, 'a strictly-positive zoom maximum (> 0)');
+      }
+      const effMin = lo ?? 0.25;
+      const effMax = hi ?? 4.0;
+      if (effMin > effMax) {
+        return wrongType(
+          path,
+          `ordered effective zoom bounds (min <= max; defaults are [0.25, 4.0], got [${effMin}, ${effMax}])`,
+        );
+      }
+      if (init !== undefined && (init < effMin || init > effMax)) {
+        return wrongType(
+          `${path}.initial`,
+          `a zoom initial value inside effective bounds [${effMin}, ${effMax}]`,
+        );
+      }
+    } else {
+      if (lo !== undefined && hi !== undefined && lo > hi) {
+        return wrongType(path, `ordered bounds (min <= max; got [${lo}, ${hi}])`);
+      }
+      if (init !== undefined) {
+        if ((lo !== undefined && init < lo) || (hi !== undefined && init > hi)) {
+          return wrongType(`${path}.initial`, 'an initial value within declared [min, max] bounds');
+        }
+      }
+    }
+
+    return ok({
+      stateKey: stateKey.value,
+      ...(init !== undefined ? { initial: init } : {}),
+      ...(lo !== undefined ? { min: lo } : {}),
+      ...(hi !== undefined ? { max: hi } : {}),
+      ...(sensitivity.value !== undefined ? { sensitivity: sensitivity.value } : {}),
+      ...(step.value !== undefined ? { step: step.value } : {}),
+    });
+  };
+
+const decodeDrawingManipulation: Decoder<DrawingManipulation> = (w, path, j) => {
+  const fo = requireObject(w, path, j);
+  if (!fo.ok) return fo;
+  const f = fo.value;
+
+  const x = optField(w, path, f, 'x', decodeDrawingAxisBinding(false));
+  const y = optField(w, path, f, 'y', decodeDrawingAxisBinding(false));
+  const panX = optField(w, path, f, 'panX', decodeDrawingAxisBinding(false));
+  const panY = optField(w, path, f, 'panY', decodeDrawingAxisBinding(false));
+  const zoom = optField(w, path, f, 'zoom', decodeDrawingAxisBinding(true));
+  const reset = optField(w, path, f, 'reset', requireBool);
+
+  if (!x.ok || !y.ok || !panX.ok || !panY.ok || !zoom.ok || !reset.ok) {
+    return failed(x, y, panX, panY, zoom, reset);
+  }
+
+  const declared: (readonly [string, DrawingAxisBinding])[] = [];
+  const rawChannels: readonly (readonly [string, DrawingAxisBinding | undefined])[] = [
+    ['x', x.value],
+    ['y', y.value],
+    ['panX', panX.value],
+    ['panY', panY.value],
+    ['zoom', zoom.value],
+  ];
+  for (const [name, binding] of rawChannels) {
+    if (binding !== undefined) declared.push([name, binding]);
+  }
+
+  if (declared.length === 0) {
+    return wrongType(
+      path,
+      "at least one manipulation channel ('x', 'y', 'panX', 'panY', or 'zoom') — an empty manipulation object is rejected",
+    );
+  }
+
+  const seen = new Map<string, string>();
+  for (const [name, binding] of declared) {
+    const first = seen.get(binding.stateKey);
+    if (first !== undefined) {
+      return wrongType(
+        `${path}.${name}.stateKey`,
+        `a unique stateKey across manipulation channels ('${binding.stateKey}' is already bound by '${first}')`,
+      );
+    }
+    seen.set(binding.stateKey, name);
+  }
+
+  return ok({
+    reset: reset.value ?? false,
+    ...(x.value !== undefined ? { x: x.value } : {}),
+    ...(y.value !== undefined ? { y: y.value } : {}),
+    ...(panX.value !== undefined ? { panX: panX.value } : {}),
+    ...(panY.value !== undefined ? { panY: panY.value } : {}),
+    ...(zoom.value !== undefined ? { zoom: zoom.value } : {}),
+  });
 };
 
 const decodeDrawingSpec = specDecoder('Drawing');

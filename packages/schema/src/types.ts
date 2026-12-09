@@ -2253,6 +2253,20 @@ export type Shape =
       readonly style: DrawStyle;
     };
 
+/**
+ * Phase 3076 — one declarative 2D delta- or factor-driven numeric channel
+ * bound to a reactive `State` key on `DrawingSpec.manipulation`.
+ */
+export interface DrawingAxisBinding extends IdlRecord<'DrawingAxisBinding'> {}
+
+/**
+ * Phase 3076 — declarative 2D surface manipulation capability slot on
+ * `DrawingSpec`: optional primary drag (`x`, `y`), secondary pan (`panX`,
+ * `panY`), bounded scalar `zoom`, and `reset` capability. Every gesture writes
+ * strictly through `Action.SetState` / `Action.Chain`.
+ */
+export interface DrawingManipulation extends IdlRecord<'DrawingManipulation'> {}
+
 export interface DrawingSpec extends IdlSpec<'Drawing'> {}
 
 export interface SkeletonSpec extends IdlSpec<'Skeleton'> {}
@@ -3309,6 +3323,8 @@ export interface RecordTypes<TMsg> {
   readonly DefaultSort: DefaultSort;
   readonly DrawPoint: DrawPoint;
   readonly DrawStyle: DrawStyle;
+  readonly DrawingAxisBinding: DrawingAxisBinding;
+  readonly DrawingManipulation: DrawingManipulation;
   readonly EffectClass: EffectClass;
   readonly FieldRule: FieldRule;
   readonly FilterSpec: FilterSpec<TMsg>;

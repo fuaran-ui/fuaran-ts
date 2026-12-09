@@ -186,6 +186,40 @@ export {
 } from './classNames.js';
 export { accessibilityAttributes } from './accessibility.js';
 export { drawingSvg } from './drawingSvg.js';
+// Phase 3076 — pure 2D surface manipulation math for `DrawingSpec.manipulation`.
+export {
+  DEFAULT_ZOOM_MAX,
+  DEFAULT_ZOOM_MIN,
+  DEFAULT_ZOOM_STEP_FACTOR,
+  applyLinearDelta,
+  ariaKeyShortcuts,
+  cancelRestoreUpdates,
+  clampChannel,
+  clientDeltaToViewBox,
+  clientToViewBox,
+  currentChannelValue,
+  dragUpdates,
+  effectiveBounds,
+  effectiveLinearStep,
+  effectiveSensitivity,
+  effectiveSign,
+  hasPointerDrag,
+  hasSecondaryPan,
+  isWheelArmed,
+  keyIntent,
+  pointerDragMode,
+  resetUpdates,
+  resolveInitial,
+  snapshotChannels,
+  twoFingerUpdates,
+  uniformScale,
+  updatesToAction,
+  wheelZoomNext,
+  type DragMode,
+  type KeyModifiers,
+  type KeyOutcome,
+  type ManipulationRect,
+} from './drawingManipulationModel.js';
 // Phase 2755 — the curve control's model, shared with renderer-server's SSR floor.
 export {
   curveFigure,

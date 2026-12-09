@@ -175,6 +175,11 @@ const DECLARED_TIER_DIVERGENCES: readonly {
     tier: 'client',
     why: 'render-fidelity.json DataGrid fallback',
   },
+  // Phase 3076 — `DrawingSpec.manipulation` renders inert on SSR (exact static
+  // `<svg class="fuaran-drawing">`, zero fake `tabindex`/role/listeners); the
+  // interactive surface wrapper mounts on the client only (charter §5.1).
+  { token: 'fuaran-drawing-interactive', tier: 'client', why: 'WIRE_FORMAT.md §3.6.40' },
+  { token: 'fuaran-drawing-surface', tier: 'client', why: 'WIRE_FORMAT.md §3.6.40' },
 ];
 
 const declaredFor = (tier: 'server' | 'client'): Set<string> =>

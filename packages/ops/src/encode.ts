@@ -1308,6 +1308,8 @@ const encDialect = (() => {
         ColumnErased: columnErased as Enc,
         DefaultSort: defaultSortJson as Enc,
         DrawStyle: drawStyle as Enc,
+        DrawingAxisBinding: drawingAxisBinding as Enc,
+        DrawingManipulation: drawingManipulation as Enc,
         EffectClass: effectClass as Enc,
         FilterSpec: filterSpec as Enc,
         FormField: formField as Enc,
@@ -1715,6 +1717,9 @@ const shape = (sh: Shape): string => {
       ]);
   }
 };
+
+const drawingAxisBinding = recordEncoder('DrawingAxisBinding');
+const drawingManipulation = recordEncoder('DrawingManipulation');
 
 const drawingSpec = specEncoder('Drawing');
 

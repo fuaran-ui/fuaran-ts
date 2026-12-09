@@ -55,6 +55,10 @@ import type {
   DateFieldConstraints,
   DateStyle,
   DateTimeVariant,
+  DrawStyle,
+  DrawingAxisBinding,
+  DrawingManipulation,
+  DrawingSpec,
   EffectClass,
   EmbedPermission,
   ImageAspect,
@@ -96,6 +100,7 @@ import type {
   RelativeTimeUnit,
   Result,
   SelectOption,
+  Shape,
   StyleWeight,
   TabHeader,
   TabsSpec,
@@ -105,6 +110,7 @@ import type {
   TrackEntry,
   TrackKind,
   TreeItem,
+  ViewBox,
   CaptureSource,
   ToneVariant,
   TrendPolarity,
@@ -1597,6 +1603,17 @@ export interface SparklineOptions {
   readonly source: readonly number[] | Binding<readonly number[]>;
 }
 
+/** Phase 3076 — options for `fuaran.drawing`. */
+export interface DrawingOptions {
+  readonly id: NodeId | string;
+  readonly viewBox: ViewBox;
+  readonly shapes?: readonly Shape[];
+  readonly style?: DrawStyle;
+  readonly title?: TextInput;
+  readonly description?: TextInput;
+  readonly manipulation?: DrawingManipulation;
+}
+
 export interface CalloutOptions {
   readonly id: NodeId | string;
   readonly body: TextInput;
@@ -2512,6 +2529,47 @@ export const fuaran = {
       kind: 'Display',
       display: { kind: 'Sparkline', spec: { source: numberArrayBinding(o.source) } },
     });
+  },
+  /** Phase 3076 — construct a `Drawing` node with optional declarative 2D manipulation. */
+  drawing<TMsg>(o: DrawingOptions): Node<TMsg> {
+    return buildNode(o.id, {
+      kind: 'Display',
+      display: {
+        kind: 'Drawing',
+        spec: {
+          viewBox: o.viewBox,
+          shapes: o.shapes ?? [],
+          style: o.style ?? defaults.drawStyle,
+          ...(o.title !== undefined ? { title: text(o.title) } : {}),
+          ...(o.description !== undefined ? { description: text(o.description) } : {}),
+          ...(o.manipulation !== undefined ? { manipulation: o.manipulation } : {}),
+        },
+      },
+    });
+  },
+  drawingSpec<TMsg>(id: NodeId | string, spec: DrawingSpec): Node<TMsg> {
+    return buildNode(id, { kind: 'Display', display: { kind: 'Drawing', spec } });
+  },
+  /** Phase 3076 — construct a `DrawingAxisBinding` targeting `stateKey`. */
+  drawingAxis(
+    stateKey: string,
+    overrides?: Omit<DrawingAxisBinding, 'stateKey'>,
+  ): DrawingAxisBinding {
+    return overrides === undefined ? { stateKey } : { stateKey, ...overrides };
+  },
+  /** Phase 3076 — attach declarative 2D manipulation to a `Drawing` node. */
+  withManipulation<TMsg>(manipulation: DrawingManipulation, target: Node<TMsg>): Node<TMsg> {
+    if (target.kind.kind !== 'Display' || target.kind.display.kind !== 'Drawing') return target;
+    return {
+      ...target,
+      kind: {
+        kind: 'Display',
+        display: {
+          kind: 'Drawing',
+          spec: { ...target.kind.display.spec, manipulation },
+        },
+      },
+    };
   },
   callout<TMsg>(o: CalloutOptions): Node<TMsg> {
     return buildNode(

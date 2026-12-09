@@ -3191,6 +3191,33 @@ follows. No wire change: a table's
   F# reference emits, byte for byte, and `packages/renderer/test/chartLowering.test.tsx` /
   `packages/renderer-server/test/derivedOrder.test.ts` on both renderers.
 
+### Unreleased — declarative 2D `DrawingSpec.manipulation` slot across schema, codec, validator, and renderers (Phase 3076; additive)
+
+_Unreleased: rides the standing untagged draft versions; no `package.json` version number moves._
+
+- **Schema (`@fuaran-ui/schema`).** Regenerated IDL layer (`packages/schema/src/generated.ts`) adds two non-discriminated
+  records (`DrawingAxisBinding`, `DrawingManipulation`) and optional `DrawingSpec.manipulation?: DrawingManipulation`,
+  strictly omitted when absent so all five pre-existing `drawing-*.json` fixtures remain byte-for-byte identical.
+  `defaults` gains `drawStyle`, `drawingAxisBinding`, `drawingManipulation`, and `drawing`.
+- **Codec (`@fuaran-ui/ops`).** `decodeNode` enforces all Phase 3076 wire rejection rules (R1–R6 and R10: empty
+  manipulation, blank or `host.`-prefixed `stateKey`, non-finite parameters, inverted bounds, out-of-bounds `initial`,
+  non-positive or effectively inverted `zoom` bounds, zero `sensitivity`, non-positive `step`, duplicate `stateKey` across
+  channels) with `WRONG_TYPE` at the canonical JSONPaths. `encodeNode` strictly omits absent `manipulation`, unset axis
+  fields, and `reset: false`.
+- **Authoring & validation (`@fuaran-ui/ui`).** `fuaran` gains `drawing`, `drawingSpec`, `drawingAxis`, and
+  `withManipulation`. `preEmitValidate` enforces `FUARAN184`–`FUARAN189` (registered in `PRE_EMIT_FUARAN_CODES` and
+  `validator-coverage.json`).
+- **Interactive & SSR renderers (`@fuaran-ui/renderer`, `@fuaran-ui/renderer-server`).** Pure 2D manipulation math lives
+  in `drawingManipulationModel.ts` (uniform `xMidYMid meet` coordinate inversion, gesture-start drag/pan deltas,
+  two-finger pan+pinch, focus-or-modifier scroll-safe wheel zoom, reset, keyboard intent, `aria-keyshortcuts`, and
+  strict `Action.SetState`/`Action.Chain` construction), mounted by `DrawingManipulationControl` on the client only.
+  `packages/renderer/css/fuaran.css` syncs byte-identically to the reference stylesheet (`fv1:4fd8ef5c259c1597`, adding
+  `.fuaran-drawing-interactive`, `.fuaran-drawing-surface`, `.fuaran-drawing-surface--dragging`, and `:focus-visible`).
+  `@fuaran-ui/renderer-server` degrades inertly — emitting byte-identical `<svg class="fuaran-drawing">` markup with zero
+  fake `tabindex`/role/listeners and zero `data-*` state-key disclosure.
+- **Conformance (`@fuaran-ui/conformance`).** Bundled corpus snapshot synced to `ec1a8a2` (2 valid and 11 reject
+  `drawing-manipulation` fixtures).
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.

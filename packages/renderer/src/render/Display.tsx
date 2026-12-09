@@ -31,6 +31,7 @@ import {
   formatNumber,
   readExpandedItems,
   readSelectedItem,
+  readState,
   renderText,
   resolve,
   resolveScalarFloat,
@@ -47,7 +48,9 @@ import { registeredCharts } from '../chartLowering.js';
 import { trustedHtml } from '../trustedTypes.js';
 
 import { imageAspectClass, toneVar, trendSentiment } from '../classNames.js';
-import type { RenderContext } from '../context.js';
+import { runAction, type RenderContext } from '../context.js';
+import { DrawingManipulationControl } from '../DrawingManipulationControl.js';
+import { snapshotChannels, updatesToAction } from '../drawingManipulationModel.js';
 import { drawingSvg } from '../drawingSvg.js';
 import { mathMl } from '../mathMl.js';
 import { CODE_HIGHLIGHT_TIER, codeHighlight } from '../codeHighlight.js';
@@ -175,15 +178,36 @@ export const renderDisplay = <TMsg,>(
     case 'Sparkline':
       return renderSparkline(ctx, display.spec);
 
-    case 'Drawing':
+    case 'Drawing': {
       // Phase 525 — first-party inline SVG from the canonical builder (the ONE
       // serialisation the string server renderer also emits, so the class sets
       // are parity by construction). Rides dangerouslySetInnerHTML like Markdown.
+      const spec = display.spec;
+      const svgHtml = drawingSvg(ctx.sources, spec);
+      const manip = spec.manipulation;
+      if (manip === undefined) {
+        return <div dangerouslySetInnerHTML={{ __html: trustedHtml(svgHtml) }} />;
+      }
+      const rawTitle = spec.title !== undefined ? renderText(ctx.sources, spec.title) : '';
+      const ariaLabel = rawTitle.trim() !== '' ? rawTitle : 'Interactive drawing';
+      const readNum = (key: string): number | undefined => {
+        const raw = readState(ctx.sources, key);
+        return typeof raw === 'number' && Number.isFinite(raw) ? raw : undefined;
+      };
       return (
-        <div
-          dangerouslySetInnerHTML={{ __html: trustedHtml(drawingSvg(ctx.sources, display.spec)) }}
+        <DrawingManipulationControl
+          spec={spec}
+          manipulation={manip}
+          ariaLabel={ariaLabel}
+          svgHtml={svgHtml}
+          readCurrent={() => snapshotChannels(manip, readNum)}
+          dispatchUpdates={(updates) => {
+            const action = updatesToAction<TMsg>(updates);
+            if (action !== undefined) runAction(ctx, action);
+          }}
         />
       );
+    }
 
     case 'LabelValueRow':
       return renderLabelValueRow(ctx, parentNodeId, state, display.spec);

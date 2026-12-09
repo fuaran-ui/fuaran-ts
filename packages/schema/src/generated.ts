@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = '85f110c35a5f4085ce7fcf602e704e6179c21a4e7302e43332229e0a379d1548';
+export const IDL_SHA256 = 'c7418611785f4c0aa3a411c89934c1ad503c627178ffe7fb0777903005a0b35c';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -94,6 +94,10 @@ const T_union_Binding_int = {
   args: [T_int],
 } as const satisfies IdlType;
 const T_record_StaticRows = { $type: 'record', name: 'StaticRows' } as const satisfies IdlType;
+const T_record_DrawingManipulation = {
+  $type: 'record',
+  name: 'DrawingManipulation',
+} as const satisfies IdlType;
 const T_union_Shape = { $type: 'union', name: 'Shape', args: [] } as const satisfies IdlType;
 const T_list_union_Shape = { $type: 'list', of: T_union_Shape } as const satisfies IdlType;
 const T_record_DrawStyle = { $type: 'record', name: 'DrawStyle' } as const satisfies IdlType;
@@ -277,6 +281,10 @@ const T_union_Binding_json = {
 const T_enum_CompareOp = { $type: 'enum', name: 'CompareOp' } as const satisfies IdlType;
 const T_enum_HashStrictness = { $type: 'enum', name: 'HashStrictness' } as const satisfies IdlType;
 const T_enum_TextAnchor = { $type: 'enum', name: 'TextAnchor' } as const satisfies IdlType;
+const T_record_DrawingAxisBinding = {
+  $type: 'record',
+  name: 'DrawingAxisBinding',
+} as const satisfies IdlType;
 const T_enum_DeterminismSource = {
   $type: 'enum',
   name: 'DeterminismSource',
@@ -791,6 +799,7 @@ export const KIND_FIELDS = {
   ],
   Drawing: [
     { name: 'description', opt: 'optional', type: T_union_TextSource },
+    { name: 'manipulation', opt: 'optional', type: T_record_DrawingManipulation },
     { name: 'shapes', opt: 'required', type: T_list_union_Shape },
     { name: 'style', opt: 'required', type: T_record_DrawStyle },
     { name: 'title', opt: 'optional', type: T_union_TextSource },
@@ -1300,6 +1309,22 @@ export const RECORD_FIELDS = {
     { name: 'strokeWidth', opt: 'optional', type: T_union_Binding_float },
     { name: 'textAnchor', opt: 'optional', type: T_enum_TextAnchor },
     { name: 'tip', opt: 'optional', type: T_union_TextSource },
+  ],
+  DrawingAxisBinding: [
+    { name: 'initial', opt: 'optional', type: T_float },
+    { name: 'max', opt: 'optional', type: T_float },
+    { name: 'min', opt: 'optional', type: T_float },
+    { name: 'sensitivity', opt: 'optional', type: T_float },
+    { name: 'stateKey', opt: 'required', type: T_str },
+    { name: 'step', opt: 'optional', type: T_float },
+  ],
+  DrawingManipulation: [
+    { name: 'panX', opt: 'optional', type: T_record_DrawingAxisBinding },
+    { name: 'panY', opt: 'optional', type: T_record_DrawingAxisBinding },
+    { name: 'reset', opt: 'omitDefault', type: T_bool, dflt: { $type: 'bool', value: false } },
+    { name: 'x', opt: 'optional', type: T_record_DrawingAxisBinding },
+    { name: 'y', opt: 'optional', type: T_record_DrawingAxisBinding },
+    { name: 'zoom', opt: 'optional', type: T_record_DrawingAxisBinding },
   ],
   EffectClass: [
     { name: 'determinism', opt: 'required', type: T_enum_DeterminismSource },
