@@ -38,6 +38,7 @@ import {
   type CurveScale,
   defaults,
   projectSelectionField,
+  MAX_DRAWING_HANDLES,
   MAX_EXPR_NODES,
   MAX_NODES,
   MAX_NODE_DEPTH,
@@ -115,6 +116,7 @@ import type {
   DrawPoint,
   DrawStyle,
   DrawingAxisBinding,
+  DrawingHandle,
   DrawingManipulation,
   Shape,
   ViewBox,
@@ -5090,6 +5092,7 @@ const dialect = (() => {
         DefaultSort: decodeDefaultSort,
         DrawStyle: decodeDrawStyle,
         DrawingAxisBinding: decodeDrawingAxisBinding(false),
+        DrawingHandle: decodeDrawingHandle,
         DrawingManipulation: decodeDrawingManipulation,
         EffectClass: decodeEffectClass,
         FilterSpec: decodeFilterSpec,
@@ -6018,7 +6021,229 @@ const decodeDrawingManipulation: Decoder<DrawingManipulation> = (w, path, j) => 
   });
 };
 
-const decodeDrawingSpec = specDecoder('Drawing');
+const decodeHandleBounds: Decoder<readonly [number, number]> = (w, path, j) => {
+  const fo = requireObject(w, path, j);
+  if (!fo.ok) return fo;
+  const f = fo.value;
+  const mn = reqField(w, path, f, 'min', 'RangePair min finite number', requireFiniteAxisParam);
+  const mx = reqField(w, path, f, 'max', 'RangePair max finite number', requireFiniteAxisParam);
+  if (!mn.ok || !mx.ok) return failed(mn, mx);
+  if (mn.value > mx.value) {
+    return wrongType(path, `ordered bounds (min <= max; got [${mn.value}, ${mx.value}])`);
+  }
+  return readAgainst(j, RECORD_FIELDS.RangePair, ok([mn.value, mx.value] as const));
+};
+
+const validateHandleStateKey = (path: string, r: R<string | undefined>): R<string | undefined> => {
+  if (!r.ok || r.value === undefined) return r;
+  if (r.value.trim() === '') return wrongType(path, 'a non-empty stateKey string');
+  if (r.value.startsWith(HOST_RESERVED_PREFIX)) {
+    return wrongType(path, "a stateKey outside the host-reserved 'host.' prefix");
+  }
+  return r;
+};
+
+const decodeDrawingHandle: Decoder<DrawingHandle> = (w, path, j) => {
+  const fo = requireObject(w, path, j);
+  if (!fo.ok) return fo;
+  const f = fo.value;
+
+  const idRaw = reqField(w, path, f, 'id', 'DrawingHandle id string', requireString);
+  const id: R<string> = !idRaw.ok
+    ? idRaw
+    : idRaw.value.trim() === ''
+      ? wrongType(`${path}.id`, 'a non-empty handle id string')
+      : idRaw;
+
+  const label = reqField(w, path, f, 'label', 'DrawingHandle label TextSource', decodeTextSource);
+  const xStateKey = validateHandleStateKey(
+    `${path}.xStateKey`,
+    optField(w, path, f, 'xStateKey', requireString),
+  );
+  const yStateKey = validateHandleStateKey(
+    `${path}.yStateKey`,
+    optField(w, path, f, 'yStateKey', requireString),
+  );
+  const x = optField(w, path, f, 'x', requireFiniteAxisParam);
+  const y = optField(w, path, f, 'y', requireFiniteAxisParam);
+  const xBounds = optField(w, path, f, 'xBounds', decodeHandleBounds);
+  const yBounds = optField(w, path, f, 'yBounds', decodeHandleBounds);
+  const stepRaw = optField(w, path, f, 'step', requireFiniteAxisParam);
+  const step: R<number | undefined> =
+    stepRaw.ok && stepRaw.value !== undefined && stepRaw.value <= 0
+      ? wrongType(`${path}.step`, 'a finite strictly-positive step (> 0)')
+      : stepRaw;
+  const hitRadiusRaw = optField(w, path, f, 'hitRadius', requireFiniteAxisParam);
+  const hitRadius: R<number | undefined> =
+    hitRadiusRaw.ok && hitRadiusRaw.value !== undefined && hitRadiusRaw.value <= 0
+      ? wrongType(`${path}.hitRadius`, 'a finite strictly-positive hitRadius (> 0)')
+      : hitRadiusRaw;
+
+  if (
+    !id.ok ||
+    !label.ok ||
+    !xStateKey.ok ||
+    !yStateKey.ok ||
+    !x.ok ||
+    !y.ok ||
+    !xBounds.ok ||
+    !yBounds.ok ||
+    !step.ok ||
+    !hitRadius.ok
+  ) {
+    return failed(id, label, xStateKey, yStateKey, x, y, xBounds, yBounds, step, hitRadius);
+  }
+
+  if (xStateKey.value === undefined && yStateKey.value === undefined) {
+    return wrongType(path, "at least one bound axis ('xStateKey' or 'yStateKey') on DrawingHandle");
+  }
+
+  if (
+    xStateKey.value !== undefined &&
+    yStateKey.value !== undefined &&
+    xStateKey.value === yStateKey.value
+  ) {
+    return wrongType(
+      `${path}.yStateKey`,
+      `a distinct stateKey for yStateKey ('${yStateKey.value}' is already bound by 'xStateKey')`,
+    );
+  }
+
+  if (
+    x.value !== undefined &&
+    xBounds.value !== undefined &&
+    (x.value < xBounds.value[0] || x.value > xBounds.value[1])
+  ) {
+    return wrongType(
+      `${path}.x`,
+      `an x coordinate within xBounds [${xBounds.value[0]}, ${xBounds.value[1]}]`,
+    );
+  }
+
+  if (
+    y.value !== undefined &&
+    yBounds.value !== undefined &&
+    (y.value < yBounds.value[0] || y.value > yBounds.value[1])
+  ) {
+    return wrongType(
+      `${path}.y`,
+      `a y coordinate within yBounds [${yBounds.value[0]}, ${yBounds.value[1]}]`,
+    );
+  }
+
+  return readAgainst(
+    j,
+    RECORD_FIELDS.DrawingHandle,
+    ok({
+      id: id.value,
+      label: label.value,
+      ...(xStateKey.value !== undefined ? { xStateKey: xStateKey.value } : {}),
+      ...(yStateKey.value !== undefined ? { yStateKey: yStateKey.value } : {}),
+      ...(x.value !== undefined ? { x: x.value } : {}),
+      ...(y.value !== undefined ? { y: y.value } : {}),
+      ...(xBounds.value !== undefined ? { xBounds: xBounds.value } : {}),
+      ...(yBounds.value !== undefined ? { yBounds: yBounds.value } : {}),
+      ...(step.value !== undefined ? { step: step.value } : {}),
+      ...(hitRadius.value !== undefined ? { hitRadius: hitRadius.value } : {}),
+    }),
+  );
+};
+
+const decodeDrawingHandles: Decoder<readonly DrawingHandle[]> = (w, path, j) => {
+  const arr = requireArray(w, path, j);
+  if (!arr.ok) return arr;
+  if (arr.value.length > MAX_DRAWING_HANDLES) {
+    return wrongType(path, `at most ${MAX_DRAWING_HANDLES} handles (got ${arr.value.length})`);
+  }
+
+  const decoded: DrawingHandle[] = [];
+  const failures: R<unknown>[] = [];
+  for (let i = 0; i < arr.value.length; i++) {
+    const r = decodeDrawingHandle(w, `${path}[${i}]`, arr.value[i] as JsonAst);
+    if (r.ok) decoded.push(r.value);
+    else failures.push(r);
+  }
+  if (failures.length > 0) return failed(...failures);
+
+  const seenIds = new Set<string>();
+  const seenKeys = new Map<string, string>();
+  for (let i = 0; i < decoded.length; i++) {
+    const h = decoded[i]!;
+    if (seenIds.has(h.id)) {
+      return wrongType(
+        `${path}[${i}].id`,
+        `a unique handle id within DrawingSpec.handles ('${h.id}' is duplicated)`,
+      );
+    }
+    seenIds.add(h.id);
+
+    if (h.xStateKey !== undefined) {
+      const prev = seenKeys.get(h.xStateKey);
+      if (prev !== undefined) {
+        return wrongType(
+          `${path}[${i}].xStateKey`,
+          `a unique stateKey across handles ('${h.xStateKey}' is already bound by ${prev})`,
+        );
+      }
+      seenKeys.set(h.xStateKey, `handles[${i}].xStateKey`);
+    }
+    if (h.yStateKey !== undefined) {
+      const prev = seenKeys.get(h.yStateKey);
+      if (prev !== undefined) {
+        return wrongType(
+          `${path}[${i}].yStateKey`,
+          `a unique stateKey across handles ('${h.yStateKey}' is already bound by ${prev})`,
+        );
+      }
+      seenKeys.set(h.yStateKey, `handles[${i}].yStateKey`);
+    }
+  }
+
+  return ok(decoded);
+};
+
+const decodeDrawingSpec = specDecoder(
+  'Drawing',
+  { handles: { dec: decodeDrawingHandles } },
+  (spec, _w, path) => {
+    if (spec.manipulation !== undefined && spec.handles.length > 0) {
+      const m = spec.manipulation;
+      const manipKeys = new Map<string, string>();
+      const mChannels: readonly (readonly [string, DrawingAxisBinding | undefined])[] = [
+        ['x', m.x],
+        ['y', m.y],
+        ['panX', m.panX],
+        ['panY', m.panY],
+        ['zoom', m.zoom],
+      ];
+      for (const [name, binding] of mChannels) {
+        if (binding !== undefined) manipKeys.set(binding.stateKey, name);
+      }
+      for (let i = 0; i < spec.handles.length; i++) {
+        const h = spec.handles[i]!;
+        if (h.xStateKey !== undefined) {
+          const ch = manipKeys.get(h.xStateKey);
+          if (ch !== undefined) {
+            return wrongType(
+              `${path}.handles[${i}].xStateKey`,
+              `a stateKey disjoint from DrawingSpec.manipulation ('${h.xStateKey}' is already bound by manipulation.${ch})`,
+            );
+          }
+        }
+        if (h.yStateKey !== undefined) {
+          const ch = manipKeys.get(h.yStateKey);
+          if (ch !== undefined) {
+            return wrongType(
+              `${path}.handles[${i}].yStateKey`,
+              `a stateKey disjoint from DrawingSpec.manipulation ('${h.yStateKey}' is already bound by manipulation.${ch})`,
+            );
+          }
+        }
+      }
+    }
+    return ok(spec);
+  },
+);
 
 // ─── `$type` dispatch (WIRE_FORMAT.md §3.2) ───────────────────────────────────
 //

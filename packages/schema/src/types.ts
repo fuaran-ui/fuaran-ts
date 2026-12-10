@@ -2254,6 +2254,14 @@ export type Shape =
     };
 
 /**
+ * Phase 3077 — one declarative 2D draggable control point in `viewBox` user
+ * space on `DrawingSpec.handles`. Binds at least one of `xStateKey` or
+ * `yStateKey` to a reactive numeric `State` key; every drag or keyboard nudge
+ * dispatches strictly through `Action.SetState` / `Action.Chain`.
+ */
+export interface DrawingHandle extends IdlRecord<'DrawingHandle'> {}
+
+/**
  * Phase 3076 — one declarative 2D delta- or factor-driven numeric channel
  * bound to a reactive `State` key on `DrawingSpec.manipulation`.
  */
@@ -3324,6 +3332,7 @@ export interface RecordTypes<TMsg> {
   readonly DrawPoint: DrawPoint;
   readonly DrawStyle: DrawStyle;
   readonly DrawingAxisBinding: DrawingAxisBinding;
+  readonly DrawingHandle: DrawingHandle;
   readonly DrawingManipulation: DrawingManipulation;
   readonly EffectClass: EffectClass;
   readonly FieldRule: FieldRule;

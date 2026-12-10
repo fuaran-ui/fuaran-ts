@@ -220,6 +220,29 @@ export {
   type KeyOutcome,
   type ManipulationRect,
 } from './drawingManipulationModel.js';
+// Phase 3077 — pure 2D draggable handle math for `DrawingSpec.handles`.
+export {
+  accessibleHandleHitRadius,
+  dragHandleUpdates,
+  effectiveHandleHitRadius,
+  effectiveHandleStep,
+  effectiveXBounds,
+  effectiveYBounds,
+  handleAriaAttributes,
+  handleAriaKeyShortcuts,
+  handleKeyIntent,
+  hasExplicitHandleBaseline,
+  hitTestHandlesClient,
+  hitTestHandlesViewBox,
+  homeResetHandleUpdates,
+  moveHandleToViewBoxUpdates,
+  resolveHandleBaselineX,
+  resolveHandleBaselineY,
+  resolveHandleCoords,
+  snapshotHandles,
+  type HandleAria,
+  type HandleKeyOutcome,
+} from './drawingHandlesModel.js';
 // Phase 2755 — the curve control's model, shared with renderer-server's SSR floor.
 export {
   curveFigure,

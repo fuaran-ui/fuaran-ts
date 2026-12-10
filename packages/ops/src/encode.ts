@@ -1309,6 +1309,7 @@ const encDialect = (() => {
         DefaultSort: defaultSortJson as Enc,
         DrawStyle: drawStyle as Enc,
         DrawingAxisBinding: drawingAxisBinding as Enc,
+        DrawingHandle: drawingHandle as Enc,
         DrawingManipulation: drawingManipulation as Enc,
         EffectClass: effectClass as Enc,
         FilterSpec: filterSpec as Enc,
@@ -1317,6 +1318,7 @@ const encDialect = (() => {
         MapMarker: mapMarker as Enc,
         MetricComparison: metricComparison as Enc,
         MarkdownCitation: markdownCitation as Enc,
+        RangePair: rangePair as Enc,
         SelectOption: selectOption as Enc,
         SelectOptionGroup: selectOptionGroup as Enc,
         SrcSetEntry: srcSetEntry as Enc,
@@ -1718,7 +1720,14 @@ const shape = (sh: Shape): string => {
   }
 };
 
+const rangePair = (p: readonly [number, number]): string =>
+  jObject([
+    ['max', num(p[1])],
+    ['min', num(p[0])],
+  ]);
+
 const drawingAxisBinding = recordEncoder('DrawingAxisBinding');
+const drawingHandle = recordEncoder('DrawingHandle');
 const drawingManipulation = recordEncoder('DrawingManipulation');
 
 const drawingSpec = specEncoder('Drawing');

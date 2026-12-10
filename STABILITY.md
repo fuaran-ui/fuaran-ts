@@ -3218,6 +3218,36 @@ _Unreleased: rides the standing untagged draft versions; no `package.json` versi
 - **Conformance (`@fuaran-ui/conformance`).** Bundled corpus snapshot synced to `ec1a8a2` (2 valid and 11 reject
   `drawing-manipulation` fixtures).
 
+### Unreleased — declarative 2D `DrawingSpec.handles` slot across schema, codec, validator, and renderers (Phase 3077; additive)
+
+_Unreleased: rides the standing untagged draft versions; no `package.json` version number moves._
+
+- **Schema (`@fuaran-ui/schema`).** Regenerated IDL layer (`packages/schema/src/generated.ts`, `IDL_SHA256 = 980d5455...`)
+  adds non-discriminated record `DrawingHandle` and omit-default `DrawingSpec.handles: readonly DrawingHandle[]`
+  (bounded at `MAX_DRAWING_HANDLES = 64`), strictly omitted on the wire when empty so all seven pre-existing
+  `drawing-*.json` fixtures remain byte-for-byte identical. `defaults` gains `drawingHandle` and updates `drawing` with
+  `handles: []`.
+- **Codec (`@fuaran-ui/ops`).** `decodeNode` enforces all 14 Phase 3077 wire rejection rules (R3/R4/R6–R10: blank or
+  duplicate `id`, omitted bound axes, blank or `host.`-prefixed `xStateKey`/`yStateKey`, non-finite coordinates/bounds,
+  inverted `xBounds`/`yBounds`, out-of-bounds `x`/`y`, non-positive `step`/`hitRadius`, `handles.length > 64`,
+  same-handle/cross-handle duplicate `stateKey`, and cross-slot `manipulation`/`handles` state-key collision) with
+  `WRONG_TYPE` at the canonical JSONPaths. `encodeNode` encodes `DrawingHandle` and `RangePair` canonically and omits
+  `handles` when `[]`.
+- **Authoring & validation (`@fuaran-ui/ui`).** `fuaran` gains `drawingHandle`, `withHandles`, and `handles?` on
+  `DrawingOptions`. `preEmitValidate` enforces `FUARAN190`–`FUARAN198` (registered in `PRE_EMIT_FUARAN_CODES` and
+  `validator-coverage.json`), including cross-slot `manipulation`/`handles` state-key collision checks.
+- **Interactive & SSR renderers (`@fuaran-ui/renderer`, `@fuaran-ui/renderer-server`).** Pure 2D draggable handle math
+  lives in `drawingHandlesModel.ts` (effective bounds, baseline resolution, uniform `xMidYMid meet` coordinate
+  inversion, clamping, last-in-list hit-testing, Arrow/`Shift` 10×/`Ctrl` 0.1×/`Home` keyboard intent, and `role="slider"`
+  ARIA derivation), mounted as an aligned `<svg class="fuaran-drawing-handles-overlay"><g class="fuaran-drawing-handles">`
+  overlay inside `DrawingManipulationControl` with strict handle-over-surface hit precedence (`stopPropagation()` +
+  pointer capture) and exclusive `Action.SetState`/`Action.Chain` dispatch. `packages/renderer/css/fuaran.css` syncs
+  byte-identically to the canonical reference stylesheet (`fv1:aad124aea4f2ff95`). `@fuaran-ui/renderer-server` degrades
+  inertly — emitting byte-identical `<svg class="fuaran-drawing">` markup with zero fake `tabindex`/`role="slider"` and
+  zero `data-*` state-key disclosure.
+- **Conformance (`@fuaran-ui/conformance`).** Bundled corpus snapshot synced to `d51ef06` (3 valid and 14 reject
+  `drawing-handles` fixtures) and `host-capability-manifest.json` regenerated.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.

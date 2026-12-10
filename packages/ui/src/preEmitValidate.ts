@@ -29,11 +29,12 @@ import type {
   ColumnErased,
   ColumnType,
   DrawingAxisBinding,
+  DrawingHandle,
   DrawingSpec,
   GridSpec,
   Result,
 } from '@fuaran-ui/schema';
-import { defaults, isTimestampType } from '@fuaran-ui/schema';
+import { MAX_DRAWING_HANDLES, defaults, isTimestampType } from '@fuaran-ui/schema';
 
 import {
   ofPipeline,
@@ -345,6 +346,106 @@ export type PreEmitDefect =
       readonly nodeId: string;
       readonly width: number;
       readonly height: number;
+    }
+  /**
+   * FUARAN190 (error, Phase 3077) — `DrawingSpec.handles` declares more than
+   * `MAX_DRAWING_HANDLES` (64) handles (charter R9).
+   */
+  | {
+      readonly code: 'DRAWING_HANDLES_LIMIT_EXCEEDED';
+      readonly nodeId: string;
+      readonly count: number;
+      readonly maxHandles: number;
+    }
+  /**
+   * FUARAN191 (error, Phase 3077) — a handle in `DrawingSpec.handles` has an
+   * empty/whitespace `id` or duplicates another handle's `id` on the same
+   * drawing (charter R7).
+   */
+  | {
+      readonly code: 'DRAWING_HANDLE_ID_INVALID';
+      readonly nodeId: string;
+      readonly handleIndex: number;
+      readonly handleId: string;
+      readonly detail: string;
+    }
+  /**
+   * FUARAN192 (error, Phase 3077) — a handle in `DrawingSpec.handles` carries
+   * an empty or whitespace `TextSource.Literal` accessible `label` (charter §3.2).
+   */
+  | {
+      readonly code: 'DRAWING_HANDLE_LABEL_EMPTY';
+      readonly nodeId: string;
+      readonly handleIndex: number;
+      readonly handleId: string;
+    }
+  /**
+   * FUARAN193 (error, Phase 3077) — a handle in `DrawingSpec.handles` omits
+   * both `xStateKey` and `yStateKey`, leaving no bound coordinate axis (charter R8).
+   */
+  | {
+      readonly code: 'DRAWING_HANDLE_NO_BOUND_AXIS';
+      readonly nodeId: string;
+      readonly handleIndex: number;
+      readonly handleId: string;
+    }
+  /**
+   * FUARAN194 (error, Phase 3077) — a handle's `xStateKey` or `yStateKey` is
+   * empty/whitespace or starts with the host-reserved `'host.'` prefix (charter R8).
+   */
+  | {
+      readonly code: 'DRAWING_HANDLE_STATE_KEY_INVALID';
+      readonly nodeId: string;
+      readonly handleIndex: number;
+      readonly handleId: string;
+      readonly axis: string;
+      readonly stateKey: string;
+      readonly detail: string;
+    }
+  /**
+   * FUARAN195 (error, Phase 3077) — a handle carries non-finite `x`/`y`/bounds,
+   * `min > max`, or explicit `x`/`y` outside `xBounds`/`yBounds` (charter R3/R4).
+   */
+  | {
+      readonly code: 'DRAWING_HANDLE_BOUNDS_INVALID';
+      readonly nodeId: string;
+      readonly handleIndex: number;
+      readonly handleId: string;
+      readonly axis: string;
+      readonly detail: string;
+    }
+  /**
+   * FUARAN196 (error, Phase 3077) — a handle carries a non-finite or `<= 0`
+   * `step` or `hitRadius` (charter R3/R6).
+   */
+  | {
+      readonly code: 'DRAWING_HANDLE_PARAM_INVALID';
+      readonly nodeId: string;
+      readonly handleIndex: number;
+      readonly handleId: string;
+      readonly detail: string;
+    }
+  /**
+   * FUARAN197 (error, Phase 3077) — duplicate `stateKey` within `handles`
+   * (incl. `xStateKey === yStateKey`) or cross-slot collision between
+   * `manipulation` and `handles` on the same `DrawingSpec` (charter R10/§3.2).
+   */
+  | {
+      readonly code: 'DRAWING_HANDLE_DUPLICATE_STATE_KEY';
+      readonly nodeId: string;
+      readonly stateKey: string;
+      readonly owners: readonly string[];
+    }
+  /**
+   * FUARAN198 (error, Phase 3077) — non-empty `DrawingSpec.handles` on a
+   * drawing whose `viewBox` has non-finite components or `width <= 0` /
+   * `height <= 0` (charter §3.2).
+   */
+  | {
+      readonly code: 'DRAWING_HANDLES_VIEWBOX_DEGENERATE';
+      readonly nodeId: string;
+      readonly width: number;
+      readonly height: number;
     };
 
 /**
@@ -387,6 +488,15 @@ export const PRE_EMIT_FUARAN_CODES = {
   DRAWING_MANIPULATION_PARAM_INVALID: 'FUARAN187',
   DRAWING_MANIPULATION_DUPLICATE_STATE_KEY: 'FUARAN188',
   DRAWING_MANIPULATION_VIEWBOX_DEGENERATE: 'FUARAN189',
+  DRAWING_HANDLES_LIMIT_EXCEEDED: 'FUARAN190',
+  DRAWING_HANDLE_ID_INVALID: 'FUARAN191',
+  DRAWING_HANDLE_LABEL_EMPTY: 'FUARAN192',
+  DRAWING_HANDLE_NO_BOUND_AXIS: 'FUARAN193',
+  DRAWING_HANDLE_STATE_KEY_INVALID: 'FUARAN194',
+  DRAWING_HANDLE_BOUNDS_INVALID: 'FUARAN195',
+  DRAWING_HANDLE_PARAM_INVALID: 'FUARAN196',
+  DRAWING_HANDLE_DUPLICATE_STATE_KEY: 'FUARAN197',
+  DRAWING_HANDLES_VIEWBOX_DEGENERATE: 'FUARAN198',
 } as const satisfies { readonly [K in PreEmitDefect['code']]: `FUARAN${string}` };
 
 /** A canonical pre-emit defect code this host raises (Phase 2418). */
@@ -959,6 +1069,250 @@ function runPreEmit<TMsg>(
     }
   };
 
+  const checkDrawingHandles = (nodeId: string, spec: DrawingSpec): void => {
+    const handles = spec.handles;
+    if (handles.length === 0) return;
+
+    const vb = spec.viewBox;
+    if (
+      !Number.isFinite(vb.minX) ||
+      !Number.isFinite(vb.minY) ||
+      !Number.isFinite(vb.width) ||
+      !Number.isFinite(vb.height) ||
+      vb.width <= 0 ||
+      vb.height <= 0
+    ) {
+      defects.push({
+        code: 'DRAWING_HANDLES_VIEWBOX_DEGENERATE',
+        nodeId,
+        width: vb.width,
+        height: vb.height,
+      });
+    }
+
+    if (handles.length > MAX_DRAWING_HANDLES) {
+      defects.push({
+        code: 'DRAWING_HANDLES_LIMIT_EXCEEDED',
+        nodeId,
+        count: handles.length,
+        maxHandles: MAX_DRAWING_HANDLES,
+      });
+    }
+
+    const manipSeenKeys = new Map<string, string[]>();
+    if (spec.manipulation !== undefined) {
+      const m = spec.manipulation;
+      const mChannels: readonly (readonly [string, DrawingAxisBinding | undefined])[] = [
+        ['x', m.x],
+        ['y', m.y],
+        ['panX', m.panX],
+        ['panY', m.panY],
+        ['zoom', m.zoom],
+      ];
+      for (const [channel, b] of mChannels) {
+        if (b !== undefined && b.stateKey.trim() !== '' && !b.stateKey.startsWith('host.')) {
+          const list = manipSeenKeys.get(b.stateKey);
+          if (list !== undefined) list.push(channel);
+          else manipSeenKeys.set(b.stateKey, [channel]);
+        }
+      }
+    }
+
+    const seenIds = new Set<string>();
+    const handleSeenKeys = new Map<string, string[]>();
+
+    const recordHandleKey = (
+      idx: number,
+      h: DrawingHandle,
+      axis: string,
+      key: string | undefined,
+    ): void => {
+      if (key === undefined) return;
+      if (key.trim() === '') {
+        defects.push({
+          code: 'DRAWING_HANDLE_STATE_KEY_INVALID',
+          nodeId,
+          handleIndex: idx,
+          handleId: h.id,
+          axis,
+          stateKey: key,
+          detail: 'stateKey must be non-empty',
+        });
+      } else if (key.startsWith('host.')) {
+        defects.push({
+          code: 'DRAWING_HANDLE_STATE_KEY_INVALID',
+          nodeId,
+          handleIndex: idx,
+          handleId: h.id,
+          axis,
+          stateKey: key,
+          detail: "stateKey must not start with 'host.'",
+        });
+      } else {
+        const owner = `handles[${idx}].${axis}`;
+        const list = handleSeenKeys.get(key);
+        if (list !== undefined) list.push(owner);
+        else handleSeenKeys.set(key, [owner]);
+      }
+    };
+
+    const checkAxisBounds = (
+      idx: number,
+      h: DrawingHandle,
+      axisName: string,
+      coord: number | undefined,
+      bounds: readonly [number, number] | undefined,
+    ): void => {
+      let coordFinite = true;
+      if (coord !== undefined && !Number.isFinite(coord)) {
+        defects.push({
+          code: 'DRAWING_HANDLE_BOUNDS_INVALID',
+          nodeId,
+          handleIndex: idx,
+          handleId: h.id,
+          axis: axisName,
+          detail: `${axisName} must be a finite number`,
+        });
+        coordFinite = false;
+      }
+      if (bounds !== undefined) {
+        const [lo, hi] = bounds;
+        if (!Number.isFinite(lo) || !Number.isFinite(hi)) {
+          defects.push({
+            code: 'DRAWING_HANDLE_BOUNDS_INVALID',
+            nodeId,
+            handleIndex: idx,
+            handleId: h.id,
+            axis: axisName,
+            detail: `${axisName}Bounds min and max must be finite numbers`,
+          });
+        } else if (lo > hi) {
+          defects.push({
+            code: 'DRAWING_HANDLE_BOUNDS_INVALID',
+            nodeId,
+            handleIndex: idx,
+            handleId: h.id,
+            axis: axisName,
+            detail: `${axisName}Bounds min (${lo}) is greater than max (${hi})`,
+          });
+        } else if (coord !== undefined && coordFinite && (coord < lo || coord > hi)) {
+          defects.push({
+            code: 'DRAWING_HANDLE_BOUNDS_INVALID',
+            nodeId,
+            handleIndex: idx,
+            handleId: h.id,
+            axis: axisName,
+            detail: `${axisName} (${coord}) lies outside ${axisName}Bounds [${lo}, ${hi}]`,
+          });
+        }
+      }
+    };
+
+    for (let idx = 0; idx < handles.length; idx++) {
+      const h = handles[idx]!;
+      if (h.id.trim() === '') {
+        defects.push({
+          code: 'DRAWING_HANDLE_ID_INVALID',
+          nodeId,
+          handleIndex: idx,
+          handleId: h.id,
+          detail: 'handle id must be non-empty',
+        });
+      } else if (seenIds.has(h.id)) {
+        defects.push({
+          code: 'DRAWING_HANDLE_ID_INVALID',
+          nodeId,
+          handleIndex: idx,
+          handleId: h.id,
+          detail: 'duplicate handle id on drawing',
+        });
+      } else {
+        seenIds.add(h.id);
+      }
+
+      if (h.label.kind === 'Literal' && h.label.value.trim() === '') {
+        defects.push({
+          code: 'DRAWING_HANDLE_LABEL_EMPTY',
+          nodeId,
+          handleIndex: idx,
+          handleId: h.id,
+        });
+      }
+
+      if (h.xStateKey === undefined && h.yStateKey === undefined) {
+        defects.push({
+          code: 'DRAWING_HANDLE_NO_BOUND_AXIS',
+          nodeId,
+          handleIndex: idx,
+          handleId: h.id,
+        });
+      }
+
+      recordHandleKey(idx, h, 'xStateKey', h.xStateKey);
+      recordHandleKey(idx, h, 'yStateKey', h.yStateKey);
+
+      checkAxisBounds(idx, h, 'x', h.x, h.xBounds);
+      checkAxisBounds(idx, h, 'y', h.y, h.yBounds);
+
+      if (h.step !== undefined) {
+        if (!Number.isFinite(h.step)) {
+          defects.push({
+            code: 'DRAWING_HANDLE_PARAM_INVALID',
+            nodeId,
+            handleIndex: idx,
+            handleId: h.id,
+            detail: 'step must be a finite strictly positive number',
+          });
+        } else if (h.step <= 0) {
+          defects.push({
+            code: 'DRAWING_HANDLE_PARAM_INVALID',
+            nodeId,
+            handleIndex: idx,
+            handleId: h.id,
+            detail: `step (${h.step}) must be strictly positive`,
+          });
+        }
+      }
+
+      if (h.hitRadius !== undefined) {
+        if (!Number.isFinite(h.hitRadius)) {
+          defects.push({
+            code: 'DRAWING_HANDLE_PARAM_INVALID',
+            nodeId,
+            handleIndex: idx,
+            handleId: h.id,
+            detail: 'hitRadius must be a finite strictly positive number',
+          });
+        } else if (h.hitRadius <= 0) {
+          defects.push({
+            code: 'DRAWING_HANDLE_PARAM_INVALID',
+            nodeId,
+            handleIndex: idx,
+            handleId: h.id,
+            detail: `hitRadius (${h.hitRadius}) must be strictly positive`,
+          });
+        }
+      }
+    }
+
+    for (const [stateKey, hOwners] of handleSeenKeys) {
+      const mChannels = manipSeenKeys.get(stateKey);
+      const allOwners: string[] = [];
+      if (mChannels !== undefined) {
+        for (const ch of mChannels) allOwners.push(`manipulation.${ch}`);
+      }
+      for (const hOwner of hOwners) allOwners.push(hOwner);
+      if (allOwners.length > 1) {
+        defects.push({
+          code: 'DRAWING_HANDLE_DUPLICATE_STATE_KEY',
+          nodeId,
+          stateKey,
+          owners: allOwners,
+        });
+      }
+    }
+  };
+
   const walk = (n: Node<TMsg>): void => {
     visitedNodes.set(n, n.id);
 
@@ -1054,6 +1408,7 @@ function runPreEmit<TMsg>(
         // A leaf for tree-walk purposes (form fields / columns are not Nodes).
         if (k.display.kind === 'Drawing') {
           checkDrawingManipulation(n.id, k.display.spec);
+          checkDrawingHandles(n.id, k.display.spec);
         }
         break;
       case 'Visualisation': {

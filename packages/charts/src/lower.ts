@@ -194,6 +194,7 @@ const refusalDrawing = (spec: ChartLowerSpec, series: number, limit: number): Dr
   viewBox: { minX: 0.0, minY: 0.0, width: W, height: H },
   shapes: [],
   style: {},
+  handles: [],
   ...(spec.title !== undefined ? { title: spec.title } : {}),
   description: literal(`Chart not rendered: ${series} series exceeds the limit of ${limit}.`),
 });
@@ -2410,6 +2411,7 @@ const lowerSeries = (
     viewBox: { minX: 0.0, minY: 0.0, width: W, height: H },
     shapes,
     style: {},
+    handles: [],
     ...(spec.title !== undefined ? { title: spec.title } : {}),
     ...(accessibleSummary !== undefined ? { description: literal(accessibleSummary) } : {}),
   };

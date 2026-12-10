@@ -23,6 +23,7 @@ const drawing = (title?: string, description?: string): DrawingSpec => ({
   viewBox: { minX: 0.0, minY: 0.0, width: 200.0, height: 100.0 },
   shapes: [],
   style: {},
+  handles: [],
   ...(title !== undefined ? { title: literal(title) } : {}),
   ...(description !== undefined ? { description: literal(description) } : {}),
 });

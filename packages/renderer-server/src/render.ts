@@ -1123,10 +1123,10 @@ const renderDisplay = (
     case 'Drawing':
       // Phase 525 — the SAME canonical SVG string the client emits (so the
       // class sets are parity by construction), inserted raw like Markdown.
-      // Phase 3076 — `spec.manipulation` is intentionally ignored on SSR:
-      // static markup emits the exact canonical `<svg class="fuaran-drawing">`
-      // with zero fake `tabindex`/`role`/listeners and zero `data-*` state-key
-      // disclosure (charter §5.1).
+      // Phases 3076–3077 — `spec.manipulation` and `spec.handles` are
+      // intentionally ignored on SSR: static markup emits the exact canonical
+      // `<svg class="fuaran-drawing">` with zero fake `tabindex`/`role`/listeners
+      // and zero `data-*` state-key disclosure (charter §5.1).
       return el('div', [], drawingSvg(ctx.sources, display.spec));
 
     case 'LabelValueRow':

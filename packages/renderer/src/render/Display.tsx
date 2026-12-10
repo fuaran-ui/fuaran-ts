@@ -185,7 +185,8 @@ export const renderDisplay = <TMsg,>(
       const spec = display.spec;
       const svgHtml = drawingSvg(ctx.sources, spec);
       const manip = spec.manipulation;
-      if (manip === undefined) {
+      const handles = spec.handles;
+      if (manip === undefined && handles.length === 0) {
         return <div dangerouslySetInnerHTML={{ __html: trustedHtml(svgHtml) }} />;
       }
       const rawTitle = spec.title !== undefined ? renderText(ctx.sources, spec.title) : '';
@@ -194,13 +195,19 @@ export const renderDisplay = <TMsg,>(
         const raw = readState(ctx.sources, key);
         return typeof raw === 'number' && Number.isFinite(raw) ? raw : undefined;
       };
+      const resolvedHandles = handles.map((handle) => ({
+        handle,
+        label: renderText(ctx.sources, handle.label),
+      }));
       return (
         <DrawingManipulationControl
           spec={spec}
-          manipulation={manip}
+          {...(manip !== undefined ? { manipulation: manip } : {})}
+          handles={resolvedHandles}
           ariaLabel={ariaLabel}
           svgHtml={svgHtml}
-          readCurrent={() => snapshotChannels(manip, readNum)}
+          readNum={readNum}
+          {...(manip !== undefined ? { readCurrent: () => snapshotChannels(manip, readNum) } : {})}
           dispatchUpdates={(updates) => {
             const action = updatesToAction<TMsg>(updates);
             if (action !== undefined) runAction(ctx, action);

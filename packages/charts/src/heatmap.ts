@@ -245,6 +245,7 @@ const refusalDrawing = (spec: ChartLowerSpec, atLeast: number): DrawingSpec => (
   viewBox: { minX: 0.0, minY: 0.0, width: W, height: H },
   shapes: [],
   style: {},
+  handles: [],
   ...(spec.title !== undefined ? { title: spec.title } : {}),
   description: literal(
     `Chart not rendered: at least ${atLeast} data points exceeds the limit of ${MAX_HEATMAP_CELLS} per series.`,
@@ -564,6 +565,7 @@ const drawHeatmap = (spec: ChartLowerSpec, grid: HeatmapGrid): DrawingSpec => {
       ...subtitleShapes,
     ],
     style: {},
+    handles: [],
     ...(spec.title !== undefined ? { title: spec.title } : {}),
     description: literal(
       clampText(SUMMARY_MAX_CHARS, clauses.join(SUMMARY_CLAUSE_SEPARATOR) + '.'),

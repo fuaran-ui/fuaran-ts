@@ -128,6 +128,7 @@ const hostileDrawing: DrawingSpec = {
   viewBox: { minX: 0.0, minY: 0.0, width: 200.0, height: 100.0 },
   shapes: [],
   style: {},
+  handles: [],
   title: literal('Revenue & "growth" <script>alert(1)</script>'),
   description: literal("<meta http-equiv=refresh> and <link rel=stylesheet> '"),
 };

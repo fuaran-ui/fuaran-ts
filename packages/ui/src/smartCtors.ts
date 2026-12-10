@@ -57,6 +57,7 @@ import type {
   DateTimeVariant,
   DrawStyle,
   DrawingAxisBinding,
+  DrawingHandle,
   DrawingManipulation,
   DrawingSpec,
   EffectClass,
@@ -1603,7 +1604,7 @@ export interface SparklineOptions {
   readonly source: readonly number[] | Binding<readonly number[]>;
 }
 
-/** Phase 3076 — options for `fuaran.drawing`. */
+/** Phase 3076–3077 — options for `fuaran.drawing`. */
 export interface DrawingOptions {
   readonly id: NodeId | string;
   readonly viewBox: ViewBox;
@@ -1611,6 +1612,7 @@ export interface DrawingOptions {
   readonly style?: DrawStyle;
   readonly title?: TextInput;
   readonly description?: TextInput;
+  readonly handles?: readonly DrawingHandle[];
   readonly manipulation?: DrawingManipulation;
 }
 
@@ -2530,7 +2532,7 @@ export const fuaran = {
       display: { kind: 'Sparkline', spec: { source: numberArrayBinding(o.source) } },
     });
   },
-  /** Phase 3076 — construct a `Drawing` node with optional declarative 2D manipulation. */
+  /** Phase 3076–3077 — construct a `Drawing` node with optional declarative 2D manipulation and handles. */
   drawing<TMsg>(o: DrawingOptions): Node<TMsg> {
     return buildNode(o.id, {
       kind: 'Display',
@@ -2540,6 +2542,7 @@ export const fuaran = {
           viewBox: o.viewBox,
           shapes: o.shapes ?? [],
           style: o.style ?? defaults.drawStyle,
+          handles: o.handles ?? [],
           ...(o.title !== undefined ? { title: text(o.title) } : {}),
           ...(o.description !== undefined ? { description: text(o.description) } : {}),
           ...(o.manipulation !== undefined ? { manipulation: o.manipulation } : {}),
@@ -2557,6 +2560,17 @@ export const fuaran = {
   ): DrawingAxisBinding {
     return overrides === undefined ? { stateKey } : { stateKey, ...overrides };
   },
+  /** Phase 3077 — construct a `DrawingHandle` with `id`, accessible `label`, and optional axis/bound overrides. */
+  drawingHandle(
+    id: string,
+    label: TextInput,
+    overrides?: Omit<DrawingHandle, 'id' | 'label'>,
+  ): DrawingHandle {
+    const resolvedLabel = text(label);
+    return overrides === undefined
+      ? { id, label: resolvedLabel }
+      : { id, label: resolvedLabel, ...overrides };
+  },
   /** Phase 3076 — attach declarative 2D manipulation to a `Drawing` node. */
   withManipulation<TMsg>(manipulation: DrawingManipulation, target: Node<TMsg>): Node<TMsg> {
     if (target.kind.kind !== 'Display' || target.kind.display.kind !== 'Drawing') return target;
@@ -2567,6 +2581,20 @@ export const fuaran = {
         display: {
           kind: 'Drawing',
           spec: { ...target.kind.display.spec, manipulation },
+        },
+      },
+    };
+  },
+  /** Phase 3077 — attach declarative 2D draggable handles to a `Drawing` node. */
+  withHandles<TMsg>(handles: readonly DrawingHandle[], target: Node<TMsg>): Node<TMsg> {
+    if (target.kind.kind !== 'Display' || target.kind.display.kind !== 'Drawing') return target;
+    return {
+      ...target,
+      kind: {
+        kind: 'Display',
+        display: {
+          kind: 'Drawing',
+          spec: { ...target.kind.display.spec, handles },
         },
       },
     };

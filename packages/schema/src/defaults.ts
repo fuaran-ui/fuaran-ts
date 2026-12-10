@@ -40,6 +40,7 @@ import type {
   DisclosureSpec,
   DrawStyle,
   DrawingAxisBinding,
+  DrawingHandle,
   DrawingManipulation,
   DrawingSpec,
   ErrorBoundarySpec,
@@ -228,19 +229,24 @@ const badge: BadgeSpec = { label: emptyLiteral, variant: 'Neutral' };
 
 const sparkline: SparklineSpec = { source: noBinding<readonly number[]>() };
 
+/** Phase 3077 — bounded ceiling on `DrawingSpec.handles` (charter §2.3, R9). */
+export const MAX_DRAWING_HANDLES = 64;
+
 const drawStyle: DrawStyle = {};
 
 const drawingAxisBinding = (stateKey: string): DrawingAxisBinding => ({ stateKey });
+
+const drawingHandle = (id: string, label: TextSource): DrawingHandle => ({ id, label });
 
 const drawingManipulation: DrawingManipulation = recordDefaults(
   'DrawingManipulation',
 ) as unknown as DrawingManipulation;
 
-const drawing: DrawingSpec = {
+const drawing: DrawingSpec = withDefaults('Drawing', {
   viewBox: { minX: 0, minY: 0, width: 1, height: 1 },
   shapes: [],
   style: drawStyle,
-};
+});
 
 const skeleton: SkeletonSpec = { rows: 3 };
 
@@ -448,6 +454,7 @@ export const defaults = {
   sparkline,
   drawStyle,
   drawingAxisBinding,
+  drawingHandle,
   drawingManipulation,
   drawing,
   skeleton,

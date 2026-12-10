@@ -124,6 +124,7 @@ export const tryLowerSparkline = (series: readonly number[]): DrawingSpec | null
     viewBox: SPARKLINE_VIEW_BOX,
     shapes: [polyline(points, styleStroke(INK, SPARKLINE_STROKE_WIDTH))],
     style: {},
+    handles: [],
     // No `title` / `description`: a sparkline carries no spec to generate an
     // accessible summary from, so it carries no accessible name of its own. The
     // absence is part of the pinned contract, not an omission — see the golden

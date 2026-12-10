@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = 'c7418611785f4c0aa3a411c89934c1ad503c627178ffe7fb0777903005a0b35c';
+export const IDL_SHA256 = '980d545575d68dbcb2a7677ee9a188ce92c3c7481ac8bbbfc39317bf123363f5';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -94,6 +94,14 @@ const T_union_Binding_int = {
   args: [T_int],
 } as const satisfies IdlType;
 const T_record_StaticRows = { $type: 'record', name: 'StaticRows' } as const satisfies IdlType;
+const T_record_DrawingHandle = {
+  $type: 'record',
+  name: 'DrawingHandle',
+} as const satisfies IdlType;
+const T_list_record_DrawingHandle = {
+  $type: 'list',
+  of: T_record_DrawingHandle,
+} as const satisfies IdlType;
 const T_record_DrawingManipulation = {
   $type: 'record',
   name: 'DrawingManipulation',
@@ -281,6 +289,7 @@ const T_union_Binding_json = {
 const T_enum_CompareOp = { $type: 'enum', name: 'CompareOp' } as const satisfies IdlType;
 const T_enum_HashStrictness = { $type: 'enum', name: 'HashStrictness' } as const satisfies IdlType;
 const T_enum_TextAnchor = { $type: 'enum', name: 'TextAnchor' } as const satisfies IdlType;
+const T_record_RangePair = { $type: 'record', name: 'RangePair' } as const satisfies IdlType;
 const T_record_DrawingAxisBinding = {
   $type: 'record',
   name: 'DrawingAxisBinding',
@@ -398,7 +407,6 @@ const T_enum_DateTimeVariant = {
   name: 'DateTimeVariant',
 } as const satisfies IdlType;
 const T_enum_CurveMethod = { $type: 'enum', name: 'CurveMethod' } as const satisfies IdlType;
-const T_record_RangePair = { $type: 'record', name: 'RangePair' } as const satisfies IdlType;
 const T_enum_DateStyle = { $type: 'enum', name: 'DateStyle' } as const satisfies IdlType;
 const T_enum_TimeStyle = { $type: 'enum', name: 'TimeStyle' } as const satisfies IdlType;
 const T_union_HoleValueSpace = {
@@ -799,6 +807,12 @@ export const KIND_FIELDS = {
   ],
   Drawing: [
     { name: 'description', opt: 'optional', type: T_union_TextSource },
+    {
+      name: 'handles',
+      opt: 'omitDefault',
+      type: T_list_record_DrawingHandle,
+      dflt: { $type: 'list', items: [] },
+    },
     { name: 'manipulation', opt: 'optional', type: T_record_DrawingManipulation },
     { name: 'shapes', opt: 'required', type: T_list_union_Shape },
     { name: 'style', opt: 'required', type: T_record_DrawStyle },
@@ -1317,6 +1331,18 @@ export const RECORD_FIELDS = {
     { name: 'sensitivity', opt: 'optional', type: T_float },
     { name: 'stateKey', opt: 'required', type: T_str },
     { name: 'step', opt: 'optional', type: T_float },
+  ],
+  DrawingHandle: [
+    { name: 'hitRadius', opt: 'optional', type: T_float },
+    { name: 'id', opt: 'required', type: T_str },
+    { name: 'label', opt: 'required', type: T_union_TextSource },
+    { name: 'step', opt: 'optional', type: T_float },
+    { name: 'x', opt: 'optional', type: T_float },
+    { name: 'xBounds', opt: 'optional', type: T_record_RangePair },
+    { name: 'xStateKey', opt: 'optional', type: T_str },
+    { name: 'y', opt: 'optional', type: T_float },
+    { name: 'yBounds', opt: 'optional', type: T_record_RangePair },
+    { name: 'yStateKey', opt: 'optional', type: T_str },
   ],
   DrawingManipulation: [
     { name: 'panX', opt: 'optional', type: T_record_DrawingAxisBinding },
