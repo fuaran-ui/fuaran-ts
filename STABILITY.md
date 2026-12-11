@@ -3248,6 +3248,10 @@ _Unreleased: rides the standing untagged draft versions; no `package.json` versi
 - **Conformance (`@fuaran-ui/conformance`).** Bundled corpus snapshot synced to `d51ef06` (3 valid and 14 reject
   `drawing-handles` fixtures) and `host-capability-manifest.json` regenerated.
 
+### Unreleased — `@fuaran-ui/ui@0.30.1` patch fix (`FUARAN087` on `Heatmap` row field)
+
+- **`@fuaran-ui/ui` (`0.30.0` → `0.30.1`, patch fix).** `preEmitValidate` exempts `yFields[0]` (the categorical row field, `FUARAN170`) on `ChartKind.Heatmap` from `CHART_FIELD_TYPE_MISMATCH` (`FUARAN087`) while preserving `CHART_FIELD_UNGROUNDED` (`FUARAN086`) schema grounding on `yFields[0]` and both checks on `yFields[1]`.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.
