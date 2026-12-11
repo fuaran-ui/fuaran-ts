@@ -615,10 +615,12 @@ function runPreEmit<TMsg>(
       }
     }
 
-    for (const yf of spec.yFields) {
+    for (let i = 0; i < spec.yFields.length; i++) {
+      const yf = spec.yFields[i]!;
       if (!schemaHas(yf, produced)) {
         defects.push({ code: 'CHART_FIELD_UNGROUNDED', nodeId, field: yf, schemaColumns });
-      } else {
+      } else if (!(spec.kind === 'Heatmap' && i === 0)) {
+        // On a Heatmap, yFields[0] is the categorical row field and only yFields[1] is the numeric value field.
         const t = schemaTypeOf(yf, produced);
         if (t !== undefined && !numeric(t))
           defects.push({ code: 'CHART_FIELD_TYPE_MISMATCH', nodeId, field: yf, columnType: t });

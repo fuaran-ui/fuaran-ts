@@ -506,4 +506,54 @@ describe('preEmitValidate — FUARAN075 dangling filter reference', () => {
     });
     expect(danglingOf(chipsOnly)).toEqual([]);
   });
+
+  // ── FUARAN087 on Heatmap: yFields[0] is categorical rowField, yFields[1] is numeric valueField ──
+
+  it('FUARAN087 allows a string row field at yFields[0] on Heatmap while requiring a numeric yFields[1]', () => {
+    const tableSource: Binding<readonly Record<string, unknown>[]> = {
+      kind: 'Transform',
+      source: {
+        kind: 'Data',
+        source: {
+          kind: 'Embedded',
+          table: {
+            schema: [
+              { name: 'month', type: 'string' },
+              { name: 'region', type: 'string' },
+              { name: 'surplus', type: 'float' },
+            ],
+            columns: [],
+          },
+        },
+      },
+      pipeline: [],
+    };
+
+    const validHeatmap = fuaran.chart<Msg>({
+      id: id('hm-valid'),
+      kind: 'Heatmap',
+      source: tableSource,
+      xField: 'month',
+      yFields: ['region', 'surplus'],
+    });
+    expect(codesOf(validHeatmap)).toEqual([]);
+
+    const ungroundedRow = fuaran.chart<Msg>({
+      id: id('hm-missing-row'),
+      kind: 'Heatmap',
+      source: tableSource,
+      xField: 'month',
+      yFields: ['ghost', 'surplus'],
+    });
+    expect(codesOf(ungroundedRow)).toEqual(['CHART_FIELD_UNGROUNDED']);
+
+    const badValue = fuaran.chart<Msg>({
+      id: id('hm-bad-value'),
+      kind: 'Heatmap',
+      source: tableSource,
+      xField: 'month',
+      yFields: ['region', 'month'],
+    });
+    expect(codesOf(badValue)).toEqual(['CHART_FIELD_TYPE_MISMATCH']);
+  });
 });
