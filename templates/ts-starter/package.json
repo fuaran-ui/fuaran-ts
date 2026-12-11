@@ -14,7 +14,7 @@
   "dependencies": {
     "@fuaran-ui/renderer": "^0.31.0",
     "@fuaran-ui/schema": "^0.30.0",
-    "@fuaran-ui/ui": "^0.30.0",
+    "@fuaran-ui/ui": "^0.30.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
