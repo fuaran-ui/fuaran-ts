@@ -3252,6 +3252,10 @@ _Unreleased: rides the standing untagged draft versions; no `package.json` versi
 
 - **`@fuaran-ui/ui` (`0.30.0` → `0.30.1`, patch fix).** `preEmitValidate` exempts `yFields[0]` (the categorical row field, `FUARAN170`) on `ChartKind.Heatmap` from `CHART_FIELD_TYPE_MISMATCH` (`FUARAN087`) while preserving `CHART_FIELD_UNGROUNDED` (`FUARAN086`) schema grounding on `yFields[0]` and both checks on `yFields[1]`.
 
+### Unreleased — `@fuaran-ui/renderer@0.31.1` stylesheet fix (Phase 3152)
+
+- **`@fuaran-ui/renderer` (`0.31.0` → `0.31.1`, patch fix).** `packages/renderer/css/fuaran.css` syncs byte-identically to the canonical reference stylesheet (`fv1:aad124aea4f2ff95`), replacing hardcoded `color: white` on `.fuaran-button-primary`, `.fuaran-button-destructive`, and `.fuaran-form-submit` with `--fuaran-tone-{brand|critical}-on-solid` fallback hooks (`#ffffff`), completing `.fuaran-toast-{default|subdued|brand}` border-color rules, and neutralising forced `.fuaran-split-pane` card chrome when a direct child owns its landmark or region surface. No TypeScript signature or wire byte changes.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.
