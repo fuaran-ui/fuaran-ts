@@ -582,7 +582,20 @@ const scanTag = (s: string, lt: number, nameAt: number, emit: (chunk: string) =>
 // nobody vetted.
 
 const cssForbiddenChars = [';', '{', '}', '\\'];
-const cssForbiddenFunctions = ['url(', 'expression('];
+const cssForbiddenFunctions = ['url(', 'expression(', 'image-set(', 'src(', 'cross-fade('];
+
+const hasBalancedBrackets = (value: string): boolean => {
+  const stack: string[] = [];
+  for (const ch of value) {
+    if (ch === '(') stack.push(')');
+    else if (ch === '[') stack.push(']');
+    else if (ch === '{') stack.push('}');
+    else if (ch === ')' || ch === ']' || ch === '}') {
+      if (stack.length === 0 || stack.pop() !== ch) return false;
+    }
+  }
+  return stack.length === 0;
+};
 
 /**
  * The attribute an emission site attaches beside a refused CSS value, so the
@@ -622,11 +635,13 @@ export const isSafeCssValue = (value: string | undefined): boolean => {
     const code = ch.codePointAt(0) ?? 0;
     if (code < 0x20 || code === 0x7f || cssForbiddenChars.includes(ch)) return false;
   }
+  if (value.includes('/*')) return false;
+  if (!hasBalancedBrackets(value)) return false;
   // Case-insensitive and whitespace-tolerant on the CSS side: `URL (` and a
   // newline between the ident and the paren are one token to a CSS tokenizer,
   // so a scan for the literal lowercase spelling alone is one a payload walks
   // past.
-  const squashed = value.replace(/\s+/gu, '').toLowerCase();
+  const squashed = asciiLower(value.replace(/\s+/gu, ''));
   return !cssForbiddenFunctions.some((fn) => squashed.includes(fn));
 };
 
@@ -706,10 +721,61 @@ const colourFunctions = [
  */
 const isCssIdent = (value: string): boolean => /^[A-Za-z-][A-Za-z0-9_-]*$/u.test(value);
 
+const isSingleClosedCall = (t: string, openIdx: number): boolean => {
+  if (openIdx < 0 || openIdx >= t.length || t[openIdx] !== '(') return false;
+  let depth = 0;
+  for (let i = openIdx; i < t.length; i++) {
+    const ch = t[i];
+    if (ch === '(') depth++;
+    else if (ch === ')') {
+      depth--;
+      if (depth < 0 || (depth === 0 && i < t.length - 1)) return false;
+    }
+  }
+  return depth === 0;
+};
+
+const isFuaranPaintPropertyName = (name: string): boolean => /^--fuaran-[a-z0-9-]+$/u.test(name);
+
+const isLiteralColourTrimmed = (t: string): boolean => {
+  if (t === '') return false;
+  if (t.startsWith('#')) {
+    const digits = t.slice(1);
+    return [3, 4, 6, 8].includes(digits.length) && [...digits].every((c) => /[0-9a-fA-F]/u.test(c));
+  }
+  if (isCssIdent(t)) return true;
+  const lower = asciiLower(t);
+  if (lower.replace(/\s+/gu, '').includes('var(')) return false;
+  const fn = colourFunctions.find((f) => lower.startsWith(f));
+  return fn !== undefined && isSingleClosedCall(t, fn.length - 1) && isSafeCssValue(t);
+};
+
+const isFuaranVarColourTrimmed = (t: string): boolean => {
+  if (t.length < 6 || asciiLower(t.slice(0, 4)) !== 'var(') return false;
+  if (!isSingleClosedCall(t, 3) || !isSafeCssValue(t)) return false;
+  const inner = t.slice(4, -1);
+  let depth = 0;
+  let commaIdx = -1;
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (ch === '(' || ch === '[' || ch === '{') depth++;
+    else if (ch === ')' || ch === ']' || ch === '}') depth--;
+    else if (ch === ',' && depth === 0) {
+      if (commaIdx >= 0) return false;
+      commaIdx = i;
+    }
+  }
+  if (commaIdx < 0) return isFuaranPaintPropertyName(inner.trim());
+  const propName = inner.slice(0, commaIdx).trim();
+  const fallback = inner.slice(commaIdx + 1).trim();
+  return isFuaranPaintPropertyName(propName) && fallback !== '' && isLiteralColourTrimmed(fallback);
+};
+
 /**
  * Is this a CSS colour in the closed grammar — a `#rgb` / `#rrggbb` /
- * `#rrggbbaa` hex, a bare ident, or a call to one of the named colour
- * functions?
+ * `#rrggbbaa` hex, a bare ident, a single closed call to one of the named
+ * colour functions, or a closed `var(--fuaran-<ident>)` paint reference (with
+ * at most one optional non-`var` literal `isColourValue` fallback)?
  *
  * A paint slot needs a POSITIVE grammar where a generic CSS value needs only a
  * denylist, and that asymmetry is the finding: a `url(…)` paint contains no
@@ -719,16 +785,7 @@ const isCssIdent = (value: string): boolean => /^[A-Za-z-][A-Za-z0-9_-]*$/u.test
 export const isColourValue = (value: string | undefined): boolean => {
   if (value == null) return false;
   const t = value.trim();
-  if (t === '') return false;
-  if (t.startsWith('#')) {
-    const digits = t.slice(1);
-    return [3, 4, 6, 8].includes(digits.length) && [...digits].every((c) => /[0-9a-fA-F]/u.test(c));
-  }
-  if (isCssIdent(t)) return true;
-  const lower = t.toLowerCase();
-  return (
-    colourFunctions.some((fn) => lower.startsWith(fn)) && lower.endsWith(')') && isSafeCssValue(t)
-  );
+  return isLiteralColourTrimmed(t) || isFuaranVarColourTrimmed(t);
 };
 
 /**

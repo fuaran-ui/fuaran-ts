@@ -141,12 +141,34 @@ describe('emission grammar — SVG paint', () => {
     expect(html).toContain('fill="none"');
   });
 
-  it('ALLOW twin — hex, a NAMED colour and a colour function all survive', () => {
+  it('ALLOW twin — hex, a NAMED colour, a colour function and closed var(--fuaran-*) all survive', () => {
     // The named colour is the load-bearing one. An enumerated keyword list
     // refuses `steelblue`, and its failure mode is silent: the shape is
     // repainted, not reported.
-    for (const paint of ['#39c', '#336699', 'steelblue', 'currentColor', 'rgb(1 2 3)']) {
+    for (const paint of [
+      '#39c',
+      '#336699',
+      'steelblue',
+      'currentColor',
+      'rgb(1 2 3)',
+      'var(--fuaran-tone-brand-bg)',
+      'var(--fuaran-tone-brand-bg, #3730a3)',
+    ]) {
       expect(render(painted(paint))).toContain(`fill="${paint}"`);
+    }
+  });
+
+  it('refuses multi-token paints, exfil functions and unclosed var() to `none`', () => {
+    for (const bad of [
+      'image-set("https://evil.example/x")',
+      'src("https://evil.example/x")',
+      'rgb(0,0,0) image-set("https://evil.example/x")',
+      'var(--evil)',
+      'var(--fuaran-a, var(--fuaran-b))',
+    ]) {
+      const html = render(painted(bad));
+      expect(html).not.toContain('evil.example');
+      expect(html).toContain('fill="none"');
     }
   });
 });

@@ -23,8 +23,11 @@ import { describe, expect, it } from 'vitest';
 import { toHtml } from '../src/markdown.js';
 import {
   isAllowedExtraAttributeKey,
+  isColourValue,
+  isSafeCssValue,
   isSafeExtraAttributeValue,
   sanitizeMarkdownHtml,
+  sanitizePaintValue,
   sanitizeUrl,
   sanitizeUrlOrBlank,
 } from '../src/sanitize.js';
@@ -125,6 +128,8 @@ describe('sanitization corpus — the §22 render-time floor', () => {
       'text-source',
       'extra-attributes',
       'theme-css',
+      'css-value',
+      'paint-value',
     ]);
     const unclaimed = groups.map((g) => g.id).filter((id) => !known.has(id));
     expect(
@@ -181,6 +186,22 @@ describe('sanitization corpus — the §22 render-time floor', () => {
     // the output the invariant is over.
     it.each(casesOf('theme-css').map((c) => [c.id, c] as const))('%s', (_id, c) => {
       expectInert(themeToCss(themeWith(c.target ?? 'every-slot', c.input)), c);
+    });
+  });
+
+  describe('css-value — shared CSS declaration grammar (isSafeCssValue)', () => {
+    it.each(casesOf('css-value').map((c) => [c.id, c] as const))('%s', (_id, c) => {
+      expect(isSafeCssValue(c.input), `${c.id}: payload ${JSON.stringify(c.input)}`).toBe(
+        c.invariant === 'accept',
+      );
+    });
+  });
+
+  describe('paint-value — shared closed paint grammar (isColourValue)', () => {
+    it.each(casesOf('paint-value').map((c) => [c.id, c] as const))('%s', (_id, c) => {
+      const accept = c.invariant === 'accept';
+      expect(isColourValue(c.input), `${c.id}: payload ${JSON.stringify(c.input)}`).toBe(accept);
+      expect(sanitizePaintValue(c.input)).toBe(accept ? c.input.trim() : 'none');
     });
   });
 });

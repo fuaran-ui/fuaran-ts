@@ -3268,6 +3268,10 @@ _Unreleased: rides the standing untagged draft versions; no `package.json` versi
 
 - **`@fuaran-ui/renderer` (`0.31.3` → `0.31.4`, breaking for custom HTML referencing removed selectors).** Drops unemitted `.fuaran-form-field-label` and `.fuaran-map-placeholder` rules from `packages/renderer/css/fuaran.css` in lockstep with the canonical reference stylesheet (`fuaran#2385`), after confirming zero host renderers emit either class following `fuaran#2290` and `fuaran#2384`.
 
+### Unreleased — `@fuaran-ui/renderer@0.31.4` CSS & paint emission grammar hardening (Phase 3033)
+
+- **`@fuaran-ui/renderer` (rides `0.31.4`).** Hardens `isSafeCssValue` to reject `image-set(`, `src(`, and `cross-fade(` case-insensitively and across whitespace, `/*` comments, and unbalanced `(`, `[`, `{` brackets. Tightens `isColourValue` to reject trailing/multi-token colour bypasses and admit closed `var(--fuaran-<ident>)` paint references (`<ident>` non-empty `[a-z0-9-]+`, optional single non-`var` literal `isColourValue` fallback) while rejecting arbitrary `--*` prefixes and nested `var(...)`. Pinned against `wire-format-fixtures/sanitization/manifest.json` (`css-value`, `paint-value`, `theme-css`).
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.
