@@ -48,7 +48,7 @@ import { registeredCharts } from '../chartLowering.js';
 import { trustedHtml } from '../trustedTypes.js';
 
 import { imageAspectClass, toneVar, trendSentiment } from '../classNames.js';
-import { runAction, type RenderContext } from '../context.js';
+import { consumeSkeletonRows, runAction, type RenderContext } from '../context.js';
 import { DrawingManipulationControl } from '../DrawingManipulationControl.js';
 import { snapshotChannels, updatesToAction } from '../drawingManipulationModel.js';
 import { drawingSvg } from '../drawingSvg.js';
@@ -143,14 +143,19 @@ export const renderDisplay = <TMsg,>(
         </span>
       );
 
-    case 'Skeleton':
+    case 'Skeleton': {
+      const { count, truncated } = consumeSkeletonRows(ctx.renderBudget, display.spec.rows);
       return (
-        <div className="fuaran-skeleton">
-          {Array.from({ length: display.spec.rows }, (_, i) => (
+        <div
+          className="fuaran-skeleton"
+          {...(truncated ? { 'data-fuaran-skeleton-truncated': 'true' } : {})}
+        >
+          {Array.from({ length: count }, (_, i) => (
             <div key={i} className="fuaran-skeleton-row" />
           ))}
         </div>
       );
+    }
 
     case 'Icon': {
       // Phase 821 — the standalone icon-only display kind. The glyph NAME

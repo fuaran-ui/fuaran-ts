@@ -69,6 +69,9 @@ import type {
 } from '@fuaran-ui/schema';
 
 import {
+  MAX_NODES,
+  MAX_NODE_DEPTH,
+  MAX_SKELETON_ROWS,
   cardVerdictMarker,
   controlValueDefaults,
   describeFromCard,
@@ -227,11 +230,18 @@ const entityEncode = (value: string): string => {
   return out;
 };
 
+interface ServerBudget {
+  expandedNodes: number;
+  skeletonRows: number;
+}
+
 /** Per-render context: the host binding sources + the fragment registry + cycle guard. */
 interface ServerContext {
   readonly sources: BindingSources;
   readonly fragments: ReadonlyMap<string, Node<unknown>>;
   readonly expandingFragments: ReadonlySet<string>;
+  readonly nodeDepth: number;
+  readonly budget: ServerBudget;
   /**
    * Phase 1037 — the ambient destination policy (WIRE_FORMAT §14.1), the server
    * twin of the client's `RenderContext.egressPolicy`. Same default
@@ -336,6 +346,36 @@ const renderChildren = (ctx: ServerContext, nodes: readonly Node<unknown>[]): st
   nodes.map((n) => renderNode(ctx, n)).join('');
 
 const renderNode = (ctx: ServerContext, node: Node<unknown>): string => {
+  if (ctx.nodeDepth > MAX_NODE_DEPTH) {
+    return textEl(
+      'div',
+      [
+        ['id', node.id],
+        ['data-fuaran-node-id', node.id],
+        ['data-fuaran-depth-exceeded', String(MAX_NODE_DEPTH)],
+        ['class', 'fuaran-depth-exceeded'],
+        ['role', 'note'],
+      ],
+      `[subtree omitted: nesting exceeds the wire limit MaxDepth = ${MAX_NODE_DEPTH}]`,
+    );
+  }
+  if (ctx.expandingFragments.size > 0) {
+    if (ctx.budget.expandedNodes >= MAX_NODES) {
+      let fragName = '';
+      for (const f of ctx.expandingFragments) fragName = f;
+      return textEl(
+        'div',
+        [
+          ['class', 'fuaran-depth-exceeded'],
+          ['data-fuaran-fragment-budget', 'exceeded'],
+          ['data-fuaran-fragment', fragName],
+        ],
+        `[fuaran:fragment budget exceeded '${fragName}']`,
+      );
+    }
+    ctx.budget.expandedNodes += 1;
+  }
+  const childCtx: ServerContext = { ...ctx, nodeDepth: ctx.nodeDepth + 1 };
   // Phase 1535 — CONDITIONAL PRESENCE, before anything else is computed. A
   // resolved `false` on `node.visible` emits NOTHING: no element, no
   // placeholder, no comment marker, no `aria-hidden`, nothing in the layout and
@@ -415,7 +455,7 @@ const renderNode = (ctx: ServerContext, node: Node<unknown>): string => {
   // what makes it HOVERABLE: the pointer moving from the node onto the hint never
   // leaves the wrapper, so the `:hover` that revealed it still holds (WCAG
   // 1.4.13). Placed after the body so the reading order is thing-then-description.
-  const body = renderKind(ctx, node, Object.entries(semantic));
+  const body = renderKind(childCtx, node, Object.entries(semantic));
   const hintEl =
     tooltipText === undefined
       ? ''
@@ -1039,14 +1079,22 @@ const renderDisplay = (
         renderText(ctx.sources, display.spec.label),
       );
 
-    case 'Skeleton':
+    case 'Skeleton': {
+      const clamped = Math.max(0, Math.floor(display.spec.rows));
+      const remaining = Math.max(0, MAX_SKELETON_ROWS - ctx.budget.skeletonRows);
+      const count = Math.min(clamped, remaining);
+      ctx.budget.skeletonRows += count;
+      const truncated = clamped > count;
+      const attrs: Attr[] = [
+        ['class', 'fuaran-skeleton'],
+        ...(truncated ? ([['data-fuaran-skeleton-truncated', 'true']] as Attr[]) : []),
+      ];
       return el(
         'div',
-        [['class', 'fuaran-skeleton']],
-        Array.from({ length: display.spec.rows }, () =>
-          el('div', [['class', 'fuaran-skeleton-row']]),
-        ).join(''),
+        attrs,
+        Array.from({ length: count }, () => el('div', [['class', 'fuaran-skeleton-row']])).join(''),
       );
+    }
 
     case 'Icon': {
       // Phase 821 — the standalone icon-only display kind. The glyph NAME
@@ -3603,6 +3651,17 @@ const renderFragmentRef = (ctx: ServerContext, parentNodeId: string, name: strin
       `[fuaran:fragment cycle '${name}']`,
     );
   }
+  if (ctx.budget.expandedNodes >= MAX_NODES) {
+    return textEl(
+      'div',
+      [
+        ['class', 'fuaran-depth-exceeded'],
+        ['data-fuaran-fragment-budget', 'exceeded'],
+        ['data-fuaran-fragment', name],
+      ],
+      `[fuaran:fragment budget exceeded '${name}']`,
+    );
+  }
   const body = ctx.fragments.get(name);
   if (body === undefined) {
     return textEl(
@@ -3706,6 +3765,8 @@ export const renderToHtml = <TMsg>(tree: Node<TMsg>, options: RenderToHtmlOption
     ),
     fragments: collectFragments(new Map<string, Node<unknown>>(), node),
     expandingFragments: new Set<string>(),
+    nodeDepth: 1,
+    budget: { expandedNodes: 0, skeletonRows: 0 },
     // Phase 1037 — default-deny. A host widens it BY NAME via `egressPolicy`.
     egressPolicy: options.egressPolicy ?? denyNonLocalEgress,
     ...(options.cards !== undefined ? { cards: options.cards } : {}),

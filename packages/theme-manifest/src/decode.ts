@@ -28,6 +28,7 @@
 // ============================================================================
 
 import { type JsonAst, parse } from '@fuaran-ui/ops';
+import { MAX_JSON_DEPTH } from '@fuaran-ui/schema';
 
 import {
   DEFAULT_WEIGHT,
@@ -57,9 +58,21 @@ const asNumber = (v: unknown): number | undefined => (typeof v === 'number' ? v 
  * leaf when it carries a `$value`; otherwise it is a group whose non-`$`-prefixed
  * children are recursed (prefixing names).
  */
-const walkTokens = (prefix: string, node: unknown): ManifestToken[] => {
+const walkTokensChecked = (
+  prefix: string,
+  node: unknown,
+  depth: number = 1,
+):
+  | { readonly ok: true; readonly tokens: ManifestToken[] }
+  | { readonly ok: false; readonly error: string } => {
+  if (depth > MAX_JSON_DEPTH) {
+    return {
+      ok: false,
+      error: `LIMIT_EXCEEDED at ${prefix === '' ? '$' : prefix}: DTCG token tree depth ${depth} exceeds MAX_JSON_DEPTH = ${MAX_JSON_DEPTH}`,
+    };
+  }
   const obj = asObject(node);
-  if (obj === undefined) return [];
+  if (obj === undefined) return { ok: true, tokens: [] };
   if ('$value' in obj) {
     const role = asObject(asObject(obj['$extensions'])?.['fuaran'])?.['role'];
     const token: ManifestToken = {
@@ -71,14 +84,16 @@ const walkTokens = (prefix: string, node: unknown): ManifestToken[] => {
         : {}),
       ...(asString(role) !== undefined ? { role: asString(role)! } : {}),
     };
-    return [token];
+    return { ok: true, tokens: [token] };
   }
   const out: ManifestToken[] = [];
   for (const [k, child] of Object.entries(obj)) {
     if (k.startsWith('$')) continue;
-    out.push(...walkTokens(prefix === '' ? k : `${prefix}.${k}`, child));
+    const sub = walkTokensChecked(prefix === '' ? k : `${prefix}.${k}`, child, depth + 1);
+    if (!sub.ok) return sub;
+    out.push(...sub.tokens);
   }
-  return out;
+  return { ok: true, tokens: out };
 };
 
 // ─── roles + invariants ─────────────────────────────────────────────────────
@@ -162,24 +177,37 @@ const parseMeta = (obj: JsonObject): ManifestMeta => ({
 
 // ─── Top-level ────────────────────────────────────────────────────────────────
 
-/** Build a manifest from a parsed JSON value (exposed for tests / tooling). */
-export const manifestFromJson = (root: unknown): ThemeManifest => {
+/** Build a manifest from a parsed JSON value, reporting §21 depth breaches. */
+export const tryManifestFromJson = (root: unknown): DecodeManifestResult => {
   const obj = asObject(root);
-  if (obj === undefined) return emptyManifest;
+  if (obj === undefined) return { ok: true, value: emptyManifest };
   if ('tokens' in obj) {
+    const tokens = walkTokensChecked('', obj['tokens'], 1);
+    if (!tokens.ok) return tokens;
     const metaObj = asObject(obj['meta']);
     return {
-      meta: metaObj !== undefined ? parseMeta(metaObj) : anonymousMeta,
-      tokens: walkTokens('', obj['tokens']),
-      roles: (asArray(obj['roles']) ?? [])
-        .map(parseRoleBinding)
-        .filter((b): b is RoleBinding => b !== undefined),
-      invariants: (asArray(obj['invariants']) ?? [])
-        .map(parseInvariant)
-        .filter((i): i is Invariant => i !== undefined),
+      ok: true,
+      value: {
+        meta: metaObj !== undefined ? parseMeta(metaObj) : anonymousMeta,
+        tokens: tokens.tokens,
+        roles: (asArray(obj['roles']) ?? [])
+          .map(parseRoleBinding)
+          .filter((b): b is RoleBinding => b !== undefined),
+        invariants: (asArray(obj['invariants']) ?? [])
+          .map(parseInvariant)
+          .filter((i): i is Invariant => i !== undefined),
+      },
     };
   }
-  return { ...emptyManifest, tokens: walkTokens('', root) };
+  const tokens = walkTokensChecked('', root, 1);
+  if (!tokens.ok) return tokens;
+  return { ok: true, value: { ...emptyManifest, tokens: tokens.tokens } };
+};
+
+/** Build a manifest from a parsed JSON value (exposed for tests / tooling). */
+export const manifestFromJson = (root: unknown): ThemeManifest => {
+  const r = tryManifestFromJson(root);
+  return r.ok ? r.value : emptyManifest;
 };
 
 /** Decode result — `ok` carries the manifest, otherwise `error` the parse message. */
@@ -222,5 +250,5 @@ export const decodeManifest = (json: string): DecodeManifestResult => {
         : `INVALID_JSON at $: ${e.message} (offset ${e.offset})`,
     };
   }
-  return { ok: true, value: manifestFromJson(valueOfAst(parsed.value)) };
+  return tryManifestFromJson(valueOfAst(parsed.value));
 };

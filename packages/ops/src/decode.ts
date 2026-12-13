@@ -3373,6 +3373,7 @@ const decodeExprParams = (
   w: Walk,
   path: string,
   f: ReadonlyMap<string, JsonAst>,
+  bindingDepth: number = 1,
 ): R<readonly TransformParam[] | undefined> => {
   const paramsField = tryField(f, 'params');
   if (paramsField === undefined) return ok(undefined);
@@ -3387,8 +3388,16 @@ const decodeExprParams = (
     return traverseIndexed(
       entries.map(([, v]) => v),
       (i, v) =>
-        andThen(decodeBinding(w, `${path}.params.${entries[i]![0]}.from`, v), (from) =>
-          ok<TransformParam>({ name: entries[i]![0], from }),
+        andThen(
+          decodeBinding(
+            w,
+            `${path}.params.${entries[i]![0]}.from`,
+            v,
+            untypedStatic,
+            OPAQUE,
+            bindingDepth,
+          ),
+          (from) => ok<TransformParam>({ name: entries[i]![0], from }),
         ),
     );
   }
@@ -3409,7 +3418,9 @@ const decodeExprParams = (
     const from =
       fromJ === undefined
         ? missingField(ep, 'from', 'param source Binding')
-        : andThen(name, () => decodeBinding(w, `${ep}.from`, fromJ));
+        : andThen(name, () =>
+            decodeBinding(w, `${ep}.from`, fromJ, untypedStatic, OPAQUE, bindingDepth),
+          );
     if (!name.ok || !from.ok) return failed(name, from);
     return ok<TransformParam>({ name: name.value, from: from.value });
   });
@@ -3513,8 +3524,9 @@ const decodeBinding = (
   j: JsonAst,
   parseStatic: Decoder<unknown> = untypedStatic,
   placeholder: unknown = OPAQUE,
+  depth: number = 1,
 ): R<Binding<unknown>> => {
-  const r = decodeBindingCase(w, path, j, parseStatic, placeholder);
+  const r = decodeBindingCase(w, path, j, parseStatic, placeholder, depth);
   const rows = r.ok ? BINDING_CASES[r.value.kind] : undefined;
   return readAgainst(j, rows !== undefined && HOSTED_SLOT_ROWS.has(rows) ? undefined : rows, r);
 };
@@ -3525,7 +3537,16 @@ const decodeBindingCase = (
   j: JsonAst,
   parseStatic: Decoder<unknown>,
   placeholder: unknown,
+  depth: number = 1,
 ): R<Binding<unknown>> => {
+  if (depth > MAX_NODE_DEPTH) {
+    return makeError(
+      'LIMIT_EXCEEDED',
+      path,
+      `binding nesting depth ${depth} exceeds the wire limit MAX_NODE_DEPTH = ${MAX_NODE_DEPTH}`,
+      `binding nesting depth <= ${MAX_NODE_DEPTH}`,
+    );
+  }
   // Lenient AI-ingest shape coercion (WIRE_FORMAT.md §3.6): a bare JSON array
   // where a Binding is expected is accepted as `Static` with the array as its
   // value — `options: ["A","B"]` (the HTML select prior) and `data: [1,2,3]`
@@ -3767,7 +3788,9 @@ const decodeBindingCase = (
     }
     case 'I18n': {
       const key = reqField(w, path, f, 'key', 'i18n key string', requireString);
-      const args = optField(w, path, f, 'args', decodeBindingArgs);
+      const args = optField(w, path, f, 'args', (w2, p, j2) =>
+        decodeBindingArgs(w2, p, j2, depth + 1),
+      );
       if (!key.ok || !args.ok) return failed(key, args);
       const b: Binding<unknown> =
         args.value === undefined
@@ -3829,7 +3852,7 @@ const decodeBindingCase = (
       // `initialFrom` recurses with the same typed pair (mirror of the F#
       // `bindingGeneric` recursion).
       const initial = reqField(w, path, f, 'initialFrom', 'Local InitialFrom Binding', (w2, p, v) =>
-        decodeBinding(w2, p, v, parseStatic, placeholder),
+        decodeBinding(w2, p, v, parseStatic, placeholder, depth + 1),
       );
       const flushJ = tryField(f, 'flushOn');
       const flush =
@@ -3888,7 +3911,9 @@ const decodeBindingCase = (
     case 'Format': {
       // Phase 102: source is always a numeric Binding; format / locale are
       // bounded DUs. The case is structurally independent of the slot type.
-      const source = reqField(w, path, f, 'source', 'Binding<number> source object', decodeBinding);
+      const source = reqField(w, path, f, 'source', 'Binding<number> source object', (w2, p, v) =>
+        decodeBinding(w2, p, v, untypedStatic, OPAQUE, depth + 1),
+      );
       const fmt = reqField(w, path, f, 'format', 'Format DU object', decodeFormat);
       const loc = reqField(w, path, f, 'locale', 'LocaleSource DU object', decodeLocaleSource);
       if (!source.ok || !fmt.ok || !loc.ok) return failed(source, fmt, loc);
@@ -3942,7 +3967,7 @@ const decodeBindingCase = (
           } else {
             // The carried default decodes FAITHFULLY (the structured decodeJVal),
             // so the preserved binding round-trips byte-for-byte.
-            const b = decodeBinding(w, `${path}.source`, srcV, decodeJVal, undefined);
+            const b = decodeBinding(w, `${path}.source`, srcV, decodeJVal, undefined, depth + 1);
             if (!b.ok) return b as R<never>;
             // Phase 1085 — an ABSENT `defaultValue` must stay ABSENT on the decoded
             // binding, or the SEEDING pass reads a source that DECLARES NOTHING as
@@ -4061,7 +4086,7 @@ const decodeBindingCase = (
       );
       // Phase 424 — the optional `params` slot, shared with `Binding.Expr` since
       // Phase 1534 (see `decodeExprParams`).
-      const paramsR = decodeExprParams(w, path, f);
+      const paramsR = decodeExprParams(w, path, f, depth + 1);
       if (!sourceR.ok || !pipe.ok || !paramsR.ok) return failed(sourceR, pipe, paramsR);
       const source = sourceR.value;
       const params = paramsR.value;
@@ -4110,7 +4135,7 @@ const decodeBindingCase = (
         }
         return ok(decoded.value);
       });
-      const exprParams = decodeExprParams(w, path, f);
+      const exprParams = decodeExprParams(w, path, f, depth + 1);
       if (!expr.ok || !exprParams.ok) return failed(expr, exprParams);
       const bound = new Set((exprParams.value ?? []).map((p) => p.name));
       const missing = colExprParamNames(expr.value).filter((n) => !bound.has(n));
@@ -4146,7 +4171,7 @@ const decodeBindingCase = (
     case 'Bound': {
       const inner = requireField(path, f, 'binding', 'the wrapped Binding object');
       if (!inner.ok) return inner;
-      return decodeBinding(w, `${path}.binding`, inner.value, parseStatic, placeholder);
+      return decodeBinding(w, `${path}.binding`, inner.value, parseStatic, placeholder, depth + 1);
     }
     default:
       return unknownDuCase(
@@ -4256,13 +4281,15 @@ const decodeBindingArgs = (
   w: Walk,
   path: string,
   j: JsonAst,
+  bindingDepth: number = 1,
 ): R<Record<string, Binding<JsonValue>>> => {
   const fo = requireObject(w, path, j);
   if (!fo.ok) return fo;
   return traverseMembers(
     path,
     fo.value,
-    (p, _k, v) => decodeBinding(w, p, v) as R<Binding<JsonValue>>,
+    (p, _k, v) =>
+      decodeBinding(w, p, v, untypedStatic, OPAQUE, bindingDepth) as R<Binding<JsonValue>>,
   );
 };
 
@@ -5064,17 +5091,17 @@ const typeKey = (t: IdlType): string => {
  * payloads, by IDL name / argument type. Built on first use: the decoders it names are
  * declared through the rest of this module.
  */
+interface DialectTables {
+  readonly records: Readonly<Record<string, Decoder<unknown>>>;
+  readonly unions: Readonly<Record<string, Decoder<unknown>>>;
+  readonly bindings: Readonly<Record<string, Decoder<unknown>>>;
+  /** The enums whose reading carries lenient aliases (WIRE_FORMAT 3.6) or a didactic refusal; every other enum reads bare. */
+  readonly enums: Partial<Record<EnumName, Decoder<string>>>;
+}
+
 const dialect = (() => {
-  let tables:
-    | {
-        readonly records: Readonly<Record<string, Decoder<unknown>>>;
-        readonly unions: Readonly<Record<string, Decoder<unknown>>>;
-        readonly bindings: Readonly<Record<string, Decoder<unknown>>>;
-        /** The enums whose reading carries lenient aliases (WIRE_FORMAT 3.6) or a didactic refusal; every other enum reads bare. */
-        readonly enums: Partial<Record<EnumName, Decoder<string>>>;
-      }
-    | undefined;
-  return () =>
+  let tables: DialectTables | undefined;
+  return (): DialectTables =>
     (tables ??= {
       records: {
         // Phase 2517 — the set reading; a `Button` overrides its own member with
@@ -5116,7 +5143,7 @@ const dialect = (() => {
         Format: decodeFormat,
         HoleDecl: decodeHoleDecl,
         MediaKind: decodeMediaKind,
-        Shape: decodeShape,
+        Shape: (w, path, j) => decodeShape(w, path, j),
         TextSource: decodeTextSource,
       },
       bindings: {
@@ -5178,7 +5205,7 @@ const decoderFor = (t: IdlType): Decoder<unknown> | undefined => {
     case 'union':
       return t.name === 'Binding'
         ? t.args.length === 0
-          ? decodeBinding
+          ? (w, path, j) => decodeBinding(w, path, j)
           : dialect().bindings[typeKey(t.args[0]!)]
         : dialect().unions[t.name];
     default:
@@ -5745,7 +5772,15 @@ const decodeCurveCommand = (w: Walk, path: string, j: JsonAst): R<CurveCommand> 
   }
 };
 
-const decodeShape = (w: Walk, path: string, j: JsonAst): R<Shape> => {
+const decodeShape = (w: Walk, path: string, j: JsonAst, depth: number = 1): R<Shape> => {
+  if (depth > MAX_NODE_DEPTH) {
+    return makeError(
+      'LIMIT_EXCEEDED',
+      path,
+      `shape nesting depth ${depth} exceeds the wire limit MAX_NODE_DEPTH = ${MAX_NODE_DEPTH}`,
+      `Shape.Group nesting depth <= ${MAX_NODE_DEPTH}`,
+    );
+  }
   const fo = requireObject(w, path, j);
   if (!fo.ok) return fo;
   const f = fo.value;
@@ -5769,7 +5804,7 @@ const decodeShape = (w: Walk, path: string, j: JsonAst): R<Shape> => {
       const arr = reqField(w, path, f, 'children', 'Shape children array', requireArray);
       if (!arr.ok) return arr;
       const children = traverseIndexed(arr.value, (i, el) =>
-        decodeShape(w, `${path}.children[${i}]`, el),
+        decodeShape(w, `${path}.children[${i}]`, el, depth + 1),
       );
       return children.ok
         ? ok({ kind: 'Group', children: children.value, style: style.value })

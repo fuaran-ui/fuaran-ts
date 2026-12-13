@@ -16,7 +16,12 @@
 //  refused (rule 2).
 // ============================================================================
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
+
+import { wireCorpusRoot } from '../../../dev-scripts/corpus-root.mjs';
 import {
   MAX_ARRAY_LENGTH,
   MAX_JSON_DEPTH,
@@ -185,5 +190,61 @@ describe('§21 resource limits — the counters do not leak between calls', () =
     expect(bad.ok).toBe(false);
     const good = decodeOp(nestedBatch(MAX_NODE_DEPTH));
     expect(good.ok).toBe(true);
+  });
+});
+
+const nestedShapeGroups = (depth: number): string => {
+  const leaf = '{"$type":"Circle","cx":5,"cy":5,"r":2,"style":{}}';
+  const inner =
+    '{"$type":"Group","children":['.repeat(depth - 1) + leaf + '],"style":{}}'.repeat(depth - 1);
+  return `{"id":"sg","kind":{"$type":"Drawing","shapes":[${inner}],"style":{},"viewBox":{"minX":0,"minY":0,"width":200,"height":100}}}`;
+};
+
+const nestedLocalBinding = (depth: number): string => {
+  const leaf = '{"$type":"Static","value":"ok"}';
+  const b =
+    '{"$type":"Local","flushOn":{"$type":"OnBlur"},"format":"<closure>","initialFrom":'.repeat(
+      depth - 1,
+    ) +
+    leaf +
+    ',"parse":"<closure>"}'.repeat(depth - 1);
+  return `{"id":"lb","kind":{"$type":"Form","fields":[{"id":"f","kind":{"$type":"Text","value":${b}},"label":"F"}],"onSubmit":{"$type":"Chain","ops":[]},"submitLabel":"Save"}}`;
+};
+
+describe('§21.11–§21.12 resource limits — Shape.Group and Binding nesting bounds', () => {
+  it('accepts Shape.Group at MAX_NODE_DEPTH and refuses one deeper with LIMIT_EXCEEDED', () => {
+    const ok = decodeNode(nestedShapeGroups(MAX_NODE_DEPTH));
+    expect(ok.ok).toBe(true);
+    const over = decodeNode(nestedShapeGroups(MAX_NODE_DEPTH + 1));
+    expect(over.ok).toBe(false);
+    if (!over.ok) expect(over.error.code).toBe('LIMIT_EXCEEDED');
+  });
+
+  it('accepts nested Binding.Local at MAX_NODE_DEPTH and refuses one deeper with LIMIT_EXCEEDED', () => {
+    const ok = decodeNode(nestedLocalBinding(MAX_NODE_DEPTH));
+    expect(ok.ok).toBe(true);
+    const over = decodeNode(nestedLocalBinding(MAX_NODE_DEPTH + 1));
+    expect(over.ok).toBe(false);
+    if (!over.ok) expect(over.error.code).toBe('LIMIT_EXCEEDED');
+  });
+
+  it('decodes the shared limits corpus decode-time vectors identically', () => {
+    const root = wireCorpusRoot();
+    const readFrom = (dir: string, name: string) => readFileSync(join(root, dir, name), 'utf8');
+    expect(decodeNode(readFrom('nodes', 'limit-shape-group-depth-at-max.json')).ok).toBe(true);
+    const rejShape = decodeNode(readFrom('reject', 'reject-limit-shape-group-depth.json'));
+    expect(rejShape.ok).toBe(false);
+    if (!rejShape.ok) expect(rejShape.error.code).toBe('LIMIT_EXCEEDED');
+    const overShape = decodeNode(readFrom('limits', 'shape-group-over-max-depth.json'));
+    expect(overShape.ok).toBe(false);
+    if (!overShape.ok) expect(overShape.error.code).toBe('LIMIT_EXCEEDED');
+
+    expect(decodeNode(readFrom('nodes', 'limit-binding-depth-at-max.json')).ok).toBe(true);
+    const rejBind = decodeNode(readFrom('reject', 'reject-limit-binding-depth.json'));
+    expect(rejBind.ok).toBe(false);
+    if (!rejBind.ok) expect(rejBind.error.code).toBe('LIMIT_EXCEEDED');
+    const overBind = decodeNode(readFrom('limits', 'binding-over-max-depth.json'));
+    expect(overBind.ok).toBe(false);
+    if (!overBind.ok) expect(overBind.error.code).toBe('LIMIT_EXCEEDED');
   });
 });

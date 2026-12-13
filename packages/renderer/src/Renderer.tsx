@@ -32,7 +32,7 @@ import { type BehindView, withSelectionSeeds, withStateSeeds } from '@fuaran-ui/
 import type { BindingSources } from './bindings.js';
 import { renderText } from './bindings.js';
 import type { GridDragCell, RenderContext } from './context.js';
-import { collectFragments } from './context.js';
+import { collectFragments, createRenderBudget } from './context.js';
 import { customHashFloorOf } from './customHash.js';
 import type { FuaranRuntime } from './customRegistry.js';
 import type { ChartTablePolicy } from './chartTable.js';
@@ -333,7 +333,13 @@ export function FuaranRenderer<TMsg>(props: FuaranRendererProps<TMsg>): ReactEle
     ],
   );
 
-  const rendered = renderNode(ctx, props.tree);
+  const passCtx: RenderContext<TMsg> = {
+    ...ctx,
+    nodeDepth: 1,
+    renderBudget: createRenderBudget(),
+  };
+
+  const rendered = renderNode(passCtx, props.tree);
 
   const theme = props.theme;
   const style = useMemo(

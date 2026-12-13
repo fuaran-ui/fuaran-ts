@@ -35,7 +35,12 @@ export {
   validateManifest,
 } from './manifest.js';
 
-export { type DecodeManifestResult, manifestFromJson, decodeManifest } from './decode.js';
+export {
+  type DecodeManifestResult,
+  manifestFromJson,
+  tryManifestFromJson,
+  decodeManifest,
+} from './decode.js';
 
 export { encodeManifest, encodeManifestDefect } from './encode.js';
 

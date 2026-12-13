@@ -4,15 +4,17 @@
 //  record, runAction, containsUnwiredAction, collectFragments and namespaceNode.
 // ============================================================================
 
-import type {
-  Action,
-  Binding,
-  FileReadEncoding,
-  FragmentId,
-  HashStrictness,
-  JsonValue,
-  Node,
-  NodeId,
+import {
+  MAX_NODES,
+  MAX_SKELETON_ROWS,
+  type Action,
+  type Binding,
+  type FileReadEncoding,
+  type FragmentId,
+  type HashStrictness,
+  type JsonValue,
+  type Node,
+  type NodeId,
 } from '@fuaran-ui/schema';
 import { ChildReach, children, mapChildren } from '@fuaran-ui/ops';
 import type { FuaranTelemetrySink } from '@fuaran-ui/telemetry';
@@ -117,7 +119,47 @@ export interface RenderContext<TMsg> {
    * Absent, or without a key, leaves that field off the record.
    */
   readonly sessionContext?: Readonly<Record<string, string>>;
+  /** §21: 1-based tree nesting depth during a render pass (capped at MAX_NODE_DEPTH). */
+  readonly nodeDepth?: number;
+  /** §21: shared per-render-pass budget for expanded fragment nodes & cumulative Skeleton rows. */
+  readonly renderBudget?: RenderBudget;
 }
+
+/** Shared per-render-pass budget counters for expanded FragmentRef nodes and cumulative Skeleton rows (§21). */
+export interface RenderBudget {
+  expandedNodes: number;
+  skeletonRows: number;
+}
+
+export const createRenderBudget = (): RenderBudget => ({
+  expandedNodes: 0,
+  skeletonRows: 0,
+});
+
+export const hasExpandedNodeBudget = (budget: RenderBudget | undefined): boolean =>
+  budget === undefined || budget.expandedNodes < MAX_NODES;
+
+export const tryEnterExpandedNode = (budget: RenderBudget | undefined): boolean => {
+  if (budget === undefined) return true;
+  if (budget.expandedNodes >= MAX_NODES) return false;
+  budget.expandedNodes += 1;
+  return true;
+};
+
+export const consumeSkeletonRows = (
+  budget: RenderBudget | undefined,
+  requested: number,
+): { readonly count: number; readonly truncated: boolean } => {
+  const clamped = Math.max(0, Math.floor(requested));
+  if (budget === undefined) {
+    const allowed = Math.min(clamped, MAX_SKELETON_ROWS);
+    return { count: allowed, truncated: clamped > allowed };
+  }
+  const remaining = Math.max(0, MAX_SKELETON_ROWS - budget.skeletonRows);
+  const allowed = Math.min(clamped, remaining);
+  budget.skeletonRows += allowed;
+  return { count: allowed, truncated: clamped > allowed };
+};
 
 /** Phase 2074 — a renderer instance's in-flight grid drag: the grid's node id and the dragged row. */
 export interface GridDragCell {

@@ -3272,6 +3272,15 @@ _Unreleased: rides the standing untagged draft versions; no `package.json` versi
 
 - **`@fuaran-ui/renderer` (rides `0.31.4`).** Hardens `isSafeCssValue` to reject `image-set(`, `src(`, and `cross-fade(` case-insensitively and across whitespace, `/*` comments, and unbalanced `(`, `[`, `{` brackets. Tightens `isColourValue` to reject trailing/multi-token colour bypasses and admit closed `var(--fuaran-<ident>)` paint references (`<ident>` non-empty `[a-z0-9-]+`, optional single non-`var` literal `isColourValue` fallback) while rejecting arbitrary `--*` prefixes and nested `var(...)`. Pinned against `wire-format-fixtures/sanitization/manifest.json` (`css-value`, `paint-value`, `theme-css`).
 
+### `@fuaran-ui/schema` `0.30.1`, `@fuaran-ui/ops` `0.35.1`, `@fuaran-ui/theme-manifest` `0.13.4`, `@fuaran-ui/conformance` `0.30.7` (Phase 3035)
+
+- **Additive wire-limit constants and enforcement**:
+  - `@fuaran-ui/schema`: adds `MAX_MARKDOWN_DEPTH = 32` to `limits`.
+  - `@fuaran-ui/ops`: bounds nested `Binding`, `ExprParams`, `BindingCase`, `BindingArgs`, and `Shape.Group` decoding at `MAX_NODE_DEPTH = 24` (`LIMIT_EXCEEDED`).
+  - `@fuaran-ui/theme-manifest`: bounds DTCG token tree walks at `MAX_JSON_DEPTH = 256` (`LIMIT_EXCEEDED`) and exports `tryManifestFromJson`.
+  - `@fuaran-ui/conformance`: marks the `limits` family `covered` in `host-capability-manifest.json` and adds the §21 depth-boundary corpus vectors (`nodes/limit-*-depth-at-max.json`, `reject/reject-limit-*-depth.json`, and `limits/`).
+  - Pre-1.0 patch bumps keep all `workspace:^` dependents aligned cleanly.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.

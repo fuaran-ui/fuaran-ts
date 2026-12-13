@@ -13,7 +13,14 @@
 //  The bytes match the F# builder's `DrawingSvgTests` golden.
 // ============================================================================
 
-import type { CurveCommand, DrawPoint, DrawStyle, DrawingSpec, Shape } from '@fuaran-ui/schema';
+import {
+  MAX_NODE_DEPTH,
+  type CurveCommand,
+  type DrawPoint,
+  type DrawStyle,
+  type DrawingSpec,
+  type Shape,
+} from '@fuaran-ui/schema';
 
 import { type BindingSources, renderText, tryResolve } from './bindings.js';
 import { sanitizePaintValue } from './sanitize.js';
@@ -145,10 +152,13 @@ const tipChild = (sources: BindingSources, style: DrawStyle): string =>
 const closeTag = (sources: BindingSources, style: DrawStyle, element: string): string =>
   style.tip !== undefined ? `>${tipChild(sources, style)}</${element}>` : '/>';
 
-const shapeSvg = (sources: BindingSources, sh: Shape): string => {
+const shapeSvg = (sources: BindingSources, sh: Shape, depth = 1): string => {
+  if (depth > MAX_NODE_DEPTH) {
+    return '<g class="fuaran-drawing-group fuaran-depth-exceeded" data-fuaran-drawing-depth="exceeded"/>';
+  }
   switch (sh.kind) {
     case 'Group': {
-      const inner = sh.children.map((c) => shapeSvg(sources, c)).join('');
+      const inner = sh.children.map((c) => shapeSvg(sources, c, depth + 1)).join('');
       return `<g class="fuaran-drawing-group"${styleAttrs(sources, false, sh.style)}>${tipChild(sources, sh.style)}${inner}</g>`;
     }
     case 'Rectangle': {

@@ -11,7 +11,7 @@ import type { ReactElement } from 'react';
 import type { FragmentRefSpec } from '@fuaran-ui/schema';
 
 import type { RenderContext } from '../context.js';
-import { namespaceNode } from '../context.js';
+import { hasExpandedNodeBudget, namespaceNode } from '../context.js';
 import { renderNode } from './core.js';
 
 export const renderFragmentRef = <TMsg,>(
@@ -30,6 +30,18 @@ export const renderFragmentRef = <TMsg,>(
     return (
       <div className="fuaran-fragment-cycle-placeholder" data-fuaran-fragment-cycle={name}>
         {`[fuaran:fragment cycle '${name}']`}
+      </div>
+    );
+  }
+
+  if (!hasExpandedNodeBudget(ctx.renderBudget)) {
+    return (
+      <div
+        className="fuaran-depth-exceeded"
+        data-fuaran-fragment-budget="exceeded"
+        data-fuaran-fragment={name}
+      >
+        {`[fuaran:fragment budget exceeded '${name}']`}
       </div>
     );
   }

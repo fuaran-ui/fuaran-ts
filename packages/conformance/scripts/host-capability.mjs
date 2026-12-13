@@ -130,6 +130,7 @@ export const HOST_CORPUS_FAMILIES = {
   'laws/fieldLaws': 'covered', // packages/ops/test/fieldLaws.test.ts
   'laws/propagationLaws': pending(LAW_UNRUN),
   'laws/transformLaws': 'covered', // packages/ops/test/transformLaws.test.ts
+  limits: 'covered', // packages/ops/test/limits.test.ts, packages/theme-manifest/test/limits.test.ts, packages/renderer/test/limits.test.tsx, packages/renderer-server/test/render.test.ts
   'lowers-to': pending("this host's suite does not yet run the lowers-to vectors"),
   'merge-conformance': 'covered', // packages/ops/test/fold.test.ts (foldFixtures, manifest v2)
   repair: 'covered', // packages/ops/test/repair.test.ts

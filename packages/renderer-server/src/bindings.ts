@@ -40,6 +40,7 @@ import type {
 } from '@fuaran-ui/schema';
 import {
   DecimalCell,
+  MAX_NODE_DEPTH,
   epochSecondsOfInstant,
   sinceUnitAndCount,
   stateDefaultDeclared,
@@ -173,7 +174,20 @@ export type Resolution<T> =
 const defaultI18nResolver = (key: string): string => `[i18n:${key}]`;
 
 /** Resolve a typed `Binding<T>` against the supplied sources. */
-export const resolve = <T>(sources: BindingSources, binding: Binding<T>): Resolution<T> => {
+export const resolve = <T>(sources: BindingSources, binding: Binding<T>): Resolution<T> =>
+  resolveAt(sources, binding, 1);
+
+const resolveAt = <T>(
+  sources: BindingSources,
+  binding: Binding<T>,
+  depth: number,
+): Resolution<T> => {
+  if (depth > MAX_NODE_DEPTH) {
+    return {
+      kind: 'Errored',
+      message: `Binding nesting depth ${depth} exceeds MAX_NODE_DEPTH = ${MAX_NODE_DEPTH}`,
+    };
+  }
   switch (binding.kind) {
     case 'Static':
       return { kind: 'Resolved', value: binding.value };
@@ -261,7 +275,7 @@ export const resolve = <T>(sources: BindingSources, binding: Binding<T>): Resolu
       }
     }
     case 'Local':
-      return resolve<T>(sources, binding.local.initialFrom);
+      return resolveAt<T>(sources, binding.local.initialFrom, depth + 1);
     case 'I18n': {
       const resolver = sources.i18nResolver ?? defaultI18nResolver;
       const resolved = resolver(binding.key);
@@ -269,7 +283,7 @@ export const resolve = <T>(sources: BindingSources, binding: Binding<T>): Resolu
       return { kind: 'Resolved', value: resolved as T };
     }
     case 'Format': {
-      const inner = resolve<number>(sources, binding.source);
+      const inner = resolveAt<number>(sources, binding.source, depth + 1);
       if (inner.kind !== 'Resolved') return inner as Resolution<T>;
       const tag = binding.locale.kind === 'Explicit' ? binding.locale.tag : (sources.locale ?? '');
       // Phase 1533 — `Since` is the one `Format` case whose rendering is a
@@ -292,7 +306,7 @@ export const resolve = <T>(sources: BindingSources, binding: Binding<T>): Resolu
       // (extracted for Phase 632, shared with the scalar path); a SCALAR slot
       // resolves through `resolveScalarWith` instead — parity-locked with the
       // client renderer's Transform arm.
-      const frame = evalTransformFrame(sources, binding);
+      const frame = evalTransformFrame(sources, binding, depth);
       if (!frame.ok) return { kind: 'Errored', message: frame.error };
       return { kind: 'Resolved', value: tableToRows(frame.value) as T };
     }
@@ -301,7 +315,7 @@ export const resolve = <T>(sources: BindingSources, binding: Binding<T>): Resolu
       // renderer's arm. The GENERIC path, for a slot with no coercion; a text or
       // numeric slot goes through `resolveScalarWith` below. A NULL result is
       // `NotResolved` - the slot's empty state, not an error.
-      const exprCell = evalExprCell(sources, binding);
+      const exprCell = evalExprCell(sources, binding, depth);
       if (!exprCell.ok) return { kind: 'Errored', message: exprCell.error };
       if (exprCell.value.kind === 'Null') return { kind: 'NotResolved' };
       return { kind: 'Resolved', value: cellToJsValue(exprCell.value) as T };
@@ -339,9 +353,16 @@ export const resolve = <T>(sources: BindingSources, binding: Binding<T>): Resolu
 const evalTransformFrame = (
   sources: BindingSources,
   binding: Extract<Binding<unknown>, { kind: 'Transform' }>,
+  depth = 1,
 ):
   | { readonly ok: true; readonly value: Table }
   | { readonly ok: false; readonly error: string } => {
+  if (depth > MAX_NODE_DEPTH) {
+    return {
+      ok: false,
+      error: `Binding nesting depth ${depth} exceeds MAX_NODE_DEPTH = ${MAX_NODE_DEPTH}`,
+    };
+  }
   const refs = sources.transformRefs ?? {};
   const resolveRef: SourceResolver = (name) => {
     const t = ownValue(refs, name);
@@ -358,7 +379,7 @@ const evalTransformFrame = (
   let inputTable: Table | undefined;
   if (binding.source.kind === 'Live') {
     const live = binding.source;
-    const r = resolve<JsonValue>(sources, live.binding);
+    const r = resolveAt<JsonValue>(sources, live.binding, depth + 1);
     // Phase 1085 — an ABSENT resolved value is the initial snapshot, not an
     // error. A `State` binding with no `defaultValue` on a slot nothing has
     // seeded or written resolves to `undefined` rather than to `NotResolved`,
@@ -401,7 +422,7 @@ const evalTransformFrame = (
   let hasListParam = false;
   const unbound = new Set<string>();
   for (const p of params) {
-    const r = resolve<unknown>(sources, p.from);
+    const r = resolveAt<unknown>(sources, p.from, depth + 1);
     if (r.kind === 'Resolved') {
       const cell = objToCell(r.value);
       if (cell !== undefined) {
@@ -719,7 +740,14 @@ export const cellToFloat = (c: Cell): CellCoerce<number> => {
 const evalExprCell = (
   sources: BindingSources,
   binding: Extract<Binding<unknown>, { kind: 'Expr' }>,
+  depth = 1,
 ): { readonly ok: true; readonly value: Cell } | { readonly ok: false; readonly error: string } => {
+  if (depth > MAX_NODE_DEPTH) {
+    return {
+      ok: false,
+      error: `Binding nesting depth ${depth} exceeds MAX_NODE_DEPTH = ${MAX_NODE_DEPTH}`,
+    };
+  }
   const unitFrame: Table = {
     schema: [{ name: '__unit', type: 'bool' }],
     columns: [
@@ -739,7 +767,7 @@ const evalExprCell = (
     ],
     ...(binding.params !== undefined ? { params: binding.params } : {}),
   };
-  const frame = evalTransformFrame(sources, asTransform);
+  const frame = evalTransformFrame(sources, asTransform, depth);
   if (!frame.ok) {
     return {
       ok: false,

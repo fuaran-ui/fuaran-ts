@@ -40,6 +40,7 @@
 //  `markdownDestination`.
 // ============================================================================
 
+import { MAX_MARKDOWN_DEPTH } from '@fuaran-ui/schema';
 import {
   checkDestination,
   egressRefusalAttribute,
@@ -180,7 +181,16 @@ const NAMED_ENTITIES: Record<string, string> = {
 };
 
 const tryDecodeEntity = (text: string, i: number): [string, number] | null => {
-  const semi = text.indexOf(';', i);
+  const limit = Math.min(text.length, i + 36);
+  let semi = -1;
+  for (let k = i + 1; k < limit; k++) {
+    const ch = text[k]!;
+    if (ch === ';') {
+      semi = k;
+      break;
+    }
+    if (ch === '<' || ch === '\n' || ch === '\r' || isWs(ch)) return null;
+  }
   if (semi < 0 || semi === i + 1) return null;
   const body = text.slice(i + 1, semi);
   if (body.startsWith('#')) {
@@ -244,33 +254,240 @@ const normLabel = (s: string): string => {
   return out;
 };
 
-const scanCodeSpan = (text: string, i: number): [Inline, number] | null => {
-  const n = text.length;
-  let j = i;
-  while (j < n && text[j] === '`') j++;
-  const openLen = j - i;
-  let k = j;
-  let closeStart = -1;
-  while (k < n && closeStart < 0) {
-    if (text[k] === '`') {
-      let m = k;
-      while (m < n && text[m] === '`') m++;
-      if (m - k === openLen) closeStart = k;
-      k = m;
-    } else k++;
+/**
+ * Lazy O(N) pre-computed inline index avoiding quadratic rescans across
+ * backtick runs, nested brackets, inline destinations, autolinks, and titles.
+ */
+class InlineIndex {
+  private backtickDone = false;
+  private backtickRunLens = new Map<number, number>();
+  private backtickMatches = new Map<number, number>();
+  private bracketDone = false;
+  private bracketClose: Int32Array | null = null;
+  private destDone = false;
+  private nextWsArr: Int32Array | null = null;
+  private nextGtArr: Int32Array | null = null;
+  private nextDqArr: Int32Array | null = null;
+  private nextSqArr: Int32Array | null = null;
+  private urlParenCloseArr: Int32Array | null = null;
+
+  constructor(private readonly text: string) {}
+
+  private ensureBackticks(): void {
+    if (this.backtickDone) return;
+    this.backtickDone = true;
+    const text = this.text;
+    const n = text.length;
+    const runs: Array<{ start: number; len: number }> = [];
+    let i = 0;
+    while (i < n) {
+      if (text[i] === '`') {
+        let j = i;
+        while (j < n && text[j] === '`') j++;
+        const len = j - i;
+        runs.push({ start: i, len });
+        this.backtickRunLens.set(i, len);
+        i = j;
+      } else i++;
+    }
+    const nextByLen = new Map<number, number>();
+    for (let k = runs.length - 1; k >= 0; k--) {
+      const r = runs[k]!;
+      const close = nextByLen.get(r.len);
+      if (close !== undefined) this.backtickMatches.set(r.start, close);
+      nextByLen.set(r.len, r.start);
+    }
   }
-  if (closeStart < 0) return null;
-  const raw = text.slice(j, closeStart);
-  let collapsed = raw.replaceAll('\r\n', ' ').replaceAll('\n', ' ').replaceAll('\r', ' ');
-  if (
-    collapsed.length >= 2 &&
-    collapsed[0] === ' ' &&
-    collapsed[collapsed.length - 1] === ' ' &&
-    collapsed.trim() !== ''
-  )
-    collapsed = collapsed.slice(1, collapsed.length - 1);
-  return [{ k: 'raw', v: '<code>' + escapeHtml(collapsed) + '</code>' }, closeStart + openLen];
-};
+
+  scanCodeSpan(i: number): { ok: true; node: Inline; next: number } | { ok: false; next: number } {
+    this.ensureBackticks();
+    const len = this.backtickRunLens.get(i) ?? 1;
+    const closeStart = this.backtickMatches.get(i);
+    if (closeStart === undefined) return { ok: false, next: i + len };
+    const raw = this.text.slice(i + len, closeStart);
+    let collapsed = raw.replaceAll('\r\n', ' ').replaceAll('\n', ' ').replaceAll('\r', ' ');
+    if (
+      collapsed.length >= 2 &&
+      collapsed[0] === ' ' &&
+      collapsed[collapsed.length - 1] === ' ' &&
+      collapsed.trim() !== ''
+    )
+      collapsed = collapsed.slice(1, collapsed.length - 1);
+    return {
+      ok: true,
+      node: { k: 'raw', v: '<code>' + escapeHtml(collapsed) + '</code>' },
+      next: closeStart + len,
+    };
+  }
+
+  private ensureBrackets(): void {
+    if (this.bracketDone) return;
+    this.bracketDone = true;
+    this.ensureBackticks();
+    const text = this.text;
+    const n = text.length;
+    const arr = new Int32Array(n).fill(-1);
+    const stack: number[] = [];
+    let i = 0;
+    while (i < n) {
+      const c = text[i];
+      if (c === '\\' && i + 1 < n) i += 2;
+      else if (c === '`') {
+        const len = this.backtickRunLens.get(i) ?? 1;
+        const closeStart = this.backtickMatches.get(i);
+        i = closeStart !== undefined ? closeStart + len : i + len;
+      } else if (c === '[') {
+        stack.push(i);
+        i++;
+      } else if (c === ']') {
+        const open = stack.pop();
+        if (open !== undefined) arr[open] = i;
+        i++;
+      } else i++;
+    }
+    this.bracketClose = arr;
+  }
+
+  matchBracket(open0: number): number {
+    this.ensureBrackets();
+    return open0 >= 0 && open0 < this.text.length ? this.bracketClose![open0]! : -1;
+  }
+
+  private ensureDestArrays(): void {
+    if (this.destDone) return;
+    this.destDone = true;
+    const text = this.text;
+    const n = text.length;
+    const nextWs = new Int32Array(n);
+    const nextGt = new Int32Array(n);
+    const nextDq = new Int32Array(n);
+    const nextSq = new Int32Array(n);
+    let ws = n;
+    let gt = -1;
+    let dq = -1;
+    let sq = -1;
+    for (let k = n - 1; k >= 0; k--) {
+      const ch = text[k]!;
+      if (ch === ' ' || ch === '\t' || ch === '\n') ws = k;
+      if (ch === '>') gt = k;
+      if (ch === '"') dq = k;
+      if (ch === "'") sq = k;
+      nextWs[k] = ws;
+      nextGt[k] = gt;
+      nextDq[k] = dq;
+      nextSq[k] = sq;
+    }
+    const urlParenClose = new Int32Array(n).fill(-1);
+    const waiters = new Map<number, number[]>();
+    let depth = 0;
+    let k = 0;
+    while (k < n) {
+      const ch = text[k]!;
+      if (ch === ' ' || ch === '\t' || ch === '\n') {
+        waiters.clear();
+        depth = 0;
+        k++;
+        continue;
+      }
+      let bucket = waiters.get(depth);
+      if (bucket === undefined) {
+        bucket = [];
+        waiters.set(depth, bucket);
+      }
+      bucket.push(k);
+      if (ch === '(') {
+        depth++;
+        k++;
+      } else if (ch === ')') {
+        const popped = waiters.get(depth);
+        if (popped !== undefined) {
+          for (const pos of popped) urlParenClose[pos] = k;
+          waiters.delete(depth);
+        }
+        depth--;
+        k++;
+      } else if (ch === '\\' && k + 1 < n && isAsciiPunct(text[k + 1]!)) {
+        k += 2;
+      } else {
+        k++;
+      }
+    }
+    this.nextWsArr = nextWs;
+    this.nextGtArr = nextGt;
+    this.nextDqArr = nextDq;
+    this.nextSqArr = nextSq;
+    this.urlParenCloseArr = urlParenClose;
+  }
+
+  nextGt(i: number): number {
+    this.ensureDestArrays();
+    return i >= 0 && i < this.text.length ? this.nextGtArr![i]! : -1;
+  }
+
+  scanInlineDestination(start: number): [string, string | null, number] | null {
+    this.ensureDestArrays();
+    const text = this.text;
+    const n = text.length;
+    let i = start;
+    while (i < n && (text[i] === ' ' || text[i] === '\n' || text[i] === '\t')) i++;
+    if (i >= n) return null;
+    let url = '';
+    if (text[i] === '<') {
+      const close = this.nextGtArr![i]!;
+      if (close < 0) return null;
+      url = text.slice(i + 1, close);
+      i = close + 1;
+    } else {
+      const directClose = this.urlParenCloseArr![i]!;
+      if (directClose >= 0) {
+        let buf = '';
+        let p = i;
+        while (p < directClose) {
+          const c = text[p]!;
+          if (c === '\\' && p + 1 < directClose && isAsciiPunct(text[p + 1]!)) {
+            buf += text[p + 1]!;
+            p += 2;
+          } else {
+            buf += c;
+            p++;
+          }
+        }
+        return [buf, null, directClose + 1];
+      }
+      const ws = this.nextWsArr![i]!;
+      if (ws >= n) return null;
+      let buf = '';
+      let p = i;
+      while (p < ws) {
+        const c = text[p]!;
+        if (c === '\\' && p + 1 < ws && isAsciiPunct(text[p + 1]!)) {
+          buf += text[p + 1]!;
+          p += 2;
+        } else {
+          buf += c;
+          p++;
+        }
+      }
+      url = buf;
+      i = ws;
+    }
+    let title: string | null = null;
+    let j = i;
+    while (j < n && (text[j] === ' ' || text[j] === '\t' || text[j] === '\n')) j++;
+    if (j < n && (text[j] === '"' || text[j] === "'")) {
+      const q = text[j]!;
+      const tClose =
+        j + 1 < n ? (q === '"' ? this.nextDqArr![j + 1]! : this.nextSqArr![j + 1]!) : -1;
+      if (tClose >= 0) {
+        title = text.slice(j + 1, tClose);
+        i = tClose + 1;
+        while (i < n && (text[i] === ' ' || text[i] === '\t' || text[i] === '\n')) i++;
+      }
+    }
+    if (i < n && text[i] === ')') return [url, title, i + 1];
+    return null;
+  }
+}
 
 const isSchemeChar = (c: string): boolean =>
   (c >= 'a' && c <= 'z') ||
@@ -280,8 +497,13 @@ const isSchemeChar = (c: string): boolean =>
   c === '.' ||
   c === '-';
 
-const scanAutolink = (policy: EgressPolicy, text: string, i: number): [Inline, number] | null => {
-  const close = text.indexOf('>', i);
+const scanAutolink = (
+  idx: InlineIndex,
+  policy: EgressPolicy,
+  text: string,
+  i: number,
+): [Inline, number] | null => {
+  const close = idx.nextGt(i + 1);
   if (close < 0) return null;
   const body = text.slice(i + 1, close);
   if (body === '' || body.includes(' ') || body.includes('<')) return null;
@@ -340,130 +562,74 @@ const scanAutolink = (policy: EgressPolicy, text: string, i: number): [Inline, n
   return null;
 };
 
-const scanInlineDestination = (
-  text: string,
-  start: number,
-): [string, string | null, number] | null => {
-  const n = text.length;
-  let i = start;
-  while (i < n && (text[i] === ' ' || text[i] === '\n' || text[i] === '\t')) i++;
-  let url = '';
-  let ok = true;
-  if (i < n && text[i] === '<') {
-    const close = text.indexOf('>', i);
-    if (close < 0) ok = false;
-    else {
-      url = text.slice(i + 1, close);
-      i = close + 1;
-    }
-  } else {
-    let depth = 0;
-    let buf = '';
-    let go = true;
-    while (go && i < n) {
-      const c = text[i];
-      if (c === ' ' || c === '\t' || c === '\n') go = false;
-      else if (c === '(') {
-        depth++;
-        buf += c;
-        i++;
-      } else if (c === ')') {
-        if (depth === 0) go = false;
-        else {
-          depth--;
-          buf += c;
-          i++;
-        }
-      } else if (c === '\\' && i + 1 < n && isAsciiPunct(text[i + 1]!)) {
-        buf += text[i + 1];
-        i += 2;
-      } else {
-        buf += c;
-        i++;
-      }
-    }
-    url = buf;
-  }
-  let title: string | null = null;
-  if (ok) {
-    let j = i;
-    while (j < n && (text[j] === ' ' || text[j] === '\t' || text[j] === '\n')) j++;
-    if (j < n && (text[j] === '"' || text[j] === "'")) {
-      const q = text[j]!;
-      const tClose = text.indexOf(q, j + 1);
-      if (tClose >= 0) {
-        title = text.slice(j + 1, tClose);
-        i = tClose + 1;
-        while (i < n && (text[i] === ' ' || text[i] === '\t' || text[i] === '\n')) i++;
-      }
-    }
-  }
-  if (!ok) return null;
-  if (i < n && text[i] === ')') return [url, title, i + 1];
-  return null;
-};
-
-const matchBracket = (text: string, open0: number): number => {
-  const n = text.length;
-  let i = open0 + 1;
-  let depth = 1;
-  while (i < n) {
-    const c = text[i];
-    if (c === '\\' && i + 1 < n) i += 2;
-    else if (c === '`') {
-      const cs = scanCodeSpan(text, i);
-      i = cs ? cs[1] : i + 1;
-    } else if (c === '[') {
-      depth++;
-      i++;
-    } else if (c === ']') {
-      depth--;
-      if (depth === 0) return i;
-      i++;
-    } else i++;
-  }
-  return -1;
-};
+type RenderInlinesFrame =
+  | { readonly t: 'nodes'; readonly list: Inline[]; idx: number }
+  | { readonly t: 'close'; readonly tag: string };
 
 function renderInlines(nodes: Inline[]): string {
-  let out = '';
-  for (const node of nodes) {
+  const parts: string[] = [];
+  const stack: RenderInlinesFrame[] = [{ t: 'nodes', list: nodes, idx: 0 }];
+  while (stack.length > 0) {
+    const top = stack[stack.length - 1]!;
+    if (top.t === 'close') {
+      stack.pop();
+      parts.push(top.tag);
+      continue;
+    }
+    if (top.idx >= top.list.length) {
+      stack.pop();
+      continue;
+    }
+    const node = top.list[top.idx++]!;
     switch (node.k) {
       case 'text':
-        out += escapeHtml(node.v);
+        parts.push(escapeHtml(node.v));
         break;
       case 'raw':
-        out += node.v;
+        parts.push(node.v);
         break;
       case 'emph':
-        out += '<em>' + renderInlines(node.c) + '</em>';
+        parts.push('<em>');
+        stack.push({ t: 'close', tag: '</em>' });
+        stack.push({ t: 'nodes', list: node.c, idx: 0 });
         break;
       case 'strong':
-        out += '<strong>' + renderInlines(node.c) + '</strong>';
+        parts.push('<strong>');
+        stack.push({ t: 'close', tag: '</strong>' });
+        stack.push({ t: 'nodes', list: node.c, idx: 0 });
         break;
       case 'strike':
-        out += '<del>' + renderInlines(node.c) + '</del>';
+        parts.push('<del>');
+        stack.push({ t: 'close', tag: '</del>' });
+        stack.push({ t: 'nodes', list: node.c, idx: 0 });
         break;
       case 'soft':
-        out += '\n';
+        parts.push('\n');
         break;
       case 'hard':
-        out += '<br />\n';
+        parts.push('<br />\n');
         break;
     }
   }
-  return out;
+  return parts.join('');
 }
 
 function plainText(nodes: Inline[]): string {
-  let out = '';
-  for (const node of nodes) {
-    if (node.k === 'text') out += node.v;
+  const parts: string[] = [];
+  const stack: Array<{ list: Inline[]; idx: number }> = [{ list: nodes, idx: 0 }];
+  while (stack.length > 0) {
+    const top = stack[stack.length - 1]!;
+    if (top.idx >= top.list.length) {
+      stack.pop();
+      continue;
+    }
+    const node = top.list[top.idx++]!;
+    if (node.k === 'text') parts.push(node.v);
     else if (node.k === 'emph' || node.k === 'strong' || node.k === 'strike')
-      out += plainText(node.c);
-    else if (node.k === 'soft' || node.k === 'hard') out += ' ';
+      stack.push({ list: node.c, idx: 0 });
+    else if (node.k === 'soft' || node.k === 'hard') parts.push(' ');
   }
-  return out;
+  return parts.join('');
 }
 
 const scanBareAutolink = (
@@ -535,6 +701,7 @@ const citedSpan = (citation: Citation, titleAttr: string, inner: string): string
   '</span>';
 
 function tokenize(
+  depth: number,
   refs: Refs,
   policy: EgressPolicy,
   citations: readonly Citation[],
@@ -542,6 +709,8 @@ function tokenize(
 ): Tok[] {
   const toks: Tok[] = [];
   const n = text.length;
+  const idx = new InlineIndex(text);
+  const hasRefs = refs.size > 0;
   let i = 0;
   let pending = '';
 
@@ -555,7 +724,7 @@ function tokenize(
 
   const makeImage = (labelText: string, url: string, titleOpt: string | null): void => {
     flush();
-    const alt = plainText(parseInlines(refs, policy, citations, labelText));
+    const alt = plainText(parseInlinesAt(depth + 1, refs, policy, citations, labelText));
     const [safe, markers] = markdownDestination(policy, 'media', url);
     const titleAttr = titleOpt !== null ? ' title="' + escapeHtml(titleOpt) + '"' : '';
     toks.push({
@@ -576,7 +745,7 @@ function tokenize(
   };
   const makeLink = (labelText: string, url: string, titleOpt: string | null): void => {
     flush();
-    const inner = renderInlines(parseInlines(refs, policy, citations, labelText));
+    const inner = renderInlines(parseInlinesAt(depth + 1, refs, policy, citations, labelText));
     const titleAttr = titleOpt !== null ? ' title="' + escapeHtml(titleOpt) + '"' : '';
     const citation = citations.find((c) => 'cite:' + c.name === url);
     if (citation !== undefined) {
@@ -611,14 +780,14 @@ function tokenize(
       pending += text[i + 1];
       i += 2;
     } else if (c === '`') {
-      const cs = scanCodeSpan(text, i);
-      if (cs) {
+      const cs = idx.scanCodeSpan(i);
+      if (cs.ok) {
         flush();
-        toks.push({ kind: 'node', node: cs[0] });
-        i = cs[1];
+        toks.push({ kind: 'node', node: cs.node });
+        i = cs.next;
       } else {
-        pending += c;
-        i++;
+        pending += repeatChar('`', cs.next - i);
+        i = cs.next;
       }
     } else if (c === '&') {
       const ent = tryDecodeEntity(text, i);
@@ -629,8 +798,8 @@ function tokenize(
         pending += c;
         i++;
       }
-    } else if (c === '<') {
-      const al = scanAutolink(policy, text, i);
+    } else if (c === '<' && depth < MAX_MARKDOWN_DEPTH) {
+      const al = scanAutolink(idx, policy, text, i);
       if (al) {
         flush();
         toks.push({ kind: 'node', node: al[0] });
@@ -639,79 +808,81 @@ function tokenize(
         pending += c;
         i++;
       }
-    } else if (c === '!' && i + 1 < n && text[i + 1] === '[') {
-      const close = matchBracket(text, i + 1);
+    } else if (c === '!' && depth < MAX_MARKDOWN_DEPTH && i + 1 < n && text[i + 1] === '[') {
+      const close = idx.matchBracket(i + 1);
       if (close === -1) {
         pending += c;
         i++;
-      } else {
+      } else if (close + 1 < n && text[close + 1] === '(') {
+        const dest = idx.scanInlineDestination(close + 2);
+        if (dest) {
+          makeImage(text.slice(i + 2, close), dest[0], dest[1]);
+          i = dest[2];
+        } else {
+          pending += c;
+          i++;
+        }
+      } else if (hasRefs) {
         const labelText = text.slice(i + 2, close);
-        if (close + 1 < n && text[close + 1] === '(') {
-          const dest = scanInlineDestination(text, close + 2);
-          if (dest) {
-            makeImage(labelText, dest[0], dest[1]);
-            i = dest[2];
-          } else {
-            pending += c;
-            i++;
-          }
-        } else {
-          let refLabel = labelText;
-          let consumedTo = close + 1;
-          if (close + 1 < n && text[close + 1] === '[') {
-            const r2 = matchBracket(text, close + 1);
-            if (r2 > 0) {
-              const inner = text.slice(close + 2, r2);
-              refLabel = inner.trim() === '' ? labelText : inner;
-              consumedTo = r2 + 1;
-            }
-          }
-          const found = refs.get(normLabel(refLabel));
-          if (found !== undefined) {
-            makeImage(labelText, found[0], found[1]);
-            i = consumedTo;
-          } else {
-            pending += c;
-            i++;
+        let refLabel = labelText;
+        let consumedTo = close + 1;
+        if (close + 1 < n && text[close + 1] === '[') {
+          const r2 = idx.matchBracket(close + 1);
+          if (r2 > 0) {
+            const inner = text.slice(close + 2, r2);
+            refLabel = inner.trim() === '' ? labelText : inner;
+            consumedTo = r2 + 1;
           }
         }
+        const found = refs.get(normLabel(refLabel));
+        if (found !== undefined) {
+          makeImage(labelText, found[0], found[1]);
+          i = consumedTo;
+        } else {
+          pending += c;
+          i++;
+        }
+      } else {
+        pending += c;
+        i++;
       }
-    } else if (c === '[') {
-      const close = matchBracket(text, i);
+    } else if (c === '[' && depth < MAX_MARKDOWN_DEPTH) {
+      const close = idx.matchBracket(i);
       if (close === -1) {
         pending += c;
         i++;
-      } else {
-        const labelText = text.slice(i + 1, close);
-        if (close + 1 < n && text[close + 1] === '(') {
-          const dest = scanInlineDestination(text, close + 2);
-          if (dest) {
-            makeLink(labelText, dest[0], dest[1]);
-            i = dest[2];
-          } else {
-            pending += c;
-            i++;
-          }
+      } else if (close + 1 < n && text[close + 1] === '(') {
+        const dest = idx.scanInlineDestination(close + 2);
+        if (dest) {
+          makeLink(text.slice(i + 1, close), dest[0], dest[1]);
+          i = dest[2];
         } else {
-          let refLabel = labelText;
-          let consumedTo = close + 1;
-          if (close + 1 < n && text[close + 1] === '[') {
-            const r2 = matchBracket(text, close + 1);
-            if (r2 > 0) {
-              const inner = text.slice(close + 2, r2);
-              refLabel = inner.trim() === '' ? labelText : inner;
-              consumedTo = r2 + 1;
-            }
-          }
-          const found = refs.get(normLabel(refLabel));
-          if (found !== undefined) {
-            makeLink(labelText, found[0], found[1]);
-            i = consumedTo;
-          } else {
-            pending += c;
-            i++;
+          pending += c;
+          i++;
+        }
+      } else if (hasRefs) {
+        const labelText = text.slice(i + 1, close);
+        let refLabel = labelText;
+        let consumedTo = close + 1;
+        if (close + 1 < n && text[close + 1] === '[') {
+          const r2 = idx.matchBracket(close + 1);
+          if (r2 > 0) {
+            const inner = text.slice(close + 2, r2);
+            refLabel = inner.trim() === '' ? labelText : inner;
+            consumedTo = r2 + 1;
           }
         }
+        const found = refs.get(normLabel(refLabel));
+        if (found !== undefined) {
+          makeLink(labelText, found[0], found[1]);
+          i = consumedTo;
+        } else {
+          pending += c;
+          i++;
+        }
+      } else {
+        pending += c;
+        i++;
       }
     } else if (c === '*' || c === '_' || c === '~') {
       let j = i;
@@ -750,6 +921,7 @@ function tokenize(
       toks.push({ kind: 'node', node: hard ? { k: 'hard' } : { k: 'soft' } });
       i++;
     } else if (
+      depth < MAX_MARKDOWN_DEPTH &&
       (c === 'h' || c === 'w') &&
       (i === 0 || isWs(prevChar()) || '(*_~'.includes(prevChar()))
     ) {
@@ -771,81 +943,168 @@ function tokenize(
   return toks;
 }
 
+interface EmphNode {
+  inline: Inline | null;
+  delim: { ch: string; count: number; canOpen: boolean; canClose: boolean; active: boolean } | null;
+  prev: number;
+  next: number;
+  dPrev: number;
+  dNext: number;
+}
+
 function processEmphasis(toks: Tok[]): Inline[] {
-  let closerIdx = 0;
-  while (closerIdx < toks.length) {
-    const closer = toks[closerIdx]!;
-    if (!(closer.kind === 'delim' && closer.canClose && closer.active && closer.count > 0)) {
-      closerIdx++;
+  if (toks.length === 0) return [];
+  const nodes: EmphNode[] = [];
+  let head = -1;
+  let tail = -1;
+  let dHead = -1;
+  let dTail = -1;
+  for (const tok of toks) {
+    const idx = nodes.length;
+    const nd: EmphNode =
+      tok.kind === 'node'
+        ? { inline: tok.node, delim: null, prev: tail, next: -1, dPrev: -1, dNext: -1 }
+        : {
+            inline: null,
+            delim: {
+              ch: tok.ch,
+              count: tok.count,
+              canOpen: tok.canOpen,
+              canClose: tok.canClose,
+              active: tok.active,
+            },
+            prev: tail,
+            next: -1,
+            dPrev: dTail,
+            dNext: -1,
+          };
+    nodes.push(nd);
+    if (tail >= 0) nodes[tail]!.next = idx;
+    else head = idx;
+    tail = idx;
+    if (nd.delim !== null) {
+      if (dTail >= 0) nodes[dTail]!.dNext = idx;
+      else dHead = idx;
+      dTail = idx;
+    }
+  }
+  const unlinkDelim = (i: number): void => {
+    const nd = nodes[i]!;
+    if (nd.dPrev >= 0) nodes[nd.dPrev]!.dNext = nd.dNext;
+    else if (dHead === i) dHead = nd.dNext;
+    if (nd.dNext >= 0) nodes[nd.dNext]!.dPrev = nd.dPrev;
+    else if (dTail === i) dTail = nd.dPrev;
+    nd.delim = null;
+  };
+  const unlinkNode = (i: number): void => {
+    const nd = nodes[i]!;
+    if (nd.prev >= 0) nodes[nd.prev]!.next = nd.next;
+    else if (head === i) head = nd.next;
+    if (nd.next >= 0) nodes[nd.next]!.prev = nd.prev;
+    else if (tail === i) tail = nd.prev;
+    if (nd.delim !== null) unlinkDelim(i);
+  };
+  const bottomBucket = (ch: string, canOpen: boolean, len: number): number => {
+    const charSlot = ch === '*' ? 0 : ch === '_' ? 1 : 2;
+    return charSlot * 6 + (canOpen ? 3 : 0) + (len % 3);
+  };
+  const openersBottom = new Int32Array(18).fill(-1);
+  let cur = dHead;
+  while (cur >= 0) {
+    const cd = nodes[cur]!.delim;
+    if (cd === null || !cd.canClose || !cd.active || cd.count <= 0) {
+      cur = nodes[cur]!.dNext;
       continue;
     }
-    let openerIdx = closerIdx - 1;
+    const bucket = bottomBucket(cd.ch, cd.canOpen, cd.count);
+    const floor = openersBottom[bucket]!;
+    let op = nodes[cur]!.dPrev;
     let found = -1;
-    while (openerIdx >= 0 && found < 0) {
-      const o = toks[openerIdx]!;
-      if (o.kind === 'delim' && o.ch === closer.ch && o.canOpen && o.active && o.count > 0) {
-        let sumOk: boolean;
-        if ((o.canClose || closer.canOpen) && closer.ch !== '~')
-          sumOk =
-            (o.count + closer.count) % 3 !== 0 || (o.count % 3 === 0 && closer.count % 3 === 0);
-        else sumOk = true;
-        if (sumOk) found = openerIdx;
-        else openerIdx--;
-      } else openerIdx--;
+    while (op >= 0 && op !== floor && found < 0) {
+      const od = nodes[op]!.delim;
+      if (od !== null && od.ch === cd.ch && od.canOpen && od.active && od.count > 0) {
+        const sumOk =
+          (od.canClose || cd.canOpen) && cd.ch !== '~'
+            ? (od.count + cd.count) % 3 !== 0 || (od.count % 3 === 0 && cd.count % 3 === 0)
+            : true;
+        if (sumOk) found = op;
+        else op = nodes[op]!.dPrev;
+      } else op = nodes[op]!.dPrev;
     }
     if (found < 0) {
-      if (!closer.canOpen) {
-        toks[closerIdx] = {
-          kind: 'node',
-          node: { k: 'text', v: repeatChar(closer.ch, closer.count) },
-        };
+      openersBottom[bucket] = nodes[cur]!.dPrev;
+      const nextCur = nodes[cur]!.dNext;
+      if (!cd.canOpen) {
+        nodes[cur]!.inline = { k: 'text', v: repeatChar(cd.ch, cd.count) };
+        unlinkDelim(cur);
       }
-      closerIdx++;
+      cur = nextCur;
       continue;
     }
-    const opener = toks[found]!;
-    if (opener.kind !== 'delim') {
-      closerIdx++;
-      continue;
-    }
-    let useCount: number;
-    if (closer.ch === '~') useCount = 2;
-    else if (opener.count >= 2 && closer.count >= 2) useCount = 2;
-    else useCount = 1;
+    const od = nodes[found]!.delim!;
+    const useCount = cd.ch === '~' ? 2 : od.count >= 2 && cd.count >= 2 ? 2 : 1;
     const inner: Inline[] = [];
-    for (let k = found + 1; k < closerIdx; k++) {
-      const tk = toks[k]!;
-      if (tk.kind === 'node') inner.push(tk.node);
-      else if (tk.kind === 'delim' && tk.count > 0)
-        inner.push({ k: 'text', v: repeatChar(tk.ch, tk.count) });
+    let scan = nodes[found]!.next;
+    while (scan >= 0 && scan !== cur) {
+      const nxt = nodes[scan]!.next;
+      const sn = nodes[scan]!;
+      if (sn.inline !== null) inner.push(sn.inline);
+      else if (sn.delim !== null && sn.delim.count > 0)
+        inner.push({ k: 'text', v: repeatChar(sn.delim.ch, sn.delim.count) });
+      unlinkNode(scan);
+      scan = nxt;
     }
     const wrapped: Inline =
-      closer.ch === '~'
+      cd.ch === '~'
         ? { k: 'strike', c: inner }
         : useCount === 2
           ? { k: 'strong', c: inner }
           : { k: 'emph', c: inner };
-    opener.count -= useCount;
-    closer.count -= useCount;
-    const rebuilt: Tok[] = [];
-    for (let k = 0; k < found; k++) rebuilt.push(toks[k]!);
-    if (opener.count > 0)
-      rebuilt.push({ kind: 'node', node: { k: 'text', v: repeatChar(opener.ch, opener.count) } });
-    rebuilt.push({ kind: 'node', node: wrapped });
-    if (closer.count > 0)
-      rebuilt.push({ kind: 'node', node: { k: 'text', v: repeatChar(closer.ch, closer.count) } });
-    for (let k = closerIdx + 1; k < toks.length; k++) rebuilt.push(toks[k]!);
-    toks.length = 0;
-    toks.push(...rebuilt);
-    closerIdx = found;
+    const wrapIdx = nodes.length;
+    const beforeCur = nodes[cur]!.prev;
+    const wrapNode: EmphNode = {
+      inline: wrapped,
+      delim: null,
+      prev: beforeCur,
+      next: cur,
+      dPrev: -1,
+      dNext: -1,
+    };
+    nodes.push(wrapNode);
+    if (beforeCur >= 0) nodes[beforeCur]!.next = wrapIdx;
+    else head = wrapIdx;
+    nodes[cur]!.prev = wrapIdx;
+    od.count -= useCount;
+    cd.count -= useCount;
+    if (od.count <= 0) {
+      unlinkNode(found);
+    }
+    if (cd.count <= 0) {
+      const nextCur = nodes[cur]!.dNext;
+      unlinkNode(cur);
+      cur = nextCur;
+    }
   }
   const result: Inline[] = [];
-  for (const t of toks) {
-    if (t.kind === 'node') result.push(t.node);
-    else if (t.kind === 'delim' && t.count > 0)
-      result.push({ k: 'text', v: repeatChar(t.ch, t.count) });
+  let p = head;
+  while (p >= 0) {
+    const nd = nodes[p]!;
+    if (nd.inline !== null) result.push(nd.inline);
+    else if (nd.delim !== null && nd.delim.count > 0)
+      result.push({ k: 'text', v: repeatChar(nd.delim.ch, nd.delim.count) });
+    p = nd.next;
   }
   return result;
+}
+
+function parseInlinesAt(
+  depth: number,
+  refs: Refs,
+  policy: EgressPolicy,
+  citations: readonly Citation[],
+  text: string,
+): Inline[] {
+  return processEmphasis(tokenize(depth, refs, policy, citations, text));
 }
 
 function parseInlines(
@@ -854,7 +1113,7 @@ function parseInlines(
   citations: readonly Citation[],
   text: string,
 ): Inline[] {
-  return processEmphasis(tokenize(refs, policy, citations, text));
+  return parseInlinesAt(0, refs, policy, citations, text);
 }
 
 const renderInline = (
@@ -1013,7 +1272,7 @@ const isListMarker = (s: string): boolean => {
   );
 };
 
-function parseBlocks(lines: string[]): Block[] {
+function parseBlocks(depth: number, lines: string[]): Block[] {
   const blocks: Block[] = [];
   const n = lines.length;
   let i = 0;
@@ -1069,7 +1328,7 @@ function parseBlocks(lines: string[]): Block[] {
       while (content.length > 0 && content[content.length - 1] === '') content.pop();
       blocks.push({ t: 'indented', content: content.join('\n') });
       i = j;
-    } else if (trimmedStart.startsWith('>')) {
+    } else if (depth < MAX_MARKDOWN_DEPTH && trimmedStart.startsWith('>')) {
       const inner: string[] = [];
       let j = i;
       while (j < n && trimStartChars(lines[j]!, ' \t').startsWith('>')) {
@@ -1077,7 +1336,7 @@ function parseBlocks(lines: string[]): Block[] {
         inner.push(ln.startsWith(' ') ? ln.slice(1) : ln);
         j++;
       }
-      blocks.push({ t: 'blockquote', blocks: parseBlocks(inner) });
+      blocks.push({ t: 'blockquote', blocks: parseBlocks(depth + 1, inner) });
       i = j;
     } else if (
       line.includes('|') &&
@@ -1095,8 +1354,8 @@ function parseBlocks(lines: string[]): Block[] {
       }
       blocks.push({ t: 'table', headers, aligns, rows });
       i = j;
-    } else if (isListMarker(trimmedStart)) {
-      const [listBlock, nxt] = parseList(lines, i);
+    } else if (depth < MAX_MARKDOWN_DEPTH && isListMarker(trimmedStart)) {
+      const [listBlock, nxt] = parseList(depth, lines, i);
       blocks.push(listBlock);
       i = nxt;
     } else {
@@ -1120,8 +1379,8 @@ function parseBlocks(lines: string[]): Block[] {
           j > i &&
           (isThematicBreak(ln) ||
             tryAtxHeading(ln) !== null ||
-            trimStartChars(ln, ' ').startsWith('>') ||
-            isListMarker(trimStartChars(ln, ' \t')))
+            (depth < MAX_MARKDOWN_DEPTH &&
+              (trimStartChars(ln, ' ').startsWith('>') || isListMarker(trimStartChars(ln, ' \t')))))
         ) {
           stop = true;
         } else {
@@ -1138,7 +1397,7 @@ function parseBlocks(lines: string[]): Block[] {
   return blocks;
 }
 
-function parseList(lines: string[], start: number): [Block, number] {
+function parseList(depth: number, lines: string[], start: number): [Block, number] {
   const n = lines.length;
   const first = trimStartChars(lines[start]!, ' \t');
   const ordered = isDigit(first[0]!);
@@ -1210,7 +1469,7 @@ function parseList(lines: string[], start: number): [Block, number] {
         sawBlankBetween = true;
       }
       if (itemLines.some((ln) => ln === '')) tight = false;
-      items.push({ task, blocks: parseBlocks(itemLines) });
+      items.push({ task, blocks: parseBlocks(depth + 1, itemLines) });
     } else {
       go = false;
     }
@@ -1374,7 +1633,7 @@ export const toHtmlCited = (
   const normalized = source.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
   const rawLines = normalized.split('\n');
   const [refs, lines] = extractRefDefs(rawLines);
-  const blocks = parseBlocks(lines);
+  const blocks = parseBlocks(0, lines);
   const html = renderBlocks(refs, policy, citations, blocks);
   return sanitizeMarkdownHtml(html);
 };

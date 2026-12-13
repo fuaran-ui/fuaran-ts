@@ -15,7 +15,7 @@
 import { createContext, useContext, useEffect, useRef } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 
-import type { Node, NodeKind, StateBehaviour } from '@fuaran-ui/schema';
+import { MAX_NODE_DEPTH, type Node, type NodeKind, type StateBehaviour } from '@fuaran-ui/schema';
 import type { FuaranTelemetrySink, RenderFailureSource } from '@fuaran-ui/telemetry';
 
 import {
@@ -26,7 +26,7 @@ import {
   selectSwitchCase,
   tryResolveScalarText,
 } from '../bindings.js';
-import { collectFragments } from '../context.js';
+import { collectFragments, createRenderBudget, tryEnterExpandedNode } from '../context.js';
 import { deriveGuestPrivilege } from '../guestPrivilege.js';
 import {
   accessibilityAttributes,
@@ -191,6 +191,8 @@ export const renderKind = <TMsg,>(
         ...(ctx.customHashFloor !== undefined ? { customHashFloor: ctx.customHashFloor } : {}),
         // Phase 2074 — the guest is inside this renderer, so it shares its drag cell.
         ...(ctx.gridDrag !== undefined ? { gridDrag: ctx.gridDrag } : {}),
+        ...(ctx.nodeDepth !== undefined ? { nodeDepth: ctx.nodeDepth } : {}),
+        ...(ctx.renderBudget !== undefined ? { renderBudget: ctx.renderBudget } : {}),
       };
 
       return (
@@ -221,6 +223,43 @@ export const renderNode = <TMsg,>(
 /** The body of one node: its wrapper, its kind's body and its tooltip hint. */
 const renderNodeBody = <TMsg,>(ctx: RenderContext<TMsg>, node: Node<TMsg>): ReactElement | null => {
   const id = node.id;
+  const depth = ctx.nodeDepth ?? 1;
+  const budget = ctx.renderBudget ?? createRenderBudget();
+
+  if (depth > MAX_NODE_DEPTH) {
+    if (ctx.runtime.warn) {
+      ctx.runtime.warn(
+        `[Fuaran] node '${id}' [subtree omitted: nesting exceeds the wire limit MaxDepth = ${MAX_NODE_DEPTH}]`,
+      );
+    }
+    return (
+      <div
+        id={id}
+        data-fuaran-node-id={id}
+        data-fuaran-depth-exceeded={String(MAX_NODE_DEPTH)}
+        className="fuaran-depth-exceeded"
+        role="note"
+      >
+        {`[subtree omitted: nesting exceeds the wire limit MaxDepth = ${MAX_NODE_DEPTH}]`}
+      </div>
+    );
+  }
+
+  if (ctx.expandingFragments.size > 0 && !tryEnterExpandedNode(budget)) {
+    let fragName = '';
+    for (const f of ctx.expandingFragments) fragName = f;
+    return (
+      <div
+        className="fuaran-depth-exceeded"
+        data-fuaran-fragment-budget="exceeded"
+        data-fuaran-fragment={fragName}
+      >
+        {`[fuaran:fragment budget exceeded '${fragName}']`}
+      </div>
+    );
+  }
+
+  const childCtx: RenderContext<TMsg> = { ...ctx, nodeDepth: depth + 1, renderBudget: budget };
 
   // Phase 1535 — CONDITIONAL PRESENCE, before anything else is computed. A
   // resolved `false` on `node.visible` removes the node entirely: no element,
@@ -294,7 +333,7 @@ const renderNodeBody = <TMsg,>(ctx: RenderContext<TMsg>, node: Node<TMsg>): Reac
 
   let kindBody: ReactNode;
   try {
-    kindBody = renderKind(ctx, id, node.state, node.kind, semanticAttrs);
+    kindBody = renderKind(childCtx, id, node.state, node.kind, semanticAttrs);
   } catch (ex) {
     if (ctx.inErrorBoundary) throw ex;
     kindBody = renderFailure(id, nodeKindName(node.kind), ex, ctx);
@@ -429,10 +468,11 @@ const recordingView = (reads: StateReads): StateBag => {
 /** The nearest enclosing node's record — where a node's reads propagate to. */
 const ReadsContext = createContext<StateReads | undefined>(undefined);
 
-const sameMembers = (a: object, b: object, skip: string): boolean => {
+const sameMembers = (a: object, b: object, ...skips: string[]): boolean => {
   if (a === b) return true;
-  const ak = Object.keys(a).filter((k) => k !== skip);
-  const bk = Object.keys(b).filter((k) => k !== skip);
+  const skipSet = new Set(skips);
+  const ak = Object.keys(a).filter((k) => !skipSet.has(k));
+  const bk = Object.keys(b).filter((k) => !skipSet.has(k));
   if (ak.length !== bk.length) return false;
   for (const k of ak) {
     if (!Object.prototype.hasOwnProperty.call(b, k)) return false;
@@ -452,7 +492,7 @@ const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => {
 /** The context unchanged in everything but `sources.state`, which is judged per key. */
 const sameContextBesideState = (a: RenderContext<unknown>, b: RenderContext<unknown>): boolean =>
   a === b ||
-  (sameMembers(a, b, 'sources') &&
+  (sameMembers(a, b, 'sources', 'renderBudget') &&
     // `expandingFragments` is a fresh Set per expansion; its CONTENT is the fact.
     sameSet(a.expandingFragments, b.expandingFragments) &&
     sameMembers(a.sources, b.sources, 'state'));
@@ -511,6 +551,7 @@ function NodeView({
   );
 
   if (
+    ctx.expandingFragments.size === 0 &&
     memo.node === node &&
     memo.ctx !== undefined &&
     sameContextBesideState(memo.ctx, ctx) &&

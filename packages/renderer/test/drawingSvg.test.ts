@@ -11,7 +11,7 @@
 //  of the same name, byte-for-byte.
 // ============================================================================
 
-import type { DrawingSpec, TextSource } from '@fuaran-ui/schema';
+import { MAX_NODE_DEPTH, type DrawingSpec, type Shape, type TextSource } from '@fuaran-ui/schema';
 import { describe, expect, it } from 'vitest';
 
 import { emptySources } from '../src/bindings.js';
@@ -74,5 +74,26 @@ describe('drawing root a11y wiring (Phase 921)', () => {
       'aria-label="a&quot;b. &lt;script&gt;alert(&#39;x&#39;) &amp; &quot;y&quot;&lt;/script&gt;"',
     );
     expect(out).not.toContain('<script>');
+  });
+
+  it('caps Shape.Group nesting at MAX_NODE_DEPTH = 24 with depth-exceeded marker', () => {
+    const nestedGroup = (depth: number): Shape => {
+      let sh: Shape = { kind: 'Rectangle', x: 0, y: 0, width: 10, height: 10, style: {} };
+      for (let i = 1; i < depth; i++) {
+        sh = { kind: 'Group', children: [sh], style: {} };
+      }
+      return sh;
+    };
+    const atMax = drawingSvg(emptySources, { ...drawing(), shapes: [nestedGroup(MAX_NODE_DEPTH)] });
+    expect(atMax).not.toContain('data-fuaran-drawing-depth');
+    expect(atMax).toContain('fuaran-drawing-rect');
+
+    const overMax = drawingSvg(emptySources, {
+      ...drawing(),
+      shapes: [nestedGroup(MAX_NODE_DEPTH + 1)],
+    });
+    expect(overMax).toContain('fuaran-depth-exceeded');
+    expect(overMax).toContain('data-fuaran-drawing-depth="exceeded"');
+    expect(overMax).not.toContain('fuaran-drawing-rect');
   });
 });

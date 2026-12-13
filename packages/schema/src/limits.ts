@@ -153,3 +153,10 @@ export const MAX_EXPR_NODES = 512;
  * implement.
  */
 export const MAX_SKELETON_ROWS = 10000;
+
+/**
+ * Maximum nesting depth of recursive Markdown structures (`blockquote`, nested
+ * lists, nested inline links and images; WIRE_FORMAT §21.10). Excess blocks stay
+ * literal text and excess inline link/image markers stay literal characters.
+ */
+export const MAX_MARKDOWN_DEPTH = 32;

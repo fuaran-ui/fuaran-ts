@@ -3,9 +3,14 @@
 // stated as the format's literal value, at it and one past it, so a host that
 // drifts to figures of its own goes red here rather than in another host's suite.
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
-import { decodeManifest } from '../src/index.js';
+import { decodeManifest, tryManifestFromJson } from '../src/index.js';
+
+import { wireCorpusRoot } from '../../../dev-scripts/corpus-root.mjs';
 
 /** A vanilla DTCG tree `levels` groups deep over one leaf: `levels + 1` containers. */
 const nestedGroups = (levels: number): string =>
@@ -76,5 +81,28 @@ describe('decodeManifest — the §21.1 syntactic limits (Phase 2653)', () => {
 
   it('refuses malformed text as malformed, never as a breach', () => {
     expect(refusal('{"tokens":{')).toMatch(/^INVALID_JSON/);
+  });
+
+  it('bounds direct tryManifestFromJson walkTokens at MAX_JSON_DEPTH = 256', () => {
+    let atMax: Record<string, unknown> = { $type: 'color', $value: '#000' };
+    for (let i = 0; i < 254; i++) atMax = { [`g${i}`]: atMax };
+    expect(tryManifestFromJson(atMax).ok).toBe(true);
+    const overMax: Record<string, unknown> = { extra: { extra2: atMax } };
+    const refused = tryManifestFromJson(overMax);
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.error).toContain('MAX_JSON_DEPTH = 256');
+  });
+
+  it('agrees on shared wire-format-fixtures/limits/theme-manifest boundary vectors', () => {
+    const root = wireCorpusRoot();
+    const atMax = readFileSync(join(root, 'limits', 'theme-manifest-at-max-depth.json'), 'utf8');
+    const overMax = readFileSync(
+      join(root, 'limits', 'theme-manifest-over-max-depth.json'),
+      'utf8',
+    );
+    expect(decodeManifest(atMax).ok).toBe(true);
+    const refused = decodeManifest(overMax);
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.error).toMatch(/^LIMIT_EXCEEDED/);
   });
 });
