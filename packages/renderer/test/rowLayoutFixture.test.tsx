@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import { column, defaults, filterField, fuaran, nodeId, type Node } from '@fuaran-ui/ui';
+import { column, defaults, filterField, fuaran, node, nodeId, type Node } from '@fuaran-ui/ui';
 
 import { FuaranRenderer } from '../src/index.js';
 
@@ -38,12 +38,11 @@ const buildFixtureTree = () => {
     id: 'row-inline',
     orientation: 'Horizontal',
     children: [
-      fuaran.badge({ id: 'row-badge', label: 'Active', variant: 'Brand' }),
+      node.withTone('Brand', fuaran.badge({ id: 'row-badge', label: 'Active' })),
       textNode('row-text', 'Deployment ready'),
-      fuaran.button({
+      fuaran.primaryButton({
         id: 'row-btn',
         label: 'Deploy',
-        variant: 'Primary',
         onClick: { kind: 'Notify', channel: 'deploy', payload: '' },
       }),
     ],

@@ -318,11 +318,29 @@ export const gridPrintBreakClasses = (keepRowsTogether: boolean, repeatHeader: b
 export const gridRowInteractiveClass = (hasRowAction: boolean): string =>
   hasRowAction ? ' fuaran-grid-row-interactive' : '';
 
-/** Map a `BadgeVariant` to its `fuaran-badge-{x}` class fragment. */
-export const badgeVariantClass = (variant: string): string => variant.toLowerCase();
+/** Map a `ToneVariant` to its `fuaran-badge-{x}` class fragment (`Default`/`Subdued`/unset -> `'neutral'`). */
+export const badgeVariantClass = (tone: ToneVariant | undefined): string =>
+  tone === undefined || tone === 'Default' || tone === 'Subdued' ? 'neutral' : tone.toLowerCase();
 
-/** Map a `ButtonVariant` to its `fuaran-button-{x}` class fragment. */
-export const buttonVariantClass = (variant: string): string => variant.toLowerCase();
+/** Map `SemanticStyle` (`appearance` + `tone`) to its `fuaran-button-{x}` class fragment. */
+export const buttonVariantClass = (
+  appearance: Appearance | undefined,
+  tone: ToneVariant | undefined,
+): string => {
+  if (appearance === 'Solid') return tone === 'Critical' ? 'destructive' : 'primary';
+  if (appearance === 'Plain') return 'tertiary';
+  return 'secondary';
+};
+
+/** Map a `StyleRole` to its ` fuaran-heading-{x}` modifier (`''` for `None` / `Data` / unset). */
+export const headingVariantClass = (role: StyleRole | undefined): string =>
+  role === 'Eyebrow'
+    ? ' fuaran-heading-eyebrow'
+    : role === 'Caption'
+      ? ' fuaran-heading-caption'
+      : role === 'Lede'
+        ? ' fuaran-heading-lead'
+        : '';
 
 /**
  * The semantic-style className fragment attached to every Fuaran-rendered

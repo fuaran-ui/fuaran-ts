@@ -31,17 +31,15 @@ export const buildTree = (_model: Model): Node<AppMsg> =>
         id: 'counter-buttons',
         orientation: 'Horizontal',
         children: [
-          fuaran.button<AppMsg>({
+          fuaran.secondaryButton<AppMsg>({
             id: 'btn-decrement',
             label: '− Decrement',
             onClick: dispatch({ t: 'Decrement' }),
-            variant: 'Secondary',
           }),
-          fuaran.button<AppMsg>({
+          fuaran.primaryButton<AppMsg>({
             id: 'btn-increment',
             label: '+ Increment',
             onClick: dispatch({ t: 'Increment' }),
-            variant: 'Primary',
           }),
         ],
       }),

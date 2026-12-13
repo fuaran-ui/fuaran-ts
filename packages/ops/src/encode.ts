@@ -1584,8 +1584,8 @@ const sparklineSpec = specEncoder('Sparkline');
 
 const skeletonSpec = specEncoder('Skeleton');
 
-// Phase 821 — Icon display kind. `size` omitted-when-`Medium`, `tone`
-// omitted-when-`Default`, `label` omitted-when-decorative.
+// Phase 821 — Icon display kind. `size` omitted-when-`Medium`, `label`
+// omitted-when-decorative (visual tone lives on `Node.Style`, D79).
 const iconSpec = specEncoder('Icon');
 
 const calloutSpec = specEncoder('Callout');

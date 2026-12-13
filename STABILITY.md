@@ -45,7 +45,7 @@ Adding a `NodeKind` tagged-union case (or any new optional spec field) is **mino
 The **wire-format-mirroring portion of `@fuaran-ui/schema` is stable**, governed by the wire-format forward-coupling rule (below). This covers:
 
 - The `Node`, `NodeKind`, `LayoutKind`, `DisplayKind`, `InputKind`, `VisKind` tagged unions and every spec type (`MetricSpec`, `DashboardSpec`, `TabsSpec`, …) in [`packages/schema/src/types.ts`](packages/schema/src/types.ts) – the TypeScript shape of the §4b record contract.
-- The `Binding`, `Action`, `TextSource`, `CellFormat`, `CellValue`, `ColumnWidth` tagged unions and the bare-string enums (`Orientation`, `ToneVariant`, `BadgeVariant`, …).
+- The `Binding`, `Action`, `TextSource`, `CellFormat`, `CellValue`, `ColumnWidth` tagged unions and the bare-string enums (`Orientation`, `ToneVariant`, `StyleRole`, `Appearance`, `SurfaceRole`, …).
 - The branded primitives `NodeId`, `FragmentId`, `ApiEndpoint`, `IconSource` and their constructors.
 - The `defaults.*` field set per spec ([`packages/schema/src/defaults.ts`](packages/schema/src/defaults.ts)).
 - The bounded-primitive kit ([`packages/schema/src/bounded.ts`](packages/schema/src/bounded.ts)) – `nonEmptyString`, `boundedString`, `boundedInt`, `fraction`, and `BoundedConstructionError`.
@@ -3299,6 +3299,15 @@ _Unreleased: rides the standing untagged draft versions; no `package.json` versi
   - `@fuaran-ui/validator` (`0.12.0`): enforces `FUARAN199` single-`<main>` / non-nested `Main` box & `accessibility.role='main'` validation in the TypeScript source AST walker across static document and `Mount` scopes.
   - `@fuaran-ui/renderer` and `@fuaran-ui/renderer-server`: render every `BoxRole` onto its semantic HTML element (`<div|section|main|nav|aside|header|footer>`) with `.fuaran-box-{role}` honouring every `BoxLayout` (`Flex | Grid | Masonry | Auto`) and optional `heading`, render `DisplayKind.Divider` (`<hr>` or `<div role="separator">` with `.fuaran-divider*`), and sync `packages/renderer/css/fuaran.css` (`fv1:f16bfc790fd42bd9`).
   - `@fuaran-ui/conformance`: updates `host-capability-manifest.json`, bundled corpus snapshot, and `validator-coverage.json` (`FUARAN199`).
+
+### Unreleased — `@fuaran-ui/schema`, `@fuaran-ui/ui`, `@fuaran-ui/ops`, `@fuaran-ui/renderer`, `@fuaran-ui/renderer-server`, `@fuaran-ui/conformance` (Phase 3160, D79)
+
+- **Breaking pre-1.0 spec visual field retirement onto `Node.Style` (`SemanticStyle`) with `WIRE_FORMAT §16` lenient lowering (D79):**
+  - `@fuaran-ui/schema`: regenerates IDL (`packages/schema/src/generated.ts`), removing the 11 duplicate visual fields (`MetricSpec.{tone,weight,emphasis}`, `HeadingSpec.variant`, `BadgeSpec.variant`, `ButtonSpec.variant`, `CalloutSpec.tone`, `ToastSpec.tone`, `ProgressSpec.tone`, `IconSpec.tone`, `FactSpec.{tone,emphasis}`, `LabelValueRowSpec.emphasis`) and the three retired enums (`BadgeVariant`, `ButtonVariant`, `HeadingVariant`), and updates `defaults`.
+  - `@fuaran-ui/ops`: implements unconditional `WIRE_FORMAT §16` lenient decode lowering from all 10 legacy kinds onto `Node.style` (explicit non-default `style` axes win per axis; canonical encode omits them; invalid legacy values refuse at `$.kind.<field>` with `UNKNOWN_DU_CASE`/`WRONG_TYPE`) and drops the retired `UpdateProp` branches in `apply`.
+  - `@fuaran-ui/ui`: removes retired option properties from `MetricOptions`, `HeadingOptions`, `BadgeOptions`, `ButtonOptions`, `CalloutOptions`, `ToastOptions`, `ProgressOptions`, `FactOptions`, and `LabelValueRowOptions`, and adds ergonomic `fuaran.{primaryButton,secondaryButton,tertiaryButton,destructiveButton}` constructors.
+  - `@fuaran-ui/renderer` and `@fuaran-ui/renderer-server`: resolve badge, button, heading, metric, fact, callout, toast, progress, icon, and label-value-row styling solely from `Node.style` (`badgeVariantClass`, `buttonVariantClass`, `headingVariantClass`).
+  - `@fuaran-ui/conformance`: syncs bundled corpus snapshot (`046582f`) and regenerates `host-capability-manifest.json`.
 
 ## Re-confirmation gate before public exposure
 

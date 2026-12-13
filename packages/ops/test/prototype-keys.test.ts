@@ -51,7 +51,7 @@ describe('Phase 1931 — prototype-named keys survive decode→encode byte-ident
       `{"id":"b","kind":{"$type":"Button","label":"Go","onClick":{"$type":"Chain","ops":[` +
       `{"$type":"Notify","channel":"ch","payload":${HOSTILE}},` +
       `{"$type":"SetState","key":"k","value":${HOSTILE}},` +
-      `{"$type":"AiTool","args":${HOSTILE},"toolName":"t"}]},"variant":"Primary"}}`;
+      `{"$type":"AiTool","args":${HOSTILE},"toolName":"t"}]}},"style":{"appearance":"Solid","tone":"Brand"}}`;
     expect(roundTripNode(doc)).toBe(doc);
   });
 

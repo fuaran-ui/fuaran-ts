@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = 'fb79beda4146656ed42378b654f9e7d1d2635cb9f01be4a3bb619b0b29f93e51';
+export const IDL_SHA256 = '16288ea403574787bcd005a35aa0072b3f7a18424b31cb27f95111d483a54199';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -19,7 +19,6 @@ const T_union_TextSource = {
   name: 'TextSource',
   args: [],
 } as const satisfies IdlType;
-const T_enum_BadgeVariant = { $type: 'enum', name: 'BadgeVariant' } as const satisfies IdlType;
 const T_node = { $type: 'node' } as const satisfies IdlType;
 const T_list_node = { $type: 'list', of: T_node } as const satisfies IdlType;
 const T_union_BoxLayout = {
@@ -30,7 +29,6 @@ const T_union_BoxLayout = {
 const T_enum_BoxRole = { $type: 'enum', name: 'BoxRole' } as const satisfies IdlType;
 const T_bool = { $type: 'bool' } as const satisfies IdlType;
 const T_union_Action = { $type: 'union', name: 'Action', args: [] } as const satisfies IdlType;
-const T_enum_ButtonVariant = { $type: 'enum', name: 'ButtonVariant' } as const satisfies IdlType;
 const T_str = { $type: 'str' } as const satisfies IdlType;
 const T_fn = { $type: 'fn', wire: '<closure>' } as const satisfies IdlType;
 const T_union_Binding_bool = {
@@ -39,7 +37,6 @@ const T_union_Binding_bool = {
   args: [T_bool],
 } as const satisfies IdlType;
 const T_record_Affordance = { $type: 'record', name: 'Affordance' } as const satisfies IdlType;
-const T_enum_ToneVariant = { $type: 'enum', name: 'ToneVariant' } as const satisfies IdlType;
 const T_enum_ChartKind = { $type: 'enum', name: 'ChartKind' } as const satisfies IdlType;
 const T_hosted = { $type: 'hosted', wire: 'json' } as const satisfies IdlType;
 const T_union_Binding_hosted = {
@@ -148,7 +145,6 @@ const T_map_union_FragmentArg = {
   $type: 'map',
   values: T_union_FragmentArg,
 } as const satisfies IdlType;
-const T_enum_HeadingVariant = { $type: 'enum', name: 'HeadingVariant' } as const satisfies IdlType;
 const T_enum_IconSize = { $type: 'enum', name: 'IconSize' } as const satisfies IdlType;
 const T_enum_ImageVariant = { $type: 'enum', name: 'ImageVariant' } as const satisfies IdlType;
 const T_enum_ImageFit = { $type: 'enum', name: 'ImageFit' } as const satisfies IdlType;
@@ -203,8 +199,6 @@ const T_list_record_TrackEntry = {
   $type: 'list',
   of: T_record_TrackEntry,
 } as const satisfies IdlType;
-const T_enum_StyleWeight = { $type: 'enum', name: 'StyleWeight' } as const satisfies IdlType;
-const T_enum_Emphasis = { $type: 'enum', name: 'Emphasis' } as const satisfies IdlType;
 const T_enum_TrendPolarity = { $type: 'enum', name: 'TrendPolarity' } as const satisfies IdlType;
 const T_record_MetricComparison = {
   $type: 'record',
@@ -288,6 +282,7 @@ const T_union_Binding_json = {
 } as const satisfies IdlType;
 const T_enum_CompareOp = { $type: 'enum', name: 'CompareOp' } as const satisfies IdlType;
 const T_enum_HashStrictness = { $type: 'enum', name: 'HashStrictness' } as const satisfies IdlType;
+const T_enum_Emphasis = { $type: 'enum', name: 'Emphasis' } as const satisfies IdlType;
 const T_enum_TextAnchor = { $type: 'enum', name: 'TextAnchor' } as const satisfies IdlType;
 const T_record_RangePair = { $type: 'record', name: 'RangePair' } as const satisfies IdlType;
 const T_record_DrawingAxisBinding = {
@@ -315,7 +310,9 @@ const T_enum_Appearance = { $type: 'enum', name: 'Appearance' } as const satisfi
 const T_enum_TextDirection = { $type: 'enum', name: 'TextDirection' } as const satisfies IdlType;
 const T_enum_StyleRole = { $type: 'enum', name: 'StyleRole' } as const satisfies IdlType;
 const T_enum_SurfaceRole = { $type: 'enum', name: 'SurfaceRole' } as const satisfies IdlType;
+const T_enum_ToneVariant = { $type: 'enum', name: 'ToneVariant' } as const satisfies IdlType;
 const T_enum_FontVoice = { $type: 'enum', name: 'FontVoice' } as const satisfies IdlType;
+const T_enum_StyleWeight = { $type: 'enum', name: 'StyleWeight' } as const satisfies IdlType;
 const T_record_TableCitation = {
   $type: 'record',
   name: 'TableCitation',
@@ -453,9 +450,7 @@ const T_record_SemanticStyle = {
 /** Every bare-string enum's cases, as the wire spells them, in IDL order. */
 export const ENUM_CASES = {
   Appearance: ['Auto', 'Plain', 'Subtle', 'Outline', 'Solid'],
-  BadgeVariant: ['Neutral', 'Brand', 'Success', 'Warning', 'Critical', 'Info'],
   BoxRole: ['Group', 'Section', 'Main', 'Navigation', 'Aside', 'Header', 'Footer'],
-  ButtonVariant: ['Primary', 'Secondary', 'Tertiary', 'Destructive'],
   CaptureSource: ['Camera', 'Microphone'],
   ChannelDirection: ['OutOnly', 'TwoWay'],
   ChartDataLabels: ['Off', 'Ends'],
@@ -474,7 +469,6 @@ export const ENUM_CASES = {
   FileReadEncoding: ['Text', 'Base64', 'DataUrl'],
   FontVoice: ['Default', 'Display', 'Structural'],
   HashStrictness: ['StrictReplay', 'AdvisoryWarning', 'Enforced'],
-  HeadingVariant: ['Standard', 'Eyebrow', 'Caption', 'Lead'],
   HostEffect: ['Pure', 'ReadsHost', 'WritesHost'],
   IconSize: ['Small', 'Medium', 'Large'],
   ImageAspect: ['Natural', 'Square', 'FourThree', 'ThreeTwo', 'SixteenNine'],
@@ -662,15 +656,7 @@ export const KINDS_BY_CATEGORY = {
 
 /** Each kind's field table, in IDL order. */
 export const KIND_FIELDS = {
-  Badge: [
-    { name: 'label', opt: 'required', type: T_union_TextSource },
-    {
-      name: 'variant',
-      opt: 'omitDefault',
-      type: T_enum_BadgeVariant,
-      dflt: { $type: 'enum', case: 'Neutral' },
-    },
-  ],
+  Badge: [{ name: 'label', opt: 'required', type: T_union_TextSource }],
   Box: [
     { name: 'children', opt: 'required', type: T_list_node },
     { name: 'heading', opt: 'optional', type: T_union_TextSource },
@@ -697,12 +683,6 @@ export const KIND_FIELDS = {
   Button: [
     { name: 'label', opt: 'required', type: T_union_TextSource },
     { name: 'onClick', opt: 'required', type: T_union_Action },
-    {
-      name: 'variant',
-      opt: 'omitDefault',
-      type: T_enum_ButtonVariant,
-      dflt: { $type: 'enum', case: 'Secondary' },
-    },
     { name: 'icon', opt: 'optional', type: T_str },
     { name: 'tooltip', opt: 'hostOnly', type: T_fn },
     { name: 'disabled', opt: 'optional', type: T_union_Binding_bool },
@@ -715,12 +695,6 @@ export const KIND_FIELDS = {
       opt: 'omitDefault',
       type: T_bool,
       dflt: { $type: 'bool', value: false },
-    },
-    {
-      name: 'tone',
-      opt: 'omitDefault',
-      type: T_enum_ToneVariant,
-      dflt: { $type: 'enum', case: 'Default' },
     },
     { name: 'heading', opt: 'optional', type: T_union_TextSource },
     { name: 'icon', opt: 'optional', type: T_str },
@@ -861,16 +835,9 @@ export const KIND_FIELDS = {
     { name: 'fallback', opt: 'required', type: T_node },
   ],
   Fact: [
-    { name: 'emphasis', opt: 'omitDefault', type: T_bool, dflt: { $type: 'bool', value: false } },
     { name: 'help', opt: 'optional', type: T_union_TextSource },
     { name: 'icon', opt: 'optional', type: T_str },
     { name: 'label', opt: 'required', type: T_union_TextSource },
-    {
-      name: 'tone',
-      opt: 'omitDefault',
-      type: T_enum_ToneVariant,
-      dflt: { $type: 'enum', case: 'Default' },
-    },
     { name: 'value', opt: 'required', type: T_union_TextSource },
     { name: 'reference', opt: 'optional', type: T_str },
   ],
@@ -928,12 +895,6 @@ export const KIND_FIELDS = {
   Heading: [
     { name: 'level', opt: 'required', type: T_int },
     { name: 'text', opt: 'required', type: T_union_TextSource },
-    {
-      name: 'variant',
-      opt: 'omitDefault',
-      type: T_enum_HeadingVariant,
-      dflt: { $type: 'enum', case: 'Standard' },
-    },
   ],
   Icon: [
     { name: 'icon', opt: 'required', type: T_str },
@@ -942,12 +903,6 @@ export const KIND_FIELDS = {
       opt: 'omitDefault',
       type: T_enum_IconSize,
       dflt: { $type: 'enum', case: 'Medium' },
-    },
-    {
-      name: 'tone',
-      opt: 'omitDefault',
-      type: T_enum_ToneVariant,
-      dflt: { $type: 'enum', case: 'Default' },
     },
     { name: 'label', opt: 'optional', type: T_str },
   ],
@@ -988,7 +943,6 @@ export const KIND_FIELDS = {
     { name: 'caption', opt: 'optional', type: T_union_TextSource },
   ],
   LabelValueRow: [
-    { name: 'emphasis', opt: 'omitDefault', type: T_bool, dflt: { $type: 'bool', value: false } },
     {
       name: 'format',
       opt: 'omitDefault',
@@ -1054,24 +1008,6 @@ export const KIND_FIELDS = {
       type: T_union_CellFormat,
       dflt: { $type: 'union', tag: 'None', fields: [] },
     },
-    {
-      name: 'tone',
-      opt: 'omitDefault',
-      type: T_enum_ToneVariant,
-      dflt: { $type: 'enum', case: 'Default' },
-    },
-    {
-      name: 'weight',
-      opt: 'omitDefault',
-      type: T_enum_StyleWeight,
-      dflt: { $type: 'enum', case: 'Standard' },
-    },
-    {
-      name: 'emphasis',
-      opt: 'omitDefault',
-      type: T_enum_Emphasis,
-      dflt: { $type: 'enum', case: 'Normal' },
-    },
     { name: 'trend', opt: 'optional', type: T_union_Binding_float },
     { name: 'trendFormat', opt: 'optional', type: T_union_CellFormat },
     {
@@ -1117,12 +1053,6 @@ export const KIND_FIELDS = {
       opt: 'omitDefault',
       type: T_bool,
       dflt: { $type: 'bool', value: false },
-    },
-    {
-      name: 'tone',
-      opt: 'omitDefault',
-      type: T_enum_ToneVariant,
-      dflt: { $type: 'enum', case: 'Default' },
     },
     { name: 'label', opt: 'optional', type: T_union_TextSource },
     { name: 'caveat', opt: 'optional', type: T_union_TextSource },
@@ -1211,12 +1141,6 @@ export const KIND_FIELDS = {
     { name: 'dismissable', opt: 'omitDefault', type: T_bool, dflt: { $type: 'bool', value: true } },
     { name: 'message', opt: 'required', type: T_union_TextSource },
     { name: 'open', opt: 'required', type: T_union_Binding_bool },
-    {
-      name: 'tone',
-      opt: 'omitDefault',
-      type: T_enum_ToneVariant,
-      dflt: { $type: 'enum', case: 'Default' },
-    },
   ],
   Tree: [
     { name: 'expandedStateKey', opt: 'optional', type: T_str },

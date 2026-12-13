@@ -170,7 +170,7 @@ describe('apply engine — field / binding / style / state ops', () => {
         kind: 'Display',
         display: {
           kind: 'Heading',
-          spec: { level: 1, text: { kind: 'Literal', value: 'H' }, variant: 'Standard' },
+          spec: { level: 1, text: { kind: 'Literal', value: 'H' } },
         },
       },
     };
@@ -188,8 +188,6 @@ describe('apply engine — field / binding / style / state ops', () => {
           spec: {
             label: { kind: 'Literal', value: 'Revenue' },
             value: { kind: 'Literal', value: '1' },
-            tone: 'Default',
-            emphasis: false,
           },
         },
       },
@@ -213,7 +211,7 @@ describe('apply engine — field / binding / style / state ops', () => {
         kind: 'Display',
         display: {
           kind: 'Heading',
-          spec: { level: 2, text: { kind: 'Literal', value: 'x' }, variant: 'Standard' },
+          spec: { level: 2, text: { kind: 'Literal', value: 'x' } },
         },
       },
       state: {},
@@ -371,9 +369,6 @@ describe('apply engine — field / binding / style / state ops', () => {
             label: { kind: 'Literal', value: 'L' },
             value: { kind: 'Static', value: 1 },
             format: { kind: 'None' },
-            tone: 'Default',
-            weight: 'Standard',
-            emphasis: 'Normal',
             trendPolarity: 'HigherIsBetter',
             comparisons: [],
           },

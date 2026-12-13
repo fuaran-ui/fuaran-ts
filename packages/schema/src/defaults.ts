@@ -212,7 +212,7 @@ const disclosure = <TMsg>(): DisclosureSpec<TMsg> => ({
 
 const divider: DividerSpec = withDefaults('Divider', {});
 
-const heading: HeadingSpec = { level: 2, text: emptyLiteral, variant: 'Standard' };
+const heading: HeadingSpec = { level: 2, text: emptyLiteral };
 
 const labelValueRow: LabelValueRowSpec = withDefaults('LabelValueRow', {
   label: emptyLiteral,
@@ -228,7 +228,7 @@ const metric: MetricSpec = withDefaults('Metric', {
   value: noBinding<number>(),
 });
 
-const badge: BadgeSpec = { label: emptyLiteral, variant: 'Neutral' };
+const badge: BadgeSpec = { label: emptyLiteral };
 
 const sparkline: SparklineSpec = { source: noBinding<readonly number[]>() };
 
@@ -256,9 +256,7 @@ const skeleton: SkeletonSpec = { rows: 3 };
 // Phase 821 — decorative by default (no label ⇒ aria-hidden).
 const icon: IconSpec = withDefaults('Icon', { icon: '' });
 
-// `tone: 'Info'` is the AUTHORING default, deliberately not the wire default
-// (`Default`): an unstyled callout reads as information.
-const callout: CalloutSpec = withDefaults('Callout', { tone: 'Info', body: emptyLiteral });
+const callout: CalloutSpec = withDefaults('Callout', { body: emptyLiteral });
 
 const progress: ProgressSpec = withDefaults('Progress', { fraction: staticBinding(0) });
 
@@ -267,7 +265,6 @@ const progress: ProgressSpec = withDefaults('Progress', { fraction: staticBindin
 const button = <TMsg>(): ButtonSpec<TMsg> => ({
   label: emptyLiteral,
   onClick: noActions<TMsg>(),
-  variant: 'Secondary',
 });
 
 // `onChange` omitted (Phase 426): the write-back default — a State/Filter-bound

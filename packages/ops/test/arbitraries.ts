@@ -340,7 +340,6 @@ const displayKindArb: fc.Arbitrary<DisplayKind> = fc.oneof(
     .record({
       level: fc.integer({ min: 1, max: 6 }),
       text: textSourceArb,
-      variant: fc.constantFrom('Standard', 'Eyebrow', 'Caption', 'Lead'),
     })
     .map((spec) => ({ kind: 'Heading', spec }) as DisplayKind),
   textSourceArb.map((text) => ({ kind: 'Markdown', spec: { citations: [], text } }) as DisplayKind),
@@ -350,24 +349,21 @@ const displayKindArb: fc.Arbitrary<DisplayKind> = fc.oneof(
         label: textSourceArb,
         value: bindingNumArb,
         format: cellFormatArb,
-        tone: toneArb,
-        weight: weightArb,
-        emphasis: emphasisArb,
         trend: bindingNumArb,
         trendFormat: cellFormatArb,
         trendPolarity: trendPolarityArb,
+        comparisons: fc.constant([] as readonly never[]),
         icon: nonEmptyStrArb.map(iconSource),
         subtext: textSourceArb,
       },
       {
-        requiredKeys: ['label', 'value', 'format', 'tone', 'weight', 'emphasis', 'trendPolarity'],
+        requiredKeys: ['label', 'value', 'format', 'trendPolarity', 'comparisons'],
       },
     )
     .map((spec) => ({ kind: 'Metric', spec }) as DisplayKind),
   fc
     .record({
       label: textSourceArb,
-      variant: fc.constantFrom('Neutral', 'Brand', 'Success', 'Warning', 'Critical', 'Info'),
     })
     .map((spec) => ({ kind: 'Badge', spec }) as DisplayKind),
   fc
@@ -379,13 +375,12 @@ const displayKindArb: fc.Arbitrary<DisplayKind> = fc.oneof(
   fc
     .record(
       {
-        tone: toneArb,
         heading: textSourceArb,
         body: textSourceArb,
         icon: nonEmptyStrArb.map(iconSource),
         dismissable: boolArb,
       },
-      { requiredKeys: ['tone', 'body', 'dismissable'] },
+      { requiredKeys: ['body', 'dismissable'] },
     )
     .map((spec) => ({ kind: 'Callout', spec }) as DisplayKind),
   fc
@@ -395,9 +390,8 @@ const displayKindArb: fc.Arbitrary<DisplayKind> = fc.oneof(
         label: textSourceArb,
         caveat: textSourceArb,
         indeterminate: boolArb,
-        tone: toneArb,
       },
-      { requiredKeys: ['fraction', 'indeterminate', 'tone'] },
+      { requiredKeys: ['fraction', 'indeterminate'] },
     )
     .map((spec) => ({ kind: 'Progress', spec }) as DisplayKind),
   fc
@@ -409,10 +403,9 @@ const displayKindArb: fc.Arbitrary<DisplayKind> = fc.oneof(
         label: textSourceArb,
         value: bindingNumArb,
         format: cellFormatArb,
-        emphasis: boolArb,
         help: textSourceArb,
       },
-      { requiredKeys: ['label', 'value', 'format', 'emphasis'] },
+      { requiredKeys: ['label', 'value', 'format'] },
     )
     .map((spec) => ({ kind: 'LabelValueRow', spec }) as DisplayKind),
 );
@@ -659,12 +652,11 @@ const inputKindArb: fc.Arbitrary<InputKind<unknown>> = fc.oneof(
       {
         label: textSourceArb,
         onClick: actionArb,
-        variant: fc.constantFrom('Primary', 'Secondary', 'Tertiary', 'Destructive'),
         icon: nonEmptyStrArb.map(iconSource),
         tooltip: textSourceArb,
         disabled: bindingBoolArb,
       },
-      { requiredKeys: ['label', 'onClick', 'variant'] },
+      { requiredKeys: ['label', 'onClick'] },
     )
     .map((spec) => ({ kind: 'Button', spec }) as InputKind<unknown>),
   fc

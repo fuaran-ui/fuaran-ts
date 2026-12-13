@@ -98,12 +98,6 @@ export type JsonValue =
 
 export type Orientation = EnumCase<'Orientation'>;
 
-export type BadgeVariant = EnumCase<'BadgeVariant'>;
-
-export type ButtonVariant = EnumCase<'ButtonVariant'>;
-
-export type HeadingVariant = EnumCase<'HeadingVariant'>;
-
 /** `DisplayKind.Image` presentation variant (Phase 287). Bare-string enum. */
 export type ImageVariant = EnumCase<'ImageVariant'>;
 
@@ -206,7 +200,7 @@ export type TrendPolarity = EnumCase<'TrendPolarity'>;
  * The AI emits a role as intent; the renderer projects a stable
  * `fuaran-role-{role}` class. `'None'` (the default) emits nothing and is
  * omitted from the wire, so a tree authored before the field existed renders +
- * round-trips byte-identically. Generalises `HeadingVariant`'s eyebrow/caption
+ * round-trips byte-identically. Generalises headings' eyebrow/caption
  * variants to a role any node can carry.
  */
 export type StyleRole = EnumCase<'StyleRole'>;

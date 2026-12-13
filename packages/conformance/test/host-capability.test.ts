@@ -107,11 +107,7 @@ describe('host capability token claim', () => {
       kindFields,
     };
     const after = new Set(constructTokens(model));
-    expect([...baseline].filter((t) => !after.has(t))).toEqual([
-      'Kind.Badge',
-      'Kind.Badge.label',
-      'Kind.Badge.variant',
-    ]);
+    expect([...baseline].filter((t) => !after.has(t))).toEqual(['Kind.Badge', 'Kind.Badge.label']);
   });
 
   it('removing a union case removes exactly that case and its members', () => {

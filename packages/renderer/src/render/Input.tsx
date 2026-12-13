@@ -40,11 +40,12 @@ import type {
   Orientation,
   SelectOption,
   SelectSpec,
+  SemanticStyle,
   CurveKnot,
   CurveMethod,
   CurveScale,
 } from '@fuaran-ui/schema';
-import { readKnots } from '@fuaran-ui/schema';
+import { defaults, readKnots } from '@fuaran-ui/schema';
 import {
   curveFigure,
   curveFromView,
@@ -85,10 +86,11 @@ export const renderInput = <TMsg,>(
   // node's semantic element (here: Button alone — a field's control sits inside
   // its <label>, which already names it). `{}` everywhere else.
   semanticAttrs: Record<string, string> = {},
+  style: SemanticStyle = defaults.style,
 ): ReactElement => {
   switch (input.kind) {
     case 'Button':
-      return renderButton(ctx, input.spec, semanticAttrs);
+      return renderButton(ctx, style, input.spec, semanticAttrs);
     case 'Select':
       return renderSelect(ctx, input.spec);
     case 'Form':
@@ -104,12 +106,13 @@ export const renderInput = <TMsg,>(
 
 const renderButton = <TMsg,>(
   ctx: RenderContext<TMsg>,
+  style: SemanticStyle,
   spec: ButtonSpec<TMsg>,
   // Phase 951 — the node's a11y projection, emitted on the <button> itself.
   semanticAttrs: Record<string, string> = {},
 ): ReactElement => {
   const unwired = containsUnwiredAction(spec.onClick);
-  const variantClass = buttonVariantClass(spec.variant);
+  const variantClass = buttonVariantClass(style.appearance, style.tone);
   const className = unwired
     ? `fuaran-button fuaran-button-${variantClass} fuaran-button-unwired`
     : `fuaran-button fuaran-button-${variantClass}`;

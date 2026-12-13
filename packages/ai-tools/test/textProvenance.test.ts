@@ -39,7 +39,7 @@ const heading = (id: string, text: TextSource): Node<unknown> => ({
   id: nid(id),
   kind: {
     kind: 'Display',
-    display: { kind: 'Heading', spec: { level: 2, text, variant: 'Standard' } },
+    display: { kind: 'Heading', spec: { level: 2, text } },
   },
   state: emptyState,
   style: defaultStyle,

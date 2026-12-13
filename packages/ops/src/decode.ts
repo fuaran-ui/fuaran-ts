@@ -88,12 +88,11 @@ import type {
   TransformParam,
   TransformSource,
   WindowFn,
-  BadgeVariant,
+  Appearance,
   Binding,
   BoxLayout,
   BoxRole,
   CallResultTarget,
-  ButtonVariant,
   CellFormat,
   CellKindErased,
   ChartAnnotation,
@@ -134,7 +133,6 @@ import type {
   CompareOp,
   TextFormat,
   HashStrictness,
-  HeadingVariant,
   HoleDecl,
   HoleValueSpace,
   HostEffect,
@@ -160,7 +158,9 @@ import type {
   StateBehaviour,
   SwitchCase,
   StepperSpec,
+  StyleRole,
   StyleWeight,
+  SurfaceRole,
   DefaultSort,
   TabHeader,
   Table,
@@ -1188,33 +1188,68 @@ const decodeOrientation = (w: Walk, p: string, j: JsonAst): R<Orientation> => {
   return bareEnum(p, j, ['Vertical', 'Horizontal'] as const, 'Orientation');
 };
 
-const decodeBadgeVariant = (w: Walk, p: string, j: JsonAst): R<BadgeVariant> => {
-  // Default -> the identity case; Danger -> the Bootstrap prior (WIRE_FORMAT 3.6).
-  if (j.kind === 'JString' && j.value === 'Default') return ok('Neutral');
+const BADGE_VARIANT_TO_TONE = {
+  Neutral: 'Subdued',
+  Brand: 'Brand',
+  Success: 'Success',
+  Warning: 'Warning',
+  Critical: 'Critical',
+  Info: 'Info',
+} as const satisfies Record<string, ToneVariant>;
+
+const decodeBadgeVariant = (_w: Walk, p: string, j: JsonAst): R<ToneVariant> => {
+  // Default -> Neutral (Subdued); Danger -> Critical (WIRE_FORMAT 3.6, D79).
+  if (j.kind === 'JString' && j.value === 'Default') return ok('Subdued');
   if (j.kind === 'JString' && j.value === 'Danger') return ok('Critical');
-  return bareEnum(
-    p,
-    j,
-    ['Neutral', 'Brand', 'Success', 'Warning', 'Critical', 'Info'] as const,
-    'BadgeVariant',
+  return andThen(
+    bareEnum(
+      p,
+      j,
+      ['Neutral', 'Brand', 'Success', 'Warning', 'Critical', 'Info'] as const,
+      'BadgeVariant',
+    ),
+    (v) => ok(BADGE_VARIANT_TO_TONE[v]),
   );
 };
 
-const decodeButtonVariant = (w: Walk, p: string, j: JsonAst): R<ButtonVariant> => {
-  // Bootstrap's Danger names the same concept as Destructive (WIRE_FORMAT 3.6).
-  if (j.kind === 'JString' && j.value === 'Danger') return ok('Destructive');
-  return bareEnum(
-    p,
-    j,
-    ['Primary', 'Secondary', 'Tertiary', 'Destructive'] as const,
-    'ButtonVariant',
+const BUTTON_VARIANT_TO_STYLE = {
+  Primary: { tone: 'Brand', appearance: 'Solid' },
+  Secondary: { tone: 'Default', appearance: 'Outline' },
+  Tertiary: { tone: 'Brand', appearance: 'Plain' },
+  Destructive: { tone: 'Critical', appearance: 'Solid' },
+} as const satisfies Record<
+  string,
+  { readonly tone: ToneVariant; readonly appearance: Appearance }
+>;
+
+const decodeButtonVariant = (
+  _w: Walk,
+  p: string,
+  j: JsonAst,
+): R<{ readonly tone: ToneVariant; readonly appearance: Appearance }> => {
+  // Bootstrap's Danger names the same concept as Destructive (WIRE_FORMAT 3.6, D79).
+  if (j.kind === 'JString' && j.value === 'Danger')
+    return ok({ tone: 'Critical', appearance: 'Solid' });
+  return andThen(
+    bareEnum(p, j, ['Primary', 'Secondary', 'Tertiary', 'Destructive'] as const, 'ButtonVariant'),
+    (v) => ok(BUTTON_VARIANT_TO_STYLE[v]),
   );
 };
 
-const decodeHeadingVariant = (w: Walk, p: string, j: JsonAst): R<HeadingVariant> => {
-  // Default -> the identity case; Title/Page/Section stay rejects (ambiguous mapping).
-  if (j.kind === 'JString' && j.value === 'Default') return ok('Standard');
-  return bareEnum(p, j, ['Standard', 'Eyebrow', 'Caption', 'Lead'] as const, 'HeadingVariant');
+const HEADING_VARIANT_TO_ROLE = {
+  Standard: 'None',
+  Eyebrow: 'Eyebrow',
+  Caption: 'Caption',
+  Lead: 'Lede',
+} as const satisfies Record<string, StyleRole>;
+
+const decodeHeadingVariant = (_w: Walk, p: string, j: JsonAst): R<StyleRole> => {
+  // Default -> Standard (StyleRole.None); Title/Page/Section stay rejects (ambiguous mapping).
+  if (j.kind === 'JString' && j.value === 'Default') return ok('None');
+  return andThen(
+    bareEnum(p, j, ['Standard', 'Eyebrow', 'Caption', 'Lead'] as const, 'HeadingVariant'),
+    (v) => ok(HEADING_VARIANT_TO_ROLE[v]),
+  );
 };
 
 // Phase 1077 — the three `Image` presentation vocabularies. Bare enums, so an
@@ -5163,11 +5198,8 @@ const dialect = (() => {
         'list<record:MapMarker>': decodeBindingMarkerSeq,
       },
       enums: {
-        BadgeVariant: decodeBadgeVariant,
         BoxRole: decodeBoxRole,
-        ButtonVariant: decodeButtonVariant,
         Emphasis: decodeEmphasis,
-        HeadingVariant: decodeHeadingVariant,
         Orientation: decodeOrientation,
         StyleWeight: decodeWeight,
         ToneVariant: decodeTone,
@@ -5353,36 +5385,59 @@ const positiveInt =
       ? wrongType(p, expected)
       : ok(j.value);
 
-const decodeMetricSpec = specDecoder('Metric', {
-  // 0.2.0 rename law: the scalar displayed value is `value` (clean break — the
-  // old `source` name is NOT an accepted alias; `data` is the web prior).
-  // DIDACTIC ERROR (2026-07-17): a text value here is the top observed emission
-  // error — name the right kind so the structured repair channel self-corrects.
-  // Mirror of F#. `mapErrors` rewrites every defect the member reports (§29.4).
-  value: {
-    aliases: ['data'],
-    dec: (w, p, j) =>
-      mapErrors(decodeBindingFloat(w, p, j), (e) =>
-        e.message.includes('expected JSON number')
-          ? {
-              ...e,
-              message:
-                e.message +
-                ' — Metric is numeric-only (trendable KPI); a labeled TEXT fact belongs in Fact: {"$type":"Fact","label":\u2026,"value":\u2026}',
-            }
-          : e,
-      ),
+const legacyOptTone = (w: Walk, path: string, f: Fields): R<unknown> =>
+  optField(w, path, f, 'tone', decodeTone);
+
+const decodeMetricSpec = specDecoder(
+  'Metric',
+  {
+    // 0.2.0 rename law: the scalar displayed value is `value` (clean break — the
+    // old `source` name is NOT an accepted alias; `data` is the web prior).
+    // DIDACTIC ERROR (2026-07-17): a text value here is the top observed emission
+    // error — name the right kind so the structured repair channel self-corrects.
+    // Mirror of F#. `mapErrors` rewrites every defect the member reports (§29.4).
+    value: {
+      aliases: ['data'],
+      dec: (w, p, j) =>
+        mapErrors(decodeBindingFloat(w, p, j), (e) =>
+          e.message.includes('expected JSON number')
+            ? {
+                ...e,
+                message:
+                  e.message +
+                  ' — Metric is numeric-only (trendable KPI); a labeled TEXT fact belongs in Fact: {"$type":"Fact","label":\u2026,"value":\u2026}',
+              }
+            : e,
+        ),
+    },
   },
+  undefined,
+  (w, path, f) => {
+    const tone = optField(w, path, f, 'tone', decodeTone);
+    const weight = optField(w, path, f, 'weight', decodeWeight);
+    const emphasis = optField(w, path, f, 'emphasis', decodeEmphasis);
+    if (!tone.ok || !weight.ok || !emphasis.ok) return failed(tone, weight, emphasis);
+    return ok(undefined);
+  },
+);
+
+const decodeHeadingSpec = specDecoder('Heading', {}, undefined, (w, path, f) =>
+  optField(w, path, f, 'variant', decodeHeadingVariant),
+);
+
+const decodeLabelValueRowSpec = specDecoder(
+  'LabelValueRow',
+  { value: { aliases: ['data'] } },
+  undefined,
+  (w, path, f) => optField(w, path, f, 'emphasis', decodeEmphasisFlag),
+);
+
+const decodeFactSpec = specDecoder('Fact', {}, undefined, (w, path, f) => {
+  const tone = optField(w, path, f, 'tone', decodeTone);
+  const emphasis = optField(w, path, f, 'emphasis', decodeEmphasisFlag);
+  if (!tone.ok || !emphasis.ok) return failed(tone, emphasis);
+  return ok(undefined);
 });
-
-const decodeHeadingSpec = specDecoder('Heading');
-
-const decodeLabelValueRowSpec = specDecoder('LabelValueRow', {
-  value: { aliases: ['data'] },
-  emphasis: { dec: decodeEmphasisFlag },
-});
-
-const decodeFactSpec = specDecoder('Fact', { emphasis: { dec: decodeEmphasisFlag } });
 
 /** Phase 2591 — what a `cite:<name>` destination can say without escaping (§3.6.32). */
 const isCitationName = (name: string): boolean => /^[A-Za-z0-9_-]+$/.test(name);
@@ -5415,7 +5470,9 @@ const decodeMarkdownSpec = specDecoder('Markdown', {}, (spec, _w, path, f) => {
   return ok(spec);
 });
 
-const decodeBadgeSpec = specDecoder('Badge');
+const decodeBadgeSpec = specDecoder('Badge', {}, undefined, (w, path, f) =>
+  optField(w, path, f, 'variant', decodeBadgeVariant),
+);
 
 const decodeLinkSpec = specDecoder('Link');
 
@@ -5593,7 +5650,7 @@ const decodeEmbedSpec = specDecoder('Embed');
 
 const decodeListSpec = specDecoder('List');
 
-const decodeToastSpec = specDecoder('Toast');
+const decodeToastSpec = specDecoder('Toast', {}, undefined, legacyOptTone);
 
 const decodeCodeBlockSpec = specDecoder('CodeBlock');
 
@@ -5645,11 +5702,16 @@ const decodeSkeletonSpec = specDecoder('Skeleton', {
 // Phase 821 — the standalone icon-only display kind.
 const decodeIconSize = enumOf('IconSize');
 
-const decodeIconSpec = specDecoder('Icon');
+const decodeIconSpec = specDecoder('Icon', {}, undefined, legacyOptTone);
 
-const decodeCalloutSpec = specDecoder('Callout', { heading: { aliases: ['title'] } });
+const decodeCalloutSpec = specDecoder(
+  'Callout',
+  { heading: { aliases: ['title'] } },
+  undefined,
+  legacyOptTone,
+);
 
-const decodeProgressSpec = specDecoder('Progress');
+const decodeProgressSpec = specDecoder('Progress', {}, undefined, legacyOptTone);
 
 // ─── Drawing (Phase 524) ─────────────────────────────────────────────────────
 
@@ -7095,7 +7157,12 @@ const affordanceDecoder = (setPatterns: boolean): Decoder<Affordance> =>
 const decodeAffordanceSet = affordanceDecoder(true);
 const decodeAffordanceClick = affordanceDecoder(false);
 
-const decodeButtonSpec = specDecoder('Button', { affordance: { dec: decodeAffordanceClick } });
+const decodeButtonSpec = specDecoder(
+  'Button',
+  { affordance: { dec: decodeAffordanceClick } },
+  undefined,
+  (w, path, f) => optField(w, path, f, 'variant', decodeButtonVariant),
+);
 
 /**
  * Phase 2571 — the option-group refusals (WIRE_FORMAT §3.6.30), both
@@ -8717,6 +8784,98 @@ const decodeNodeAst = (w: Walk, path: string, j: JsonAst): R<Node<unknown>> => {
   return r;
 };
 
+const applyLegacyStyleLowering = (
+  w: Walk,
+  base: SemanticStyle,
+  decoded: DecodedNodeKind,
+  kindAst: JsonAst | undefined,
+): SemanticStyle => {
+  const setTone = (t: ToneVariant, s: SemanticStyle): SemanticStyle =>
+    s.tone === 'Default' ? { ...s, tone: t } : s;
+  const setWeight = (wt: StyleWeight, s: SemanticStyle): SemanticStyle =>
+    s.weight === 'Standard' ? { ...s, weight: wt } : s;
+  const setEmphasis = (em: Emphasis, s: SemanticStyle): SemanticStyle =>
+    s.emphasis === 'Normal' ? { ...s, emphasis: em } : s;
+  const setRole = (r: StyleRole, s: SemanticStyle): SemanticStyle =>
+    s.role === 'None' ? { ...s, role: r } : s;
+  const setAppearance = (a: Appearance, s: SemanticStyle): SemanticStyle =>
+    s.appearance === undefined || s.appearance === 'Auto' ? { ...s, appearance: a } : s;
+  const setSurface = (sf: SurfaceRole, s: SemanticStyle): SemanticStyle =>
+    s.surface === undefined || s.surface === 'Auto' ? { ...s, surface: sf } : s;
+
+  if (decoded.legacyCard) {
+    return setAppearance('Outline', setSurface('Region', base));
+  }
+  if (kindAst === undefined || kindAst.kind !== 'JObject') return base;
+  const kfields = kindAst.fields;
+  const tryLegacyTone = (s: SemanticStyle): SemanticStyle => {
+    const tv = tryField(kfields, 'tone');
+    if (tv === undefined) return s;
+    const r = decodeTone(w, '', tv);
+    return r.ok ? setTone(r.value, s) : s;
+  };
+  const nk = decoded.kind;
+  if (nk.kind === 'Display') {
+    switch (nk.display.kind) {
+      case 'Heading': {
+        const vv = tryField(kfields, 'variant');
+        if (vv === undefined) return base;
+        const r = decodeHeadingVariant(w, '', vv);
+        return r.ok ? setRole(r.value, base) : base;
+      }
+      case 'Badge': {
+        const vv = tryField(kfields, 'variant');
+        if (vv === undefined) return base;
+        const r = decodeBadgeVariant(w, '', vv);
+        return r.ok ? setTone(r.value, base) : base;
+      }
+      case 'Callout':
+      case 'Toast':
+      case 'Progress':
+      case 'Icon':
+        return tryLegacyTone(base);
+      case 'Metric': {
+        let s = tryLegacyTone(base);
+        const wv = tryField(kfields, 'weight');
+        if (wv !== undefined) {
+          const rw = decodeWeight(w, '', wv);
+          if (rw.ok) s = setWeight(rw.value, s);
+        }
+        const ev = tryField(kfields, 'emphasis');
+        if (ev !== undefined) {
+          const re = decodeEmphasis(w, '', ev);
+          if (re.ok) s = setEmphasis(re.value, s);
+        }
+        return s;
+      }
+      case 'Fact': {
+        let s = tryLegacyTone(base);
+        const ev = tryField(kfields, 'emphasis');
+        if (ev !== undefined) {
+          const re = decodeEmphasisFlag(w, '', ev);
+          if (re.ok && re.value) s = setEmphasis('Loud', s);
+        }
+        return s;
+      }
+      case 'LabelValueRow': {
+        const ev = tryField(kfields, 'emphasis');
+        if (ev === undefined) return base;
+        const re = decodeEmphasisFlag(w, '', ev);
+        return re.ok && re.value ? setEmphasis('Loud', base) : base;
+      }
+      default:
+        return base;
+    }
+  }
+  if (nk.kind === 'Input' && nk.input.kind === 'Button') {
+    const vv = tryField(kfields, 'variant');
+    if (vv === undefined) return base;
+    const r = decodeButtonVariant(w, '', vv);
+    return r.ok ? setAppearance(r.value.appearance, setTone(r.value.tone, base)) : base;
+  }
+  return base;
+};
+
 const decodeNodeAstInner = (w: Walk, path: string, j: JsonAst): R<Node<unknown>> => {
   const fo = requireObject(w, path, j);
   if (!fo.ok) return fo;
@@ -8780,19 +8939,12 @@ const decodeNodeAstInner = (w: Walk, path: string, j: JsonAst): R<Node<unknown>>
   const kept = keptUnder(j, ENVELOPE_ROWS);
   const refused = refuseKept(w, path, kept);
   if (!refused.ok) return refused;
-  const resolvedStyle: SemanticStyle = kind.value.legacyCard
-    ? {
-        ...style.value,
-        surface:
-          style.value.surface === undefined || style.value.surface === 'Auto'
-            ? 'Region'
-            : style.value.surface,
-        appearance:
-          style.value.appearance === undefined || style.value.appearance === 'Auto'
-            ? 'Outline'
-            : style.value.appearance,
-      }
-    : style.value;
+  const resolvedStyle: SemanticStyle = applyLegacyStyleLowering(
+    w,
+    style.value,
+    kind.value,
+    tryField(f, 'kind'),
+  );
   return ok({
     ...(kept.length > 0 ? { keptMembers: mintKept(kept) } : {}),
     id: idStr.value as NodeId,
@@ -9114,8 +9266,6 @@ export const coerce = {
    * cross-vocabulary admission as a fresh decode (0.2.8, 2026-07-19 sweep).
    */
   emphasisFlag: (v: JsonValue): Result<boolean, string> => viaAst(v, decodeEmphasisFlag),
-  headingVariant: (v: JsonValue): Result<HeadingVariant, string> => viaAst(v, decodeHeadingVariant),
-  badgeVariant: (v: JsonValue): Result<BadgeVariant, string> => viaAst(v, decodeBadgeVariant),
   iconSource: (v: JsonValue): Result<IconSource, string> => viaAst(v, decodeIconSource),
   /** `Icon.Size : IconSize` (Phase 821) — the UpdateProp twin of `decodeIconSize`,
    * added with the standalone Icon display kind. */

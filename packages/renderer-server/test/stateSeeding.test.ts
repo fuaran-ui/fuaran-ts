@@ -28,7 +28,7 @@ const gridJson =
 // must behave identically. Either way the payload declares nothing, so it
 // neither seeds the slot empty nor conflicts with the grid beside it.
 const badgeJson =
-  '{"id":"member-count","kind":{"$type":"Badge","label":{"$type":"Bound","binding":{"$type":"Transform","pipeline":[{"$type":"groupBy","aggs":[{"fn":"count","name":"n","of":"team"}],"keys":[]}],"source":{"$type":"State","defaultValue":[],"key":"members"}}},"variant":"Info"}}';
+  '{"id":"member-count","kind":{"$type":"Badge","label":{"$type":"Bound","binding":{"$type":"Transform","pipeline":[{"$type":"groupBy","aggs":[{"fn":"count","name":"n","of":"team"}],"keys":[]}],"source":{"$type":"State","defaultValue":[],"key":"members"}}}},"style":{"tone":"Info"}}';
 
 const pairJson = (childrenInOrder: readonly string[]) =>
   `{"id":"shared-source-pair","kind":{"$type":"Box","children":[${childrenInOrder.join(
@@ -100,7 +100,7 @@ describe('Binding.State seeding (Phase 1075 — the shared-data-source charter O
   // phase, on either reference host. It does now, and it must behave exactly as
   // the `"defaultValue":[]` spelling does — one intent, one behaviour.
   const bareBadgeJson =
-    '{"id":"member-count","kind":{"$type":"Badge","label":{"$type":"Bound","binding":{"$type":"Transform","pipeline":[{"$type":"groupBy","aggs":[{"fn":"count","name":"n","of":"team"}],"keys":[]}],"source":{"$type":"State","key":"members"}}},"variant":"Info"}}';
+    '{"id":"member-count","kind":{"$type":"Badge","label":{"$type":"Bound","binding":{"$type":"Transform","pipeline":[{"$type":"groupBy","aggs":[{"fn":"count","name":"n","of":"team"}],"keys":[]}],"source":{"$type":"State","key":"members"}}}},"style":{"tone":"Info"}}';
 
   it('a bare State Transform source decodes to a LIVE source over the empty snapshot', () => {
     const tree = decode(bareBadgeJson);

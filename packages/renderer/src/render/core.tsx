@@ -15,7 +15,14 @@
 import { createContext, useContext, useEffect, useRef } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 
-import { MAX_NODE_DEPTH, type Node, type NodeKind, type StateBehaviour } from '@fuaran-ui/schema';
+import {
+  defaults,
+  MAX_NODE_DEPTH,
+  type Node,
+  type NodeKind,
+  type SemanticStyle,
+  type StateBehaviour,
+} from '@fuaran-ui/schema';
 import type { FuaranTelemetrySink, RenderFailureSource } from '@fuaran-ui/telemetry';
 
 import {
@@ -88,14 +95,15 @@ export const renderKind = <TMsg,>(
   // Phase 951 — the node's a11y projection, for the kinds that carry it on
   // their own semantic element. `{}` for every other kind.
   semanticAttrs: Record<string, string> = {},
+  style: SemanticStyle = defaults.style,
 ): ReactNode => {
   switch (kind.kind) {
     case 'Layout':
       return renderLayout(ctx, parentNodeId, kind.layout);
     case 'Display':
-      return renderDisplay(ctx, parentNodeId, state, kind.display, semanticAttrs);
+      return renderDisplay(ctx, parentNodeId, state, kind.display, semanticAttrs, style);
     case 'Input':
-      return renderInput(ctx, kind.input, semanticAttrs);
+      return renderInput(ctx, kind.input, semanticAttrs, style);
     case 'Visualisation':
       return renderVis(ctx, parentNodeId, state, kind.visualisation);
     case 'ErrorBoundary':
@@ -333,7 +341,7 @@ const renderNodeBody = <TMsg,>(ctx: RenderContext<TMsg>, node: Node<TMsg>): Reac
 
   let kindBody: ReactNode;
   try {
-    kindBody = renderKind(childCtx, id, node.state, node.kind, semanticAttrs);
+    kindBody = renderKind(childCtx, id, node.state, node.kind, semanticAttrs, node.style);
   } catch (ex) {
     if (ctx.inErrorBoundary) throw ex;
     kindBody = renderFailure(id, nodeKindName(node.kind), ex, ctx);

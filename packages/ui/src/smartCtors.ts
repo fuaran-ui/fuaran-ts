@@ -38,12 +38,10 @@ import type {
   Accessibility,
   Action,
   ApiEndpoint,
-  BadgeVariant,
   Binding,
   BindingContext,
   BoxLayout,
   BoxRole,
-  ButtonVariant,
   CalloutSpec,
   CellFormat,
   CellValue,
@@ -87,7 +85,6 @@ import type {
   Format,
   FormField,
   FormFieldKind,
-  HeadingVariant,
   HoleDecl,
   IconSpec,
   JsonValue,
@@ -272,7 +269,7 @@ export const node = {
   },
   /**
    * Phase 147 — tag the node with a semantic content role (`fuaran-role-{role}`).
-   * `'None'` clears it. On a `Heading`, prefer `HeadingVariant.Eyebrow`/`Caption`.
+   * `'None'` clears it; on a `Heading`, `'Eyebrow'` / `'Caption'` / `'Lede'` style the variant.
    */
   withRole<TMsg>(role: StyleRole, n: Node<TMsg>): Node<TMsg> {
     return { ...n, style: { ...n.style, role } };
@@ -1355,9 +1352,6 @@ export interface MetricOptions {
   readonly label: TextInput;
   readonly value: string | NumberInput;
   readonly format?: CellFormat;
-  readonly tone?: ToneVariant;
-  readonly weight?: StyleWeight;
-  readonly emphasis?: Emphasis;
   readonly trend?: NumberInput;
   readonly trendFormat?: CellFormat;
   /** Phase 867 - which direction of this quantity is GOOD; defaults to `HigherIsBetter`. */
@@ -1385,7 +1379,6 @@ export interface HeadingOptions {
   readonly id: NodeId | string;
   readonly text: TextInput;
   readonly level?: number;
-  readonly variant?: HeadingVariant;
 }
 
 export interface LabelValueRowOptions {
@@ -1393,7 +1386,6 @@ export interface LabelValueRowOptions {
   readonly label: TextInput;
   readonly value: NumberInput;
   readonly format?: CellFormat;
-  readonly emphasis?: boolean;
   readonly help?: TextInput;
 }
 
@@ -1401,8 +1393,6 @@ export interface FactOptions {
   readonly id: NodeId | string;
   readonly label: TextInput;
   readonly value: TextInput;
-  readonly tone?: ToneVariant;
-  readonly emphasis?: boolean;
   readonly help?: TextInput;
   /** Phase 2694 — an icon name beside the label; absent ⇒ none. */
   readonly icon?: string;
@@ -1416,7 +1406,6 @@ export interface FactOptions {
 export interface BadgeOptions {
   readonly id: NodeId | string;
   readonly label: TextInput;
-  readonly variant?: BadgeVariant;
 }
 
 export interface LinkOptions {
@@ -1586,7 +1575,6 @@ export interface DividerOptions {
 export interface ToastOptions {
   readonly id: NodeId | string;
   readonly message: TextInput;
-  readonly tone?: ToneVariant;
   readonly open?: BoolInput;
   readonly dismissable?: boolean;
 }
@@ -1647,7 +1635,6 @@ export interface DrawingOptions {
 export interface CalloutOptions {
   readonly id: NodeId | string;
   readonly body: TextInput;
-  readonly tone?: ToneVariant;
   readonly heading?: TextInput;
   readonly icon?: string;
   readonly dismissable?: boolean;
@@ -1659,14 +1646,12 @@ export interface ProgressOptions {
   readonly label?: TextInput;
   readonly caveat?: TextInput;
   readonly indeterminate?: boolean;
-  readonly tone?: ToneVariant;
 }
 
 export interface ButtonOptions<TMsg> {
   readonly id: NodeId | string;
   readonly label: TextInput;
   readonly onClick?: Action<TMsg>;
-  readonly variant?: ButtonVariant;
   readonly icon?: string;
   readonly tooltip?: TextInput;
   /** Phase 129 — optional bound disabled-state; absent means always enabled. */
@@ -2297,9 +2282,6 @@ export const fuaran = {
       label: text(o.label),
       value: metricValue(o.value),
       ...(o.format !== undefined ? { format: o.format } : {}),
-      ...(o.tone !== undefined ? { tone: o.tone } : {}),
-      ...(o.weight !== undefined ? { weight: o.weight } : {}),
-      ...(o.emphasis !== undefined ? { emphasis: o.emphasis } : {}),
       ...(o.trend !== undefined ? { trend: numberBinding(o.trend) } : {}),
       ...(o.trendFormat !== undefined ? { trendFormat: o.trendFormat } : {}),
       ...(o.trendPolarity !== undefined ? { trendPolarity: o.trendPolarity } : {}),
@@ -2329,7 +2311,7 @@ export const fuaran = {
       kind: 'Display',
       display: {
         kind: 'Heading',
-        spec: { level: o.level ?? 2, text: text(o.text), variant: o.variant ?? 'Standard' },
+        spec: { level: o.level ?? 2, text: text(o.text) },
       },
     });
   },
@@ -2342,7 +2324,6 @@ export const fuaran = {
           label: text(o.label),
           value: numberBinding(o.value),
           format: o.format,
-          emphasis: o.emphasis,
           ...(o.help !== undefined ? { help: text(o.help) } : {}),
         }),
       },
@@ -2356,8 +2337,6 @@ export const fuaran = {
         spec: withDefaults('Fact', {
           label: text(o.label),
           value: text(o.value),
-          tone: o.tone,
-          emphasis: o.emphasis,
           ...(o.help !== undefined ? { help: text(o.help) } : {}),
           // Phase 2694: ordinary optionals, so an uncited fact is byte-unchanged.
           ...(o.icon !== undefined ? { icon: iconSource(o.icon) } : {}),
@@ -2389,7 +2368,7 @@ export const fuaran = {
   badge<TMsg>(o: BadgeOptions): Node<TMsg> {
     return buildNode(o.id, {
       kind: 'Display',
-      display: { kind: 'Badge', spec: { label: text(o.label), variant: o.variant ?? 'Neutral' } },
+      display: { kind: 'Badge', spec: { label: text(o.label) } },
     });
   },
   link<TMsg>(o: LinkOptions): Node<TMsg> {
@@ -2552,7 +2531,6 @@ export const fuaran = {
           kind: 'Toast',
           spec: withDefaults('Toast', {
             message: text(o.message),
-            tone: o.tone,
             open: boolBinding(o.open ?? false),
             dismissable: o.dismissable,
           }),
@@ -2666,7 +2644,6 @@ export const fuaran = {
         display: {
           kind: 'Callout',
           spec: withDefaults('Callout', {
-            tone: o.tone,
             body: text(o.body),
             dismissable: o.dismissable,
             ...(o.heading !== undefined ? { heading: text(o.heading) } : {}),
@@ -2687,7 +2664,6 @@ export const fuaran = {
           spec: withDefaults('Progress', {
             fraction: numberBinding(o.fraction),
             indeterminate: o.indeterminate,
-            tone: o.tone,
             ...(o.label !== undefined ? { label: text(o.label) } : {}),
             ...(o.caveat !== undefined ? { caveat: text(o.caveat) } : {}),
           }),
@@ -2722,7 +2698,6 @@ export const fuaran = {
           spec: {
             label: text(o.label),
             onClick: o.onClick ?? action.chain<TMsg>([]),
-            variant: o.variant ?? 'Secondary',
             ...(o.icon !== undefined ? { icon: iconSource(o.icon) } : {}),
             ...(o.tooltip !== undefined ? { tooltip: text(o.tooltip) } : {}),
             ...(o.disabled !== undefined ? { disabled: o.disabled } : {}),
@@ -2732,6 +2707,22 @@ export const fuaran = {
       },
       defaults.accessibility.button,
     );
+  },
+  /** Ergonomic `Primary` button constructor (D79): sets `tone: 'Brand'` + `appearance: 'Solid'`. */
+  primaryButton<TMsg>(o: ButtonOptions<TMsg>): Node<TMsg> {
+    return node.withAppearance('Solid', node.withTone('Brand', fuaran.button(o)));
+  },
+  /** Ergonomic `Secondary` button constructor (D79): sets `appearance: 'Outline'`. */
+  secondaryButton<TMsg>(o: ButtonOptions<TMsg>): Node<TMsg> {
+    return node.withAppearance('Outline', fuaran.button(o));
+  },
+  /** Ergonomic `Tertiary` button constructor (D79): sets `tone: 'Brand'` + `appearance: 'Plain'`. */
+  tertiaryButton<TMsg>(o: ButtonOptions<TMsg>): Node<TMsg> {
+    return node.withAppearance('Plain', node.withTone('Brand', fuaran.button(o)));
+  },
+  /** Ergonomic `Destructive` button constructor (D79): sets `tone: 'Critical'` + `appearance: 'Solid'`. */
+  destructiveButton<TMsg>(o: ButtonOptions<TMsg>): Node<TMsg> {
+    return node.withAppearance('Solid', node.withTone('Critical', fuaran.button(o)));
   },
   select<TMsg>(o: SelectOptions<TMsg>): Node<TMsg> {
     return buildNode(

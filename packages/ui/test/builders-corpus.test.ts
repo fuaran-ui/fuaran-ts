@@ -27,6 +27,7 @@ import {
   binding,
   type Affordance,
   fuaran,
+  node,
   type ChartAnnotation,
   type Node,
   type SelectOption,
@@ -160,24 +161,32 @@ const AUDIT_FIXTURES: readonly Case[] = [
   {
     fixture: 'fact-1',
     build: () =>
-      fuaran.fact({
-        id: 'fact-1',
-        label: 'Patient',
-        value: 'Alice Smith',
-        tone: 'Brand',
-        emphasis: true,
-        help: 'Primary insured',
-        icon: 'user',
-      }),
+      node.withEmphasis(
+        'Loud',
+        node.withTone(
+          'Brand',
+          fuaran.fact({
+            id: 'fact-1',
+            label: 'Patient',
+            value: 'Alice Smith',
+            help: 'Primary insured',
+            icon: 'user',
+          }),
+        ),
+      ),
     falsifier: () =>
-      fuaran.fact({
-        id: 'fact-1',
-        label: 'Patient',
-        value: 'Alice Smith',
-        tone: 'Brand',
-        emphasis: true,
-        help: 'Primary insured',
-      }),
+      node.withEmphasis(
+        'Loud',
+        node.withTone(
+          'Brand',
+          fuaran.fact({
+            id: 'fact-1',
+            label: 'Patient',
+            value: 'Alice Smith',
+            help: 'Primary insured',
+          }),
+        ),
+      ),
   },
   {
     fixture: 'chart-axis-titles',

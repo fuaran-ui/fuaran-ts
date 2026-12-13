@@ -173,7 +173,7 @@ describe('a Switch.on State with no default re-encodes as the compact stateKey (
 });
 
 const badge = (label: string): string =>
-  `{"id":"s","kind":{"$type":"Badge","label":${label},"variant":"Info"}}`;
+  `{"id":"s","kind":{"$type":"Badge","label":${label}},"style":{"tone":"Info"}}`;
 const untyped: readonly (readonly [string, (b: string) => string])[] = [
   [
     'Binding.Format.source',

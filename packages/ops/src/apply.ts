@@ -209,18 +209,6 @@ const updateField = (
             return patch(coerce.cellFormat(value), (x) =>
               disp({ kind: 'Metric', spec: { ...s, format: x } }),
             );
-          case 'Tone':
-            return patch(coerce.tone(value), (x) =>
-              disp({ kind: 'Metric', spec: { ...s, tone: x } }),
-            );
-          case 'Weight':
-            return patch(coerce.weight(value), (x) =>
-              disp({ kind: 'Metric', spec: { ...s, weight: x } }),
-            );
-          case 'Emphasis':
-            return patch(coerce.emphasis(value), (x) =>
-              disp({ kind: 'Metric', spec: { ...s, emphasis: x } }),
-            );
           case 'Trend':
             return patch(coerce.bindingNumber(value), (x) =>
               disp({ kind: 'Metric', spec: { ...s, trend: x } }),
@@ -256,10 +244,6 @@ const updateField = (
             return patch(coerce.textSource(value), (x) =>
               disp({ kind: 'Heading', spec: { ...s, text: x } }),
             );
-          case 'Variant':
-            return patch(coerce.headingVariant(value), (x) =>
-              disp({ kind: 'Heading', spec: { ...s, variant: x } }),
-            );
           default:
             return { tag: 'unknownField' };
         }
@@ -282,10 +266,6 @@ const updateField = (
           case 'Label':
             return patch(coerce.textSource(value), (x) =>
               disp({ kind: 'Badge', spec: { ...s, label: x } }),
-            );
-          case 'Variant':
-            return patch(coerce.badgeVariant(value), (x) =>
-              disp({ kind: 'Badge', spec: { ...s, variant: x } }),
             );
           default:
             return { tag: 'unknownField' };
@@ -313,10 +293,6 @@ const updateField = (
             return patch(coerce.iconSize(value), (x) =>
               disp({ kind: 'Icon', spec: { ...s, size: x } }),
             );
-          case 'Tone':
-            return patch(coerce.tone(value), (x) =>
-              disp({ kind: 'Icon', spec: { ...s, tone: x } }),
-            );
           case 'Label': {
             return patch(coerce.stringOption(value), (x) => {
               const { label: _label, ...rest } = s;
@@ -333,10 +309,6 @@ const updateField = (
       case 'Callout': {
         const s = d.spec;
         switch (field) {
-          case 'Tone':
-            return patch(coerce.tone(value), (x) =>
-              disp({ kind: 'Callout', spec: { ...s, tone: x } }),
-            );
           case 'Body':
             return patch(coerce.textSource(value), (x) =>
               disp({ kind: 'Callout', spec: { ...s, body: x } }),
@@ -368,10 +340,6 @@ const updateField = (
             return patch(coerce.bool(value), (x) =>
               disp({ kind: 'Progress', spec: { ...s, indeterminate: x } }),
             );
-          case 'Tone':
-            return patch(coerce.tone(value), (x) =>
-              disp({ kind: 'Progress', spec: { ...s, tone: x } }),
-            );
           case 'Label':
             return patch(coerce.textSource(value), (x) =>
               disp({ kind: 'Progress', spec: { ...s, label: x } }),
@@ -394,16 +362,6 @@ const updateField = (
           case 'Value':
             return patch(coerce.textSource(value), (x) =>
               disp({ kind: 'Fact', spec: { ...s, value: x } }),
-            );
-          case 'Tone':
-            return patch(coerce.tone(value), (x) =>
-              disp({ kind: 'Fact', spec: { ...s, tone: x } }),
-            );
-          case 'Emphasis':
-            // 0.2.8 — routed through the shared cross-vocabulary flag reader,
-            // so a TreeOp edit gets the same admission as a fresh decode.
-            return patch(coerce.emphasisFlag(value), (x) =>
-              disp({ kind: 'Fact', spec: { ...s, emphasis: x } }),
             );
           case 'Help':
             return patch(coerce.textSource(value), (x) =>
@@ -439,11 +397,6 @@ const updateField = (
           case 'Format':
             return patch(coerce.cellFormat(value), (x) =>
               disp({ kind: 'LabelValueRow', spec: { ...s, format: x } }),
-            );
-          case 'Emphasis':
-            // 0.2.8 — the same shared flag reader as Fact (cross-vocab admission).
-            return patch(coerce.emphasisFlag(value), (x) =>
-              disp({ kind: 'LabelValueRow', spec: { ...s, emphasis: x } }),
             );
           case 'Help':
             return patch(coerce.textSource(value), (x) =>

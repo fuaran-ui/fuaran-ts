@@ -7,18 +7,20 @@
 
 import type { ReactElement, ReactNode } from 'react';
 
-import type {
-  CalloutSpec,
-  DisplayKind,
-  ErrorPayload,
-  HeadingSpec,
-  MetricSpec,
-  LabelValueRowSpec,
-  ProgressSpec,
-  SparklineSpec,
-  EmbedPermission,
-  StateBehaviour,
-  TreeItem,
+import {
+  defaults,
+  type CalloutSpec,
+  type DisplayKind,
+  type ErrorPayload,
+  type HeadingSpec,
+  type MetricSpec,
+  type LabelValueRowSpec,
+  type ProgressSpec,
+  type SemanticStyle,
+  type SparklineSpec,
+  type EmbedPermission,
+  type StateBehaviour,
+  type TreeItem,
 } from '@fuaran-ui/schema';
 
 import {
@@ -47,7 +49,13 @@ import {
 import { registeredCharts } from '../chartLowering.js';
 import { trustedHtml } from '../trustedTypes.js';
 
-import { imageAspectClass, toneVar, trendSentiment } from '../classNames.js';
+import {
+  badgeVariantClass,
+  headingVariantClass,
+  imageAspectClass,
+  toneVar,
+  trendSentiment,
+} from '../classNames.js';
 import { consumeSkeletonRows, runAction, type RenderContext } from '../context.js';
 import { DrawingManipulationControl } from '../DrawingManipulationControl.js';
 import { snapshotChannels, updatesToAction } from '../drawingManipulationModel.js';
@@ -97,10 +105,11 @@ export const renderDisplay = <TMsg,>(
   // Phase 951 — the node's a11y projection, for the kinds whose body IS the
   // node's semantic element (here: Link and Image). `{}` everywhere else.
   semanticAttrs: Record<string, string> = {},
+  style: SemanticStyle = defaults.style,
 ): ReactNode => {
   switch (display.kind) {
     case 'Heading':
-      return renderHeading(ctx, display.spec);
+      return renderHeading(ctx, style, display.spec);
 
     case 'Markdown':
       // Phase 1037 — the markdown body's own links and images are destinations
@@ -128,7 +137,7 @@ export const renderDisplay = <TMsg,>(
       );
 
     case 'Metric':
-      return renderMetric(ctx, parentNodeId, state, display.spec);
+      return renderMetric(ctx, parentNodeId, state, style, display.spec);
 
     case 'Text':
       // Phase 2536 — running text with no parse: the resolved words, escaped by
@@ -138,7 +147,7 @@ export const renderDisplay = <TMsg,>(
 
     case 'Badge':
       return (
-        <span className={`fuaran-badge fuaran-badge-${display.spec.variant.toLowerCase()}`}>
+        <span className={`fuaran-badge fuaran-badge-${badgeVariantClass(style.tone)}`}>
           {renderText(ctx.sources, display.spec.label)}
         </span>
       );
@@ -165,7 +174,7 @@ export const renderDisplay = <TMsg,>(
       // `role="img"` + `aria-label`. Mirrors the F# renderers byte-for-byte.
       const spec = display.spec;
       const className = `fuaran-icon fuaran-icon--${spec.size.toLowerCase()} fuaran-icon-${toneVar(
-        spec.tone,
+        style.tone,
       )}`;
       return spec.label !== undefined ? (
         <span className={className} data-icon={spec.icon} role="img" aria-label={spec.label} />
@@ -175,10 +184,10 @@ export const renderDisplay = <TMsg,>(
     }
 
     case 'Callout':
-      return renderCallout(ctx, display.spec);
+      return renderCallout(ctx, style, display.spec);
 
     case 'Progress':
-      return renderProgress(ctx, parentNodeId, state, display.spec);
+      return renderProgress(ctx, parentNodeId, state, style, display.spec);
 
     case 'Sparkline':
       return renderSparkline(ctx, display.spec);
@@ -248,17 +257,17 @@ export const renderDisplay = <TMsg,>(
     }
 
     case 'LabelValueRow':
-      return renderLabelValueRow(ctx, parentNodeId, state, display.spec);
+      return renderLabelValueRow(ctx, parentNodeId, state, style, display.spec);
 
     case 'Fact': {
       // A labeled TEXT fact tile — Metric's chrome for a TextSource value;
       // renderText resolves Literal/Bound/I18n as for every label.
       const spec = display.spec;
-      const emphasisSuffix = spec.emphasis ? ' fuaran-fact-emphasis' : '';
+      const emphasisSuffix = style.emphasis === 'Loud' ? ' fuaran-fact-emphasis' : '';
       // WIRE_FORMAT 3.6.31 — `data-fact` carries the citation; undefined draws no attribute.
       return (
         <div
-          className={`fuaran-fact fuaran-fact-${toneVar(spec.tone)}${emphasisSuffix}`}
+          className={`fuaran-fact fuaran-fact-${toneVar(style.tone)}${emphasisSuffix}`}
           data-fact={spec.reference}
         >
           <div className="fuaran-fact-label">{renderText(ctx.sources, spec.label)}</div>
@@ -720,7 +729,7 @@ export const renderDisplay = <TMsg,>(
       // portal); closed = the `hidden` attribute. role="status" +
       // aria-live="polite" announce the message without interrupting.
       const isOpen = tryResolve(ctx.sources, display.spec.open) === true;
-      const toneClass = toneVar(display.spec.tone);
+      const toneClass = toneVar(style.tone);
       return (
         <div
           className={`fuaran-toast fuaran-toast-${toneClass}`}
@@ -835,15 +844,12 @@ export const renderDisplay = <TMsg,>(
   }
 };
 
-const renderHeading = <TMsg,>(ctx: RenderContext<TMsg>, spec: HeadingSpec): ReactElement => {
-  const variantSuffix =
-    spec.variant === 'Eyebrow'
-      ? ' fuaran-heading-eyebrow'
-      : spec.variant === 'Caption'
-        ? ' fuaran-heading-caption'
-        : spec.variant === 'Lead'
-          ? ' fuaran-heading-lead'
-          : '';
+const renderHeading = <TMsg,>(
+  ctx: RenderContext<TMsg>,
+  style: SemanticStyle,
+  spec: HeadingSpec,
+): ReactElement => {
+  const variantSuffix = headingVariantClass(style.role);
   const className = `fuaran-heading${variantSuffix}`;
   const text = renderText(ctx.sources, spec.text);
   const level = spec.level;
@@ -867,6 +873,7 @@ const renderMetric = <TMsg,>(
   ctx: RenderContext<TMsg>,
   nodeId: string,
   state: StateBehaviour<TMsg>,
+  style: SemanticStyle,
   spec: MetricSpec,
 ): ReactNode => {
   // Phase 632 — the Metric value is a scalar slot: a `Binding.Transform`
@@ -880,7 +887,7 @@ const renderMetric = <TMsg,>(
     return renderNode(ctx, state.onError(bindingResolutionError(nodeId, resolution.message)));
   }
   return (
-    <div className={`fuaran-metric fuaran-metric-${toneVar(spec.tone)}`}>
+    <div className={`fuaran-metric fuaran-metric-${toneVar(style.tone)}`}>
       {spec.icon !== undefined ? iconHook('fuaran-metric-icon', spec.icon) : null}
       <div className="fuaran-metric-label">
         {fieldCaption(field, renderText(ctx.sources, spec.label))}
@@ -939,8 +946,12 @@ const renderMetric = <TMsg,>(
   );
 };
 
-const renderCallout = <TMsg,>(ctx: RenderContext<TMsg>, spec: CalloutSpec): ReactElement => (
-  <div className={`fuaran-callout fuaran-callout-${toneVar(spec.tone)}`}>
+const renderCallout = <TMsg,>(
+  ctx: RenderContext<TMsg>,
+  style: SemanticStyle,
+  spec: CalloutSpec,
+): ReactElement => (
+  <div className={`fuaran-callout fuaran-callout-${toneVar(style.tone)}`}>
     {spec.icon !== undefined ? iconHook('fuaran-callout-icon', spec.icon) : null}
     {spec.heading !== undefined && (
       <div className="fuaran-callout-heading">{renderText(ctx.sources, spec.heading)}</div>
@@ -958,6 +969,7 @@ const renderProgress = <TMsg,>(
   ctx: RenderContext<TMsg>,
   nodeId: string,
   state: StateBehaviour<TMsg>,
+  style: SemanticStyle,
   spec: ProgressSpec,
 ): ReactNode => {
   const resolution = resolve(ctx.sources, spec.fraction);
@@ -970,7 +982,7 @@ const renderProgress = <TMsg,>(
   const fraction = resolution.kind === 'Resolved' ? resolution.value : 0;
   const indeterminate = spec.indeterminate ? ' fuaran-progress-indeterminate' : '';
   return (
-    <div className={`fuaran-progress fuaran-progress-${toneVar(spec.tone)}${indeterminate}`}>
+    <div className={`fuaran-progress fuaran-progress-${toneVar(style.tone)}${indeterminate}`}>
       {spec.label !== undefined && (
         <div className="fuaran-progress-label">{renderText(ctx.sources, spec.label)}</div>
       )}
@@ -988,6 +1000,7 @@ const renderLabelValueRow = <TMsg,>(
   ctx: RenderContext<TMsg>,
   nodeId: string,
   state: StateBehaviour<TMsg>,
+  style: SemanticStyle,
   spec: LabelValueRowSpec,
 ): ReactNode => {
   // Phase 632 — a scalar slot: Transform resolves to its 1×1 result cell.
@@ -998,7 +1011,7 @@ const renderLabelValueRow = <TMsg,>(
   if (resolution.kind === 'Errored' && state.onError !== undefined) {
     return renderNode(ctx, state.onError(bindingResolutionError(nodeId, resolution.message)));
   }
-  const emphasisSuffix = spec.emphasis ? ' fuaran-label-value-row-emphasis' : '';
+  const emphasisSuffix = style.emphasis === 'Loud' ? ' fuaran-label-value-row-emphasis' : '';
   return (
     <div className={`fuaran-label-value-row${emphasisSuffix}`}>
       <div className="fuaran-label-value-row-label-block">

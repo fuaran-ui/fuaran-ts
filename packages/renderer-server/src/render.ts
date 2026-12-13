@@ -59,6 +59,7 @@ import type {
   Node,
   Orientation,
   SelectOption,
+  SemanticStyle,
   TreeItem,
   SortDirection,
   StateBehaviour,
@@ -177,9 +178,12 @@ import {
 import type { ChartRow } from '@fuaran-ui/charts';
 
 import {
+  badgeVariantClass,
   boxRoleTagAndClass,
+  buttonVariantClass,
   gridPrintBreakClasses,
   gridRowInteractiveClass,
+  headingVariantClass,
   imageAspectClass,
   motionVar,
   nodeClassName,
@@ -484,9 +488,16 @@ const renderKind = (
     case 'Layout':
       return renderLayout(ctx, node.id, kind.layout);
     case 'Display':
-      return renderDisplay(ctx, String(node.id), node.state, kind.display, semanticAttrs);
+      return renderDisplay(
+        ctx,
+        String(node.id),
+        node.state,
+        node.style,
+        kind.display,
+        semanticAttrs,
+      );
     case 'Input':
-      return renderInput(ctx, node.id, kind.input, semanticAttrs);
+      return renderInput(ctx, node.id, node.style, kind.input, semanticAttrs);
     case 'Visualisation':
       return renderVis(ctx, String(node.id), node.state, kind.visualisation);
     case 'ErrorBoundary':
@@ -996,6 +1007,7 @@ const renderDisplay = (
   // the same strict-mode class the F# server renderer derives.
   nodeId: string,
   state: StateBehaviour<unknown>,
+  style: SemanticStyle,
   display: DisplayKind,
   // Phase 951 — the node's a11y projection, for the kinds whose body IS the
   // node's semantic element (here: Link and Image). `[]` everywhere else.
@@ -1003,14 +1015,7 @@ const renderDisplay = (
 ): string => {
   switch (display.kind) {
     case 'Heading': {
-      const variantSuffix =
-        display.spec.variant === 'Eyebrow'
-          ? ' fuaran-heading-eyebrow'
-          : display.spec.variant === 'Caption'
-            ? ' fuaran-heading-caption'
-            : display.spec.variant === 'Lead'
-              ? ' fuaran-heading-lead'
-              : '';
+      const variantSuffix = headingVariantClass(style.role);
       const level = display.spec.level;
       const tag = level >= 1 && level <= 6 ? `h${level}` : 'h6';
       return textEl(
@@ -1042,7 +1047,7 @@ const renderDisplay = (
       );
 
     case 'Metric':
-      return renderMetric(ctx, nodeId, state, display.spec);
+      return renderMetric(ctx, nodeId, state, style, display.spec);
 
     case 'Text':
       // Phase 2536 — running text with no parse: the resolved words, escaped into
@@ -1052,7 +1057,7 @@ const renderDisplay = (
     case 'Badge':
       return textEl(
         'span',
-        [['class', `fuaran-badge fuaran-badge-${display.spec.variant.toLowerCase()}`]],
+        [['class', `fuaran-badge fuaran-badge-${badgeVariantClass(style.tone)}`]],
         renderText(ctx.sources, display.spec.label),
       );
 
@@ -1083,7 +1088,7 @@ const renderDisplay = (
       const attrs: [string, string][] = [
         [
           'class',
-          `fuaran-icon fuaran-icon--${spec.size.toLowerCase()} fuaran-icon-${toneVar(spec.tone)}`,
+          `fuaran-icon fuaran-icon--${spec.size.toLowerCase()} fuaran-icon-${toneVar(style.tone)}`,
         ],
         ['data-icon', spec.icon],
       ];
@@ -1096,10 +1101,10 @@ const renderDisplay = (
     }
 
     case 'Callout':
-      return renderCallout(ctx, display.spec);
+      return renderCallout(ctx, style, display.spec);
 
     case 'Progress':
-      return renderProgress(ctx, nodeId, state, display.spec);
+      return renderProgress(ctx, nodeId, state, style, display.spec);
 
     case 'Sparkline':
       return renderSparkline(ctx, display.spec);
@@ -1143,13 +1148,13 @@ const renderDisplay = (
     }
 
     case 'LabelValueRow':
-      return renderLabelValueRow(ctx, nodeId, state, display.spec);
+      return renderLabelValueRow(ctx, nodeId, state, style, display.spec);
 
     case 'Fact': {
       // A labeled TEXT fact tile — Metric's chrome for a TextSource value.
       // renderText resolves Literal/Bound/I18n exactly as it does for labels.
       const spec = display.spec;
-      const emphasisSuffix = spec.emphasis ? ' fuaran-fact-emphasis' : '';
+      const emphasisSuffix = style.emphasis === 'Loud' ? ' fuaran-fact-emphasis' : '';
       const valueInner =
         (spec.icon !== undefined ? iconHook('fuaran-fact-icon', spec.icon) : '') +
         textEl('span', [], renderText(ctx.sources, spec.value));
@@ -1162,7 +1167,7 @@ const renderDisplay = (
       return el(
         'div',
         [
-          ['class', `fuaran-fact fuaran-fact-${toneVar(spec.tone)}${emphasisSuffix}`],
+          ['class', `fuaran-fact fuaran-fact-${toneVar(style.tone)}${emphasisSuffix}`],
           // WIRE_FORMAT 3.6.31 — the citation, through the ordinary attribute encoder.
           ...(spec.reference !== undefined ? ([['data-fact', spec.reference]] as const) : []),
         ],
@@ -1584,7 +1589,7 @@ const renderDisplay = (
 
     case 'Toast': {
       const isOpen = tryResolve(ctx.sources, display.spec.open) === true;
-      const toneClass = toneVar(display.spec.tone);
+      const toneClass = toneVar(style.tone);
       const message = textEl(
         'span',
         [['class', 'fuaran-toast-message']],
@@ -1687,6 +1692,7 @@ const renderMetric = (
   ctx: ServerContext,
   nodeId: string,
   state: StateBehaviour<unknown>,
+  style: SemanticStyle,
   spec: Extract<DisplayKind, { kind: 'Metric' }>['spec'],
 ): string => {
   // Phase 632 — the Metric value is a scalar slot: a `Binding.Transform`
@@ -1780,13 +1786,14 @@ const renderMetric = (
   }
   return el(
     'div',
-    [['class', `fuaran-metric fuaran-metric-${toneVar(spec.tone)}`]],
+    [['class', `fuaran-metric fuaran-metric-${toneVar(style.tone)}`]],
     parts.join(''),
   );
 };
 
 const renderCallout = (
   ctx: ServerContext,
+  style: SemanticStyle,
   spec: Extract<DisplayKind, { kind: 'Callout' }>['spec'],
 ): string => {
   const icon = spec.icon !== undefined ? iconHook('fuaran-callout-icon', spec.icon) : '';
@@ -1811,7 +1818,7 @@ const renderCallout = (
     : '';
   return el(
     'div',
-    [['class', `fuaran-callout fuaran-callout-${toneVar(spec.tone)}`]],
+    [['class', `fuaran-callout fuaran-callout-${toneVar(style.tone)}`]],
     icon + heading + body + dismiss,
   );
 };
@@ -1822,6 +1829,7 @@ const renderProgress = (
   // the one the F# server renderer derives for the same node.
   nodeId: string,
   state: StateBehaviour<unknown>,
+  style: SemanticStyle,
   spec: Extract<DisplayKind, { kind: 'Progress' }>['spec'],
 ): string => {
   const resolution = resolve(ctx.sources, spec.fraction);
@@ -1855,7 +1863,7 @@ const renderProgress = (
       : '';
   return el(
     'div',
-    [['class', `fuaran-progress fuaran-progress-${toneVar(spec.tone)}${indeterminate}`]],
+    [['class', `fuaran-progress fuaran-progress-${toneVar(style.tone)}${indeterminate}`]],
     label + bar + caveat,
   );
 };
@@ -1864,6 +1872,7 @@ const renderLabelValueRow = (
   ctx: ServerContext,
   nodeId: string,
   state: StateBehaviour<unknown>,
+  style: SemanticStyle,
   spec: Extract<DisplayKind, { kind: 'LabelValueRow' }>['spec'],
 ): string => {
   // Phase 632 — a scalar slot: Transform resolves to its 1×1 result cell.
@@ -1874,7 +1883,7 @@ const renderLabelValueRow = (
   if (resolution.kind === 'Errored' && state.onError !== undefined) {
     return renderNode(ctx, state.onError(bindingResolutionError(nodeId, resolution.message)));
   }
-  const emphasisSuffix = spec.emphasis ? ' fuaran-label-value-row-emphasis' : '';
+  const emphasisSuffix = style.emphasis === 'Loud' ? ' fuaran-label-value-row-emphasis' : '';
   const help =
     spec.help !== undefined
       ? textEl(
@@ -1938,15 +1947,14 @@ const renderSparkline = (
 const renderInput = (
   ctx: ServerContext,
   parentNodeId: string,
+  style: SemanticStyle,
   input: InputKind<unknown>,
-  // Phase 951 — the node's a11y projection, for the kinds whose body IS the
-  // node's semantic element (here: Button alone — a field's control sits inside
-  // its <label>, which already names it). `[]` everywhere else.
+  // Phase 951 — the node's a11y projection, for Button alone; `[]` everywhere else.
   semanticAttrs: readonly Attr[] = [],
 ): string => {
   switch (input.kind) {
     case 'Button':
-      return renderButton(ctx, input.spec, semanticAttrs);
+      return renderButton(ctx, style, input.spec, semanticAttrs);
     case 'Select':
       return renderSelect(ctx, input.spec);
     case 'Form':
@@ -1960,13 +1968,14 @@ const renderInput = (
 
 const renderButton = (
   ctx: ServerContext,
+  style: SemanticStyle,
   spec: Extract<InputKind<unknown>, { kind: 'Button' }>['spec'],
   // Phase 951 — the node's a11y projection, emitted on the <button> itself.
   semanticAttrs: readonly Attr[] = [],
 ): string => {
   // Phase 2290 / 2384 R1 — the unwired cue is a client-only runtime decoration;
   // SSR serves the variant class, author tooltip, data-fuaran-commit, semanticAttrs, disabled.
-  const variantClass = spec.variant.toLowerCase();
+  const variantClass = buttonVariantClass(style.appearance, style.tone);
   const className = `fuaran-button fuaran-button-${variantClass}`;
   const tooltip = spec.tooltip !== undefined ? renderText(ctx.sources, spec.tooltip) : undefined;
   const isDisabled =

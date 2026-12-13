@@ -52,7 +52,6 @@ const guestTree: Node<unknown> = {
     display: {
       kind: 'Callout',
       spec: {
-        tone: 'Default',
         body: { kind: 'Literal', value: 'guest body' },
         dismissable: false,
       },

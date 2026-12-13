@@ -27,7 +27,6 @@ import {
   KIND_FIELDS,
   NODE_KINDS,
   NODE_KIND_NAMES,
-  type BadgeVariant,
   type IdlSpec,
   type NodeKindName,
   type TextSource,
@@ -64,7 +63,7 @@ describe.skipIf(!present)('generated.ts is what idl.json projects', () => {
 
   it('goes red on a moved idl.json (the falsifier is not vacuous)', () => {
     const moved = Buffer.from(
-      idl.toString('utf8').replace('"Neutral",', '"Neutral", "ProbeCase",'),
+      idl.toString('utf8').replace('"Compact",', '"Compact", "ProbeCase",'),
       'utf8',
     );
     expect(moved.equals(idl)).toBe(false);
@@ -121,8 +120,5 @@ type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 type Flat<T> = { [K in keyof T]: T[K] };
 
-const badgeIsItsTable: Equal<
-  Flat<IdlSpec<'Badge'>>,
-  { readonly label: TextSource; readonly variant: BadgeVariant }
-> = true;
+const badgeIsItsTable: Equal<Flat<IdlSpec<'Badge'>>, { readonly label: TextSource }> = true;
 void badgeIsItsTable;
