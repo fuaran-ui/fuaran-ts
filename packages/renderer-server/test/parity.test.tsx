@@ -186,6 +186,9 @@ const DECLARED_TIER_DIVERGENCES: readonly {
   { token: 'fuaran-drawing-handle', tier: 'client', why: 'WIRE_FORMAT.md §3.6.41' },
   { token: 'fuaran-drawing-handle-hit', tier: 'client', why: 'WIRE_FORMAT.md §3.6.41' },
   { token: 'fuaran-drawing-handle-dot', tier: 'client', why: 'WIRE_FORMAT.md §3.6.41' },
+  // Phase 2290 / 2384 R1 — the unwired-action cue on `Button` is a client-only
+  // runtime decoration; SSR renders the button inert without `fuaran-button-unwired`.
+  { token: 'fuaran-button-unwired', tier: 'client', why: 'Phase 2290 / 2384 R1' },
 ];
 
 const declaredFor = (tier: 'server' | 'client'): Set<string> =>

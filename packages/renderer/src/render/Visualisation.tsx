@@ -1503,12 +1503,16 @@ const renderChart = <TMsg,>(
 
   const rowCount = rows.length;
   return (
-    <div className="fuaran-chart">
+    <div
+      className="fuaran-chart fuaran-chart-ssr-placeholder"
+      data-fuaran-ssr-placeholder="Chart"
+      data-fuaran-row-count={rowCount}
+    >
       {spec.title !== undefined && (
         <div className="fuaran-chart-title">{renderText(ctx.sources, spec.title)}</div>
       )}
-      <div className="fuaran-chart-placeholder" data-stacked={spec.stacked}>
-        {`[Chart placeholder: ${spec.kind}${spec.stacked ? ' (stacked)' : ''} — ${rowCount} rows × {${spec.xField}} → {${spec.yFields.join(', ')}}. Wire a chart adapter for live rendering.]`}
+      <div className="fuaran-chart-placeholder">
+        {`[Chart: ${rowCount} rows — hydrates client-side]`}
       </div>
     </div>
   );
@@ -1662,10 +1666,12 @@ const renderMap = <TMsg,>(
       : [];
   const onMarkerClick = spec.onMarkerClick;
   return (
-    <div className="fuaran-map">
-      <div className="fuaran-map-placeholder">
-        {`[Map placeholder: ${markers.length} markers around (${spec.centreLatitude.toFixed(4)}, ${spec.centreLongitude.toFixed(4)}) zoom ${spec.zoom}. Wire a Leaflet adapter for live rendering.]`}
-      </div>
+    <div
+      className="fuaran-map fuaran-map-ssr-placeholder"
+      data-fuaran-ssr-placeholder="Map"
+      data-fuaran-marker-count={markers.length}
+    >
+      {`[Map: ${markers.length} markers — hydrates client-side]`}
       {markers.length > 0 && (
         <ul className="fuaran-map-marker-list">
           {markers.map((marker, i) => (

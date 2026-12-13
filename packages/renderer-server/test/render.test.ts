@@ -259,14 +259,14 @@ describe('Select option groups', () => {
   it('serves each group as an optgroup and the remainder after the groups', () => {
     const html = render('select-option-groups-remainder.json');
     expect(html).toContain(
-      '<select class="fuaran-select-control"><optgroup label="Trend"><option value="revenue-trend">Revenue</option></optgroup><optgroup label="Breakdown"><option value="region-breakdown">By region</option></optgroup><option value="summary">Summary</option><option value="notes">Notes</option></select>',
+      '<select class="fuaran-select-control"><optgroup label="Trend"><option value="revenue-trend">Revenue</option></optgroup><optgroup label="Breakdown"><option value="region-breakdown">By region</option></optgroup><option value="summary" selected="selected">Summary</option><option value="notes">Notes</option></select>',
     );
   });
 
   it("draws a group's options in source order, not the order its values are written", () => {
     const html = render('select-option-groups.json');
     expect(html).toContain(
-      '<optgroup label="Trend"><option value="revenue-trend">Revenue</option><option value="orders-trend">Orders</option></optgroup>',
+      '<optgroup label="Trend"><option value="revenue-trend" selected="selected">Revenue</option><option value="orders-trend">Orders</option></optgroup>',
     );
   });
 

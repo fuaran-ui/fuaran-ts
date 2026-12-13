@@ -128,6 +128,9 @@ const renderButton = <TMsg,>(
     <button
       className={className}
       {...(tooltip !== undefined ? { title: tooltip } : {})}
+      {...(spec.onClick.kind === 'CommitLocal'
+        ? { 'data-fuaran-commit': spec.onClick.nodeId }
+        : {})}
       {...(isDisabled ? { disabled: true } : {})}
       {...semanticAttrs}
       onClick={() => runAction(ctx, spec.onClick)}
@@ -509,6 +512,7 @@ const renderFormControl = <TMsg,>(ctx: RenderContext<TMsg>, field: FormField<TMs
           type="number"
           id={field.id}
           required={field.required}
+          {...ruleAttrs(field.rule, true)}
           {...valueProps(k.value, current)}
           onChange={(e: ChangeEvent<HTMLInputElement>) =>
             handle(onChange, k.value, Number(e.target.value), Number(e.target.value))
@@ -542,6 +546,7 @@ const renderFormControl = <TMsg,>(ctx: RenderContext<TMsg>, field: FormField<TMs
           type="number"
           id={field.id}
           required={field.required}
+          {...ruleAttrs(field.rule, true)}
           {...valueProps(k.value, current)}
           {...rangeAttrs}
           onChange={(e: ChangeEvent<HTMLInputElement>) =>
@@ -565,20 +570,6 @@ const renderFormControl = <TMsg,>(ctx: RenderContext<TMsg>, field: FormField<TMs
       const onChange = k.onChange;
       const emit = (pair: readonly [number, number]): void =>
         handle(onChange, k.value, [pair[0], pair[1]], pair);
-      // Phase 1670 — the class vocabulary is `fuaran-field-range*`, not
-      // `fuaran-form-range*`. The class names a renderer emits are PARITY-LOCKED
-      // with the F# reference host, and this arm had been out of step since it
-      // was written: the reference emits `fuaran-field-range` / `-min` / `-sep` /
-      // `-max` for the same `FormFieldKind.Range`, and the only stylesheet in the
-      // estate — the canonical reference sheet both tiers copy — styles that
-      // vocabulary and no other. So the old names were not merely divergent, they
-      // were UNSTYLED: this control rendered unstyled here and styled there, from
-      // one document.
-      //
-      // The DateRange arm below already used the F# spelling deliberately, which
-      // left this tier internally inconsistent between its two pair controls
-      // until now. A class-name change is a cross-tier breaking change; the
-      // reference host is unchanged because it was already right.
       return (
         <span className="fuaran-field-range" id={field.id}>
           <input
@@ -586,6 +577,7 @@ const renderFormControl = <TMsg,>(ctx: RenderContext<TMsg>, field: FormField<TMs
             type="number"
             value={minV}
             {...rangeAttrs}
+            {...ruleAttrs(field.rule, true)}
             onChange={(e: ChangeEvent<HTMLInputElement>) => emit([Number(e.target.value), maxV])}
           />
           <span className="fuaran-field-range-sep">–</span>
@@ -608,6 +600,7 @@ const renderFormControl = <TMsg,>(ctx: RenderContext<TMsg>, field: FormField<TMs
           type="checkbox"
           id={field.id}
           {...checkedProps(k.value, current)}
+          {...ruleAttrs(field.rule, true)}
           onChange={(e: ChangeEvent<HTMLInputElement>) =>
             handle(onChange, k.value, e.target.checked, e.target.checked)
           }
@@ -808,11 +801,12 @@ const renderFormControl = <TMsg,>(ctx: RenderContext<TMsg>, field: FormField<TMs
       const current = typeof raw === 'string' && isHexColor(raw) ? raw : '#000000';
       return (
         <input
-          className="fuaran-form-input"
+          className="fuaran-form-input fuaran-color-input"
           type="color"
           id={field.id}
           required={field.required}
           value={current}
+          {...ruleAttrs(field.rule, true)}
           onChange={(e: ChangeEvent<HTMLInputElement>) =>
             handle(colorOnChange, k.value, e.target.value, e.target.value)
           }
@@ -838,17 +832,7 @@ const renderFormControl = <TMsg,>(ctx: RenderContext<TMsg>, field: FormField<TMs
           required={field.required}
           {...valueProps(k.value, current)}
           {...constraintAttrs}
-          // Phase 864 — a date control takes NO constraint attribute from the
-          // rule slot: `min`/`max` above are the control's own bounds, and the
-          // reuse rule forbids the rule duplicating them. What it can carry is
-          // the `compare` DECLARATION, and a date field is where cross-field
-          // comparison actually arrives ("end date after start date"), so the
-          // marker is emitted here to match the reference host. It claims
-          // nothing — the submit gate is what enforces the predicate.
-          {...ruleAttrs(
-            field.rule?.compare === undefined ? undefined : { compare: field.rule.compare },
-            false,
-          )}
+          {...ruleAttrs(field.rule, true)}
           onChange={(e: ChangeEvent<HTMLInputElement>) =>
             handle(onChange, k.value, e.target.value, e.target.value)
           }

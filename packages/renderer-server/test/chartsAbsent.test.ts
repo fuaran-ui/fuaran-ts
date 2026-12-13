@@ -79,8 +79,8 @@ describe('@fuaran-ui/charts absent (Phase 2434)', () => {
 
   it('a chart renders the placeholder and a sparkline the em-dash, never a crash', () => {
     const chart = renderToHtml(chartNode());
-    expect(chart).toContain('fuaran-chart-placeholder');
-    expect(chart).toContain('[Chart placeholder: Bar');
+    expect(chart).toContain('fuaran-chart-ssr-placeholder');
+    expect(chart).toContain('[Chart: 2 rows — hydrates client-side]');
     expect(chart).not.toContain('fuaran-drawing');
     const sparkline = renderToHtml(sparklineNode());
     expect(sparkline).toContain('fuaran-sparkline fuaran-sparkline-empty');
@@ -126,7 +126,7 @@ const tree = {
 };
 const check = (label, server) => {
   const html = server.renderToHtml(tree);
-  if (!html.includes('fuaran-chart-placeholder')) throw new Error(label + ': no placeholder in ' + html);
+  if (!html.includes('fuaran-chart-ssr-placeholder')) throw new Error(label + ': no placeholder in ' + html);
   console.log(label + ' ok');
 };
 check('esm', await import('./dist/index.js'));

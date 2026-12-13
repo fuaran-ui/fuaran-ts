@@ -298,47 +298,6 @@ const cspStyle = (
   return { classSuffix: '', styleAttrs: [['style', permissive]] };
 };
 
-// ─── Unwired-action detection (UX hint only — port of context.ts) ─────────────
-
-const containsUnwiredAction = (action: Action<unknown>): boolean => {
-  switch (action.kind) {
-    case 'Dispatch':
-    case 'CommitLocal':
-    case 'WriteToClipboard':
-    // Phase 1124 — `Print` asks the reader's own platform to print the rendered
-    // document. It routes through no runtime substrate, so it is not the
-    // unwired shape this hint exists to warn about.
-    case 'Print':
-    // Phase 1537 — browser-native, so no substrate a host could fail to wire.
-    case 'Focus':
-    case 'ReadFileBody':
-      return false;
-    case 'Chain':
-      return action.actions.some(containsUnwiredAction);
-    // Phase 1537 — a confirm is "unwired" exactly when its own continuations
-    // are; the dialogue itself always works.
-    case 'Confirm':
-      return (
-        containsUnwiredAction(action.onConfirm) ||
-        (action.onCancel !== undefined && containsUnwiredAction(action.onCancel))
-      );
-    // Phase 2107 — the client renderer refuses a gesture carrying control flow
-    // whole (it runs on the bounded loop only), so the slot reaches no substrate.
-    case 'Choose':
-    case 'Require':
-    case 'Call':
-    case 'Notify':
-    case 'Navigate':
-    case 'SetState':
-    case 'AiTool':
-    case 'Invoke':
-      return true;
-  }
-};
-
-const UNWIRED_TOOLTIP =
-  'This action routes through the runtime substrate (Call/Notify/Navigate/SetState/AiTool).';
-
 // ─── Error payload (correlation id) ───────────────────────────────────────────
 
 /**
@@ -1951,21 +1910,16 @@ const renderButton = (
   // Phase 951 — the node's a11y projection, emitted on the <button> itself.
   semanticAttrs: readonly Attr[] = [],
 ): string => {
-  const unwired = containsUnwiredAction(spec.onClick);
+  // Phase 2290 / 2384 R1 — the unwired cue is a client-only runtime decoration;
+  // SSR serves the variant class, author tooltip, data-fuaran-commit, semanticAttrs, disabled.
   const variantClass = spec.variant.toLowerCase();
-  const className = unwired
-    ? `fuaran-button fuaran-button-${variantClass} fuaran-button-unwired`
-    : `fuaran-button fuaran-button-${variantClass}`;
-  const tooltip =
-    spec.tooltip !== undefined
-      ? renderText(ctx.sources, spec.tooltip)
-      : unwired
-        ? UNWIRED_TOOLTIP
-        : undefined;
+  const className = `fuaran-button fuaran-button-${variantClass}`;
+  const tooltip = spec.tooltip !== undefined ? renderText(ctx.sources, spec.tooltip) : undefined;
   const isDisabled =
     spec.disabled !== undefined ? tryResolve(ctx.sources, spec.disabled) === true : false;
   const attrs: Attr[] = [['class', className]];
   if (tooltip !== undefined) attrs.push(['title', tooltip]);
+  if (spec.onClick.kind === 'CommitLocal') attrs.push(['data-fuaran-commit', spec.onClick.nodeId]);
   // Phase 951 — before `disabled`, matching the F# server renderer's order.
   attrs.push(...semanticAttrs);
   if (isDisabled) attrs.push(['disabled', true]);
@@ -1993,8 +1947,26 @@ const renderSelect = (
     spec.placeholder !== undefined
       ? textEl('option', [['value', '']], renderText(ctx.sources, spec.placeholder))
       : '';
-  const option = (o: SelectOption): string =>
-    textEl('option', [['value', o.value]], renderText(ctx.sources, o.label));
+  const selectedRaw =
+    !spec.multiple && spec.value !== undefined ? tryResolve(ctx.sources, spec.value) : undefined;
+  const selectedSingle =
+    typeof selectedRaw === 'string' && selectedRaw !== '' ? selectedRaw : undefined;
+  const selectedMulti = spec.multiple
+    ? new Set(
+        spec.values !== undefined ? asArray<string>(tryResolve(ctx.sources, spec.values)) : [],
+      )
+    : undefined;
+  const option = (o: SelectOption): string => {
+    const isSelected = spec.multiple ? selectedMulti!.has(o.value) : o.value === selectedSingle;
+    return textEl(
+      'option',
+      [
+        ['value', o.value],
+        ['selected', isSelected ? 'selected' : undefined],
+      ],
+      renderText(ctx.sources, o.label),
+    );
+  };
   // Phase 2571 — option groups (WIRE_FORMAT §3.6.30): one `<optgroup>` per group
   // in list order, holding the options it names in `source` order, then the
   // options no group names, ungrouped. No groups: the flat list as before.
@@ -2019,9 +1991,8 @@ const renderSelect = (
           .filter((o) => !named.has(o.value))
           .map(option)
           .join('');
-  // Phase 291 — multi-select. Emit the `multiple` attribute + the options with NO
-  // placeholder and NO scalar value (a controlled multi-select rejects a string
-  // value). Inert server-side (the multi onChange attaches on hydration).
+  // Phase 291 / 2384 R2-R3 — multi-select serves `multiple` + chosen options
+  // `selected="selected"` with no placeholder; single-select serves chosen option `selected="selected"`.
   const control = spec.multiple
     ? el(
         'select',
@@ -2118,8 +2089,19 @@ const ruleAttrs = (rule: FieldRule | undefined, includePattern: boolean): Attr[]
   return attrs;
 };
 
-const renderFormControl = (ctx: ServerContext, field: FormField<unknown>): string => {
+const renderFormControl = (
+  ctx: ServerContext,
+  field: FormField<unknown>,
+  filterName?: string,
+): string => {
   const k = field.kind;
+  const identAttrs: Attr[] =
+    filterName !== undefined
+      ? [['data-filter-name', filterName]]
+      : [
+          ['id', field.id],
+          ['data-fuaran-field', field.id],
+        ];
   switch (k.kind) {
     case 'Text': {
       const current = String(tryResolve(ctx.sources, k.value) ?? '');
@@ -2128,7 +2110,7 @@ const renderFormControl = (ctx: ServerContext, field: FormField<unknown>): strin
         // `rule.format` chooses the input TYPE — the accepted set's HTML
         // projection, not a second declaration of the same thing.
         ['type', field.rule?.format ?? 'text'],
-        ['id', field.id],
+        ...identAttrs,
         ['required', field.required],
         ...ruleAttrs(field.rule, true),
         ['value', current],
@@ -2139,8 +2121,9 @@ const renderFormControl = (ctx: ServerContext, field: FormField<unknown>): strin
       return voidEl('input', [
         ['class', 'fuaran-form-input'],
         ['type', 'number'],
-        ['id', field.id],
+        ...identAttrs,
         ['required', field.required],
+        ...ruleAttrs(field.rule, true),
         ['value', String(current)],
       ]);
     }
@@ -2149,8 +2132,9 @@ const renderFormControl = (ctx: ServerContext, field: FormField<unknown>): strin
       const attrs: Attr[] = [
         ['class', 'fuaran-form-input'],
         ['type', 'number'],
-        ['id', field.id],
+        ...identAttrs,
         ['required', field.required],
+        ...ruleAttrs(field.rule, true),
         ['value', String(current)],
       ];
       if (k.constraints.min !== undefined) attrs.push(['min', k.constraints.min]);
@@ -2167,22 +2151,21 @@ const renderFormControl = (ctx: ServerContext, field: FormField<unknown>): strin
       if (k.constraints?.min !== undefined) boundAttrs.push(['min', k.constraints.min]);
       if (k.constraints?.max !== undefined) boundAttrs.push(['max', k.constraints.max]);
       if (k.constraints?.step !== undefined) boundAttrs.push(['step', k.constraints.step]);
-      // Phase 1670 — `fuaran-field-range*`, the F# reference host's vocabulary
-      // and the one the canonical stylesheet styles. See the client renderer's
-      // note beside the same arm; both renderers move in one change-set because
-      // a class-name change is a cross-tier breaking change and a half-applied
-      // one diverges the static floor from the hydrated page.
       return el(
         'span',
-        [
-          ['class', 'fuaran-field-range'],
-          ['id', field.id],
-        ],
+        filterName !== undefined
+          ? [
+              ['class', 'fuaran-field-range'],
+              ['data-filter-name', filterName],
+            ]
+          : [['class', 'fuaran-field-range']],
         voidEl('input', [
           ['type', 'number'],
           ['class', 'fuaran-form-input fuaran-field-range-min'],
+          ...(filterName === undefined ? identAttrs : []),
           ['value', String(minV)],
           ...boundAttrs,
+          ...ruleAttrs(field.rule, true),
         ]) +
           textEl('span', [['class', 'fuaran-field-range-sep']], '–') +
           voidEl('input', [
@@ -2198,8 +2181,9 @@ const renderFormControl = (ctx: ServerContext, field: FormField<unknown>): strin
       return voidEl('input', [
         ['class', 'fuaran-form-checkbox'],
         ['type', 'checkbox'],
-        ['id', field.id],
+        ...identAttrs,
         ['checked', current === true],
+        ...ruleAttrs(field.rule, true),
       ]);
     }
     // Phase 766 — the switch affordance. role/aria-checked must be in the
@@ -2212,24 +2196,39 @@ const renderFormControl = (ctx: ServerContext, field: FormField<unknown>): strin
         ['type', 'checkbox'],
         ['role', 'switch'],
         ['aria-checked', current === true ? 'true' : 'false'],
-        ['id', field.id],
+        ...identAttrs,
         ['checked', current === true],
       ]);
     }
     case 'Choice': {
       const opts = asArray<SelectOption>(tryResolve(ctx.sources, k.options));
+      const rawCurrent = tryResolve(ctx.sources, k.value);
+      const current = typeof rawCurrent === 'string' && rawCurrent !== '' ? rawCurrent : undefined;
+      const placeholderSelected = filterName === undefined && current === undefined;
       const optionsHtml =
-        textEl('option', [['value', '']], EM_DASH) +
+        textEl(
+          'option',
+          [
+            ['value', ''],
+            ['selected', placeholderSelected ? 'selected' : undefined],
+          ],
+          EM_DASH,
+        ) +
         opts
-          .map((o) => textEl('option', [['value', o.value]], renderText(ctx.sources, o.label)))
+          .map((o) =>
+            textEl(
+              'option',
+              [
+                ['value', o.value],
+                ['selected', o.value === current ? 'selected' : undefined],
+              ],
+              renderText(ctx.sources, o.label),
+            ),
+          )
           .join('');
       return el(
         'select',
-        [
-          ['class', 'fuaran-form-select'],
-          ['id', field.id],
-          ['required', field.required],
-        ],
+        [['class', 'fuaran-form-select'], ...identAttrs, ['required', field.required]],
         optionsHtml,
       );
     }
@@ -2239,7 +2238,7 @@ const renderFormControl = (ctx: ServerContext, field: FormField<unknown>): strin
         'textarea',
         [
           ['class', 'fuaran-form-textarea'],
-          ['id', field.id],
+          ...identAttrs,
           ['required', field.required],
           ['rows', k.rows],
           // A textarea has a length and no input type, and HTML gives it no
@@ -2251,7 +2250,15 @@ const renderFormControl = (ctx: ServerContext, field: FormField<unknown>): strin
       );
     }
     case 'SegmentedChoice':
-      return renderSegmentedChoiceCore(ctx, field.id, k.options, k.value, k.orientation);
+      return renderSegmentedChoiceCore(
+        ctx,
+        filterName ?? field.id,
+        k.options,
+        k.value,
+        k.orientation,
+        filterName !== undefined ? 'data-filter-name' : 'data-fuaran-field',
+        filterName !== undefined ? 'data-filter-value' : undefined,
+      );
     // Phase 1113 — THE SSR FLOOR FOR A COMBOBOX, and it is not an approximation
     // of the client widget: a native `<input list>` bound to a `<datalist>` IS a
     // combobox to the user agent, which supplies the popup, the filtering, the
@@ -2274,7 +2281,7 @@ const renderFormControl = (ctx: ServerContext, field: FormField<unknown>): strin
         .join('');
       const input = voidEl('input', [
         ['class', 'fuaran-form-field-control fuaran-combobox-input'],
-        ['data-fuaran-field', field.id],
+        ...identAttrs,
         ['type', 'text'],
         ['list', listId],
         // The browser's own history dropdown would otherwise compete with the
@@ -2319,7 +2326,7 @@ const renderFormControl = (ctx: ServerContext, field: FormField<unknown>): strin
           : undefined;
       const input = voidEl('input', [
         ['class', 'fuaran-form-field-control fuaran-tokens-input'],
-        ['data-fuaran-field', field.id],
+        ...identAttrs,
         ['type', 'text'],
         // A `<datalist>` accompanies the input only where a suggestion source
         // was DECLARED. An absent source and a resolved-empty one are different
@@ -2446,10 +2453,7 @@ const renderFormControl = (ctx: ServerContext, field: FormField<unknown>): strin
       );
       return el(
         'span',
-        [
-          ['class', 'fuaran-curve'],
-          ['data-fuaran-field', field.id],
-        ],
+        [['class', 'fuaran-curve'], ...identAttrs],
         el('span', [['class', 'fuaran-curve-drawing']], svg) + table,
       );
     }
@@ -2470,18 +2474,19 @@ const renderFormControl = (ctx: ServerContext, field: FormField<unknown>): strin
             ['class', 'fuaran-form-field-control fuaran-rating fuaran-rating-static'],
             ['role', 'img'],
             ['aria-label', ratingValueText(k.max, shown)],
-            ['data-fuaran-field', field.id],
+            ...identAttrs,
           ],
           starRow,
         );
       }
       const stepSize = ratingStep(k.allowHalf);
       const positions = Math.round(k.max / stepSize);
+      const ratingName = filterName ?? field.id;
       const choices = Array.from({ length: positions }, (_, i) => {
         const target = ratingSnap(k.allowHalf, k.max, (i + 1) * stepSize);
         const radio = voidEl('input', [
           ['type', 'radio'],
-          ['name', field.id],
+          ['name', ratingName],
           ['value', String(target)],
           ['checked', Math.abs(target - shown) < 1e-9],
         ]);
@@ -2496,7 +2501,7 @@ const renderFormControl = (ctx: ServerContext, field: FormField<unknown>): strin
         'span',
         [
           ['class', 'fuaran-form-field-control fuaran-rating fuaran-rating-choices'],
-          ['data-fuaran-field', field.id],
+          ...identAttrs,
           ['data-fuaran-rating-value', ratingValueText(k.max, shown)],
         ],
         starRow + choices,
@@ -2513,10 +2518,11 @@ const renderFormControl = (ctx: ServerContext, field: FormField<unknown>): strin
       const raw = tryResolve(ctx.sources, k.value);
       const current = typeof raw === 'string' && isHexColor(raw) ? raw : controlValueDefaults.color;
       return voidEl('input', [
-        ['class', 'fuaran-form-input'],
+        ['class', 'fuaran-form-input fuaran-color-input'],
         ['type', 'color'],
-        ['id', field.id],
+        ...identAttrs,
         ['required', field.required],
+        ...ruleAttrs(field.rule, true),
         ['value', current],
       ]);
     }
@@ -2527,26 +2533,14 @@ const renderFormControl = (ctx: ServerContext, field: FormField<unknown>): strin
       const attrs: Attr[] = [
         ['class', 'fuaran-form-input fuaran-form-date'],
         ['type', inputType],
-        ['id', field.id],
+        ...identAttrs,
         ['required', field.required],
         ['value', current],
       ];
       if (k.constraints.min !== undefined) attrs.push(['min', k.constraints.min]);
       if (k.constraints.max !== undefined) attrs.push(['max', k.constraints.max]);
       if (k.constraints.step !== undefined) attrs.push(['step', k.constraints.step]);
-      // Phase 864 — the control's own bounds are above; the rule slot mints
-      // none of its own for a date, so only the `compare` DECLARATION reaches
-      // the markup here. A date field is where cross-field comparison actually
-      // arrives, so the marker matches the reference host rather than being
-      // silently absent on the one control that most needs it. It claims
-      // nothing: a static page cannot enforce a cross-field predicate at all,
-      // and the server-side re-check on submit is what does.
-      attrs.push(
-        ...ruleAttrs(
-          field.rule?.compare === undefined ? undefined : { compare: field.rule.compare },
-          false,
-        ),
-      );
+      attrs.push(...ruleAttrs(field.rule, true));
       return voidEl('input', attrs);
     }
     case 'DateTimeRange': {
@@ -2566,11 +2560,16 @@ const renderFormControl = (ctx: ServerContext, field: FormField<unknown>): strin
       if (k.constraints.step !== undefined) boundAttrs.push(['step', k.constraints.step]);
       return el(
         'span',
-        [['class', 'fuaran-field-range']],
+        filterName !== undefined
+          ? [
+              ['class', 'fuaran-field-range'],
+              ['data-filter-name', filterName],
+            ]
+          : [['class', 'fuaran-field-range']],
         voidEl('input', [
           ['class', 'fuaran-form-input fuaran-form-date fuaran-field-range-min'],
           ['type', inputType],
-          ['id', field.id],
+          ...(filterName === undefined ? identAttrs : []),
           ['required', field.required],
           ['value', fromV],
           ...boundAttrs,
@@ -2594,6 +2593,8 @@ const renderSegmentedChoiceCore = (
   options: Binding<readonly SelectOption[]>,
   value: Binding<string | undefined>,
   orientation: Orientation,
+  containerAttr: string,
+  optionAttr?: string,
 ): string => {
   const opts = asArray<SelectOption>(tryResolve(ctx.sources, options));
   const current = tryResolve(ctx.sources, value);
@@ -2605,18 +2606,16 @@ const renderSegmentedChoiceCore = (
       .map((o, index) => {
         const isActive = index === activeIndex;
         const tabIndex = isActive ? 0 : activeIndex < 0 && index === 0 ? 0 : -1;
-        return textEl(
-          'button',
-          [
-            ['class', 'fuaran-segmented-option'],
-            ['type', 'button'],
-            ['id', optionId(index)],
-            ['aria-checked', isActive ? 'true' : 'false'],
-            ['role', 'radio'],
-            ['tabindex', tabIndex],
-          ],
-          renderText(ctx.sources, o.label),
-        );
+        const attrs: Attr[] = [
+          ['class', 'fuaran-segmented-option'],
+          ['type', 'button'],
+          ['id', optionId(index)],
+          ['aria-checked', isActive ? 'true' : 'false'],
+          ['role', 'radio'],
+          ['tabindex', tabIndex],
+        ];
+        if (optionAttr !== undefined) attrs.push([optionAttr, o.value]);
+        return textEl('button', attrs, renderText(ctx.sources, o.label));
       })
       .join('');
     return el(
@@ -2626,6 +2625,7 @@ const renderSegmentedChoiceCore = (
         ['id', idNamespace],
         ['role', 'radiogroup'],
         ['aria-orientation', 'horizontal'],
+        [containerAttr, idNamespace],
       ],
       buttons,
     );
@@ -2651,6 +2651,7 @@ const renderSegmentedChoiceCore = (
     [
       ['class', 'fuaran-segmented-vertical'],
       ['aria-orientation', 'vertical'],
+      [containerAttr, idNamespace],
     ],
     legend + rows,
   );
@@ -2662,7 +2663,8 @@ const renderFilters = (ctx: ServerContext, specs: readonly FilterSpec<unknown>[]
 const renderFilter = (ctx: ServerContext, spec: FilterSpec<unknown>): string => {
   // 0.2.0 filters-unification: the chip's control is an ordinary
   // `FormFieldKind` rendered by the shared form-control renderer (the server
-  // projection is static, so no write path is involved).
+  // projection is static, so no write path is involved), tagged with R7's
+  // `data-filter-name` (and `data-filter-value` on segmented options).
   const labelText = renderText(ctx.sources, spec.label);
   const field: FormField<unknown> = {
     id: `filter-${spec.name}`,
@@ -2673,7 +2675,8 @@ const renderFilter = (ctx: ServerContext, spec: FilterSpec<unknown>): string => 
   return el(
     'label',
     [['class', 'fuaran-filter']],
-    textEl('span', [['class', 'fuaran-filter-label']], labelText) + renderFormControl(ctx, field),
+    textEl('span', [['class', 'fuaran-filter-label']], labelText) +
+      renderFormControl(ctx, field, spec.name),
   );
 };
 
@@ -2768,6 +2771,7 @@ const renderVis = (
             gridPrintBreakClasses(vis.spec.keepRowsTogether, vis.spec.repeatHeader),
             vis.spec.columns,
             staticSelectedKey(ctx, nodeId, vis.spec.columns, vis.spec.rowKeyField),
+            vis.spec.exportable,
           )
         : renderGrid(ctx, nodeId, state, vis.spec);
     case 'Chart':
@@ -3321,13 +3325,18 @@ const renderChart = (
       : '';
   const placeholder = textEl(
     'div',
-    [
-      ['class', 'fuaran-chart-placeholder'],
-      ['data-stacked', spec.stacked],
-    ],
-    `[Chart placeholder: ${spec.kind}${spec.stacked ? ' (stacked)' : ''} — ${rowCount} rows × {${spec.xField}} → {${spec.yFields.join(', ')}}. Wire a chart adapter for live rendering.]`,
+    [['class', 'fuaran-chart-placeholder']],
+    `[Chart: ${rowCount} rows — hydrates client-side]`,
   );
-  return el('div', [['class', 'fuaran-chart']], title + placeholder);
+  return el(
+    'div',
+    [
+      ['class', 'fuaran-chart fuaran-chart-ssr-placeholder'],
+      ['data-fuaran-ssr-placeholder', 'Chart'],
+      ['data-fuaran-row-count', String(rowCount)],
+    ],
+    title + placeholder,
+  );
 };
 
 // A resolved chart data row is a plain field-map object — never an array or a
@@ -3390,6 +3399,9 @@ const renderTable = (
   // Phase 2474 — a selectable table's key position and the selection's key
   // (`staticSelectedKey`); the matching row is marked selected.
   selected: { readonly keyAt: number; readonly key: string } | undefined = undefined,
+  // Phase 2290 / 2384 R10 — an exportable static grid wraps its table with an
+  // inert Export CSV button.
+  exportable = false,
 ): string => {
   const headerCells = spec.headers
     .map((h) => textEl('th', [['class', 'fuaran-table-header']], renderText(ctx.sources, h)))
@@ -3442,7 +3454,21 @@ const renderTable = (
     attrs.push(['data-fuaran-sort-column', String(spec.defaultSort.column)]);
     attrs.push(['data-fuaran-sort-direction', spec.defaultSort.direction]);
   }
-  return el('table', attrs, head + body);
+  const table = el('table', attrs, head + body);
+  if (!exportable) return table;
+  const n = spec.rows.length;
+  const exportLabel = n === 1 ? 'Export 1 row as CSV' : `Export ${n} rows as CSV`;
+  const exportBtn = textEl(
+    'button',
+    [
+      ['class', 'fuaran-grid-export'],
+      ['type', 'button'],
+      ['aria-label', exportLabel],
+      ['title', exportLabel],
+    ],
+    'Export CSV',
+  );
+  return el('div', [['class', 'fuaran-grid-exportable']], table + exportBtn);
 };
 
 const renderMap = (
@@ -3459,11 +3485,7 @@ const renderMap = (
     return renderNode(ctx, state.onError(bindingResolutionError(nodeId, resolution.message)));
   }
   const markers = resolution.kind === 'Resolved' ? asArray<MapMarker>(resolution.value) : [];
-  const placeholder = textEl(
-    'div',
-    [['class', 'fuaran-map-placeholder']],
-    `[Map placeholder: ${markers.length} markers around (${spec.centreLatitude.toFixed(4)}, ${spec.centreLongitude.toFixed(4)}) zoom ${spec.zoom}. Wire a Leaflet adapter for live rendering.]`,
-  );
+  const caption = `[Map: ${markers.length} markers — hydrates client-side]`;
   const list =
     markers.length > 0
       ? el(
@@ -3480,7 +3502,15 @@ const renderMap = (
             .join(''),
         )
       : '';
-  return el('div', [['class', 'fuaran-map']], placeholder + list);
+  return el(
+    'div',
+    [
+      ['class', 'fuaran-map fuaran-map-ssr-placeholder'],
+      ['data-fuaran-ssr-placeholder', 'Map'],
+      ['data-fuaran-marker-count', String(markers.length)],
+    ],
+    escapeText(caption) + list,
+  );
 };
 
 // ─── Custom + Fragment ────────────────────────────────────────────────────────
