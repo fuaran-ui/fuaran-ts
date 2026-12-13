@@ -3264,6 +3264,10 @@ _Unreleased: rides the standing untagged draft versions; no `package.json` versi
 
 - **`@fuaran-ui/renderer` (`0.31.2` → `0.31.3`, patch fix).** `packages/renderer/css/fuaran.css` syncs byte-identically to the canonical reference stylesheet (`fv1:aad124aea4f2ff95`): horizontal layout stacks holding only inline/leaf children (`.fuaran-kind-{badge|text|button|link|icon|heading}`) align on `baseline` while unequal-height block rows keep `align-items: normal` (top/stretch); `.fuaran-table` and `.fuaran-grid` use `table-layout: fixed` with `overflow-wrap: anywhere` and `vertical-align: baseline` on `.fuaran-table-cell` / `.fuaran-grid-cell`, `margin-bottom: 0` on direct `.fuaran-node` cell children, `overflow-wrap: normal` on badges/pills/buttons, and `width: 2.25rem` on `.fuaran-grid-reorder-{header|cell}`; control labels (`.fuaran-form-label`, `.fuaran-form-field-label`, `.fuaran-select-label`, `.fuaran-filter-label`, `.fuaran-file-upload-label`) unify onto one shared rule (`--fuaran-text-sm`, `--fuaran-font-weight-medium`, `--fuaran-tone-subdued-fg`). No TypeScript signature or wire byte changes.
 
+### Unreleased — `@fuaran-ui/renderer@0.31.4` remove unemitted stylesheet rules (Phase 2385)
+
+- **`@fuaran-ui/renderer` (`0.31.3` → `0.31.4`, breaking for custom HTML referencing removed selectors).** Drops unemitted `.fuaran-form-field-label` and `.fuaran-map-placeholder` rules from `packages/renderer/css/fuaran.css` in lockstep with the canonical reference stylesheet (`fuaran#2385`), after confirming zero host renderers emit either class following `fuaran#2290` and `fuaran#2384`.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.
