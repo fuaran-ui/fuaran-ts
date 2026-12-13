@@ -217,6 +217,10 @@ export type StyleRole = EnumCase<'StyleRole'>;
  * `'Default'` emits nothing (byte-identical default).
  */
 export type FontVoice = EnumCase<'FontVoice'>;
+/** Visual surface/chrome density along an orthogonal axis to {@link ToneVariant} and {@link StyleWeight} (Phase 3158). */
+export type Appearance = EnumCase<'Appearance'>;
+/** Surface-elevation / role context on a container or region (Phase 3158). */
+export type SurfaceRole = EnumCase<'SurfaceRole'>;
 
 export type ChartKind = EnumCase<'ChartKind'>;
 
@@ -1066,6 +1070,16 @@ export interface SemanticStyle {
    * digits with nothing said anywhere.
    */
   readonly direction?: TextDirection;
+  /**
+   * Phase 3158 — orthogonal visual chrome density. Optional: absent ⟺ `'Auto'`,
+   * emits no class + is omitted from the wire.
+   */
+  readonly appearance?: Appearance;
+  /**
+   * Phase 3158 — semantic surface-elevation / role context. Optional: absent ⟺
+   * `'Auto'`, emits no class + is omitted from the wire.
+   */
+  readonly surface?: SurfaceRole;
 }
 
 /**

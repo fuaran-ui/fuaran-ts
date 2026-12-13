@@ -75,6 +75,8 @@ import type {
   FontVoice,
   FragmentArg,
   StyleRole,
+  Appearance,
+  SurfaceRole,
   ErrorPayload,
   FileReadEncoding,
   FileRef,
@@ -276,6 +278,14 @@ export const node = {
   /** Phase 147 — tag the node's font voice (`fuaran-voice-{voice}`); `'Default'` clears it. */
   withVoice<TMsg>(voice: FontVoice, n: Node<TMsg>): Node<TMsg> {
     return { ...n, style: { ...n.style, voice } };
+  },
+  /** Phase 3158 — set visual surface/chrome density (`fuaran-appearance-{appearance}`); `'Auto'` clears it. */
+  withAppearance<TMsg>(appearance: Appearance, n: Node<TMsg>): Node<TMsg> {
+    return { ...n, style: { ...n.style, appearance } };
+  },
+  /** Phase 3158 — set semantic surface-elevation / role context (`fuaran-surface-{surface}`); `'Auto'` clears it. */
+  withSurface<TMsg>(surface: SurfaceRole, n: Node<TMsg>): Node<TMsg> {
+    return { ...n, style: { ...n.style, surface } };
   },
   withAccessibility<TMsg>(a11y: Accessibility, n: Node<TMsg>): Node<TMsg> {
     return { ...dropKeptUnder('accessibility', n), accessibility: a11y };

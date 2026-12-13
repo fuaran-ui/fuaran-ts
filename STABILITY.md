@@ -3281,6 +3281,15 @@ _Unreleased: rides the standing untagged draft versions; no `package.json` versi
   - `@fuaran-ui/conformance`: marks the `limits` family `covered` in `host-capability-manifest.json` and adds the §21 depth-boundary corpus vectors (`nodes/limit-*-depth-at-max.json`, `reject/reject-limit-*-depth.json`, and `limits/`).
   - Pre-1.0 patch bumps keep all `workspace:^` dependents aligned cleanly.
 
+### Unreleased — `@fuaran-ui/schema`, `@fuaran-ui/ui`, `@fuaran-ui/ops`, `@fuaran-ui/renderer`, `@fuaran-ui/renderer-server`, `@fuaran-ui/conformance` (Phase 3158)
+
+- **Breaking pre-1.0 record widening on `StyleDelta` / `TreeOp.PatchStyle` (`@fuaran-ui/ops`, `@fuaran-ui/schema`) alongside additive optional styling axes**:
+  - `@fuaran-ui/schema`: adds closed enums `Appearance` (`'Auto' | 'Plain' | 'Subtle' | 'Outline' | 'Solid'`) and `SurfaceRole` (`'Auto' | 'Canvas' | 'Region' | 'Sunken' | 'Chrome' | 'Overlay'`), plus optional `appearance?: Appearance` and `surface?: SurfaceRole` fields on `SemanticStyle` (default `'Auto'`, omitted on wire when `'Auto'`).
+  - `@fuaran-ui/ops`: adds `appearance?` and `surface?` to `StyleDelta`, decodes/encodes them for `SemanticStyle` and `TreeOp.PatchStyle`, widens `decodeStyleDelta`'s field-list validation, and syncs schema/codec generators.
+  - `@fuaran-ui/ui`: adds `node.withAppearance` and `node.withSurface` helpers.
+  - `@fuaran-ui/renderer` and `@fuaran-ui/renderer-server`: export `appearanceVar` and `surfaceRoleVar`, emit `fuaran-appearance-*` / `fuaran-surface-*` before `fuaran-dir-*` when non-`'Auto'`, and sync `packages/renderer/css/fuaran.css` (`fv1:44bd49838d075ac2`) including inline underlined `Button` (`Appearance.Plain` + `StyleWeight.Compact`).
+  - `@fuaran-ui/conformance`: updates `host-capability-manifest.json` and bundled corpus snapshot.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.

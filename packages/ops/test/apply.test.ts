@@ -730,8 +730,10 @@ describe('PatchStyle codec', () => {
       encodeOp({
         kind: 'PatchStyle',
         target: nid('a'),
-        style: { direction: 'auto', role: 'None' },
+        style: { appearance: 'Auto', direction: 'auto', role: 'None', surface: 'Auto' },
       }),
-    ).toBe('{"$type":"PatchStyle","style":{"direction":"auto","role":"None"},"target":"a"}');
+    ).toBe(
+      '{"$type":"PatchStyle","style":{"appearance":"Auto","direction":"auto","role":"None","surface":"Auto"},"target":"a"}',
+    );
   });
 });

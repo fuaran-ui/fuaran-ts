@@ -13,6 +13,9 @@ describe('defaults', () => {
       // Phase 1472 — `auto` is the declared direction's identity, and it joins
       // the other omitted-when-default members here on exactly their terms.
       direction: 'auto',
+      // Phase 3158 — orthogonal visual chrome density and surface elevation role.
+      appearance: 'Auto',
+      surface: 'Auto',
     });
     expect(defaults.stateBehaviour()).toEqual({});
   });

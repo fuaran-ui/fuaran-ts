@@ -45,6 +45,8 @@ export {
   motionVar,
   styleRoleVar,
   fontVoiceVar,
+  appearanceVar,
+  surfaceRoleVar,
 } from './classNames.js';
 
 export { accessibilityAttributes } from './accessibility.js';

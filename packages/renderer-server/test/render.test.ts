@@ -89,6 +89,17 @@ describe('server semantics', () => {
     expect(html).toContain('fuaran-metric-value');
   });
 
+  it('emits fuaran-appearance-* and fuaran-surface-* classes for non-Auto styles and button-plain-compact-1', () => {
+    const html = render('style-appearance-surface-1.json');
+    expect(html).toContain('fuaran-appearance-outline');
+    expect(html).toContain('fuaran-surface-region');
+    const btnHtml = render('button-plain-compact-1.json');
+    expect(btnHtml).toContain('fuaran-kind-button');
+    expect(btnHtml).toContain('fuaran-appearance-plain');
+    expect(btnHtml).toContain('fuaran-weight-compact');
+    expect(btnHtml).toContain('<button');
+  });
+
   it('renders an unresolved FragmentRef as a labelled placeholder (no declaration in tree)', () => {
     // frag-ref-1 references a fragment declared elsewhere — server matches the
     // client by rendering the unresolved placeholder rather than throwing.

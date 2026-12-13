@@ -2689,6 +2689,10 @@ const semanticStyle = (s: SemanticStyle): string => {
   // existed.
   if (s.direction !== undefined && s.direction !== 'auto')
     fields.push(['direction', str(s.direction)]);
+  // Phase 3158 — `Auto` is the identity and omitted when at it.
+  if (s.appearance !== undefined && s.appearance !== 'Auto')
+    fields.push(['appearance', str(s.appearance)]);
+  if (s.surface !== undefined && s.surface !== 'Auto') fields.push(['surface', str(s.surface)]);
   return jObject(fields);
 };
 
@@ -2698,9 +2702,11 @@ const semanticStyle = (s: SemanticStyle): string => {
 // not apply here). `jObject` sorts keys.
 const styleDelta = (d: StyleDelta): string => {
   const fields: Field[] = [];
+  if (d.appearance !== undefined) fields.push(['appearance', str(d.appearance)]);
   if (d.direction !== undefined) fields.push(['direction', str(d.direction)]);
   if (d.emphasis !== undefined) fields.push(['emphasis', str(d.emphasis)]);
   if (d.role !== undefined) fields.push(['role', str(d.role)]);
+  if (d.surface !== undefined) fields.push(['surface', str(d.surface)]);
   if (d.tone !== undefined) fields.push(['tone', str(d.tone)]);
   if (d.voice !== undefined) fields.push(['voice', str(d.voice)]);
   if (d.weight !== undefined) fields.push(['weight', str(d.weight)]);
@@ -2734,7 +2740,9 @@ const isDefaultStyle = (s: SemanticStyle): boolean =>
   (s.voice === undefined || s.voice === 'Default') &&
   // Phase 1472 — `auto` is this member's identity, so a style that declares only
   // a direction is NOT all-default and the envelope must carry it.
-  (s.direction === undefined || s.direction === 'auto');
+  (s.direction === undefined || s.direction === 'auto') &&
+  (s.appearance === undefined || s.appearance === 'Auto') &&
+  (s.surface === undefined || s.surface === 'Auto');
 
 // ─── Kept members (WIRE_FORMAT.md §15.8; Phase 2881) ─────────────────────────
 //

@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = '980d545575d68dbcb2a7677ee9a188ce92c3c7481ac8bbbfc39317bf123363f5';
+export const IDL_SHA256 = '550b6a650392ba6517e09a5764e85d933b56c5c8624509c8682b9efe851910a6';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -311,8 +311,10 @@ const T_enum_ChannelDirection = {
   $type: 'enum',
   name: 'ChannelDirection',
 } as const satisfies IdlType;
+const T_enum_Appearance = { $type: 'enum', name: 'Appearance' } as const satisfies IdlType;
 const T_enum_TextDirection = { $type: 'enum', name: 'TextDirection' } as const satisfies IdlType;
 const T_enum_StyleRole = { $type: 'enum', name: 'StyleRole' } as const satisfies IdlType;
+const T_enum_SurfaceRole = { $type: 'enum', name: 'SurfaceRole' } as const satisfies IdlType;
 const T_enum_FontVoice = { $type: 'enum', name: 'FontVoice' } as const satisfies IdlType;
 const T_record_TableCitation = {
   $type: 'record',
@@ -450,6 +452,7 @@ const T_record_SemanticStyle = {
 
 /** Every bare-string enum's cases, as the wire spells them, in IDL order. */
 export const ENUM_CASES = {
+  Appearance: ['Auto', 'Plain', 'Subtle', 'Outline', 'Solid'],
   BadgeVariant: ['Neutral', 'Brand', 'Success', 'Warning', 'Critical', 'Info'],
   BoxRole: ['Dashboard', 'Card', 'Group', 'Separator'],
   ButtonVariant: ['Primary', 'Secondary', 'Tertiary', 'Destructive'],
@@ -501,6 +504,7 @@ export const ENUM_CASES = {
   SortDirection: ['asc', 'desc'],
   StyleRole: ['None', 'Eyebrow', 'Data', 'Lede', 'Caption'],
   StyleWeight: ['Compact', 'Standard', 'Spacious'],
+  SurfaceRole: ['Auto', 'Canvas', 'Region', 'Sunken', 'Chrome', 'Overlay'],
   TextAnchor: ['Start', 'Middle', 'End'],
   TextDirection: ['auto', 'ltr', 'rtl'],
   TextFormat: ['email', 'url', 'tel'],
@@ -1426,6 +1430,12 @@ export const RECORD_FIELDS = {
   ],
   SemanticStyle: [
     {
+      name: 'appearance',
+      opt: 'omitDefault',
+      type: T_enum_Appearance,
+      dflt: { $type: 'enum', case: 'Auto' },
+    },
+    {
       name: 'direction',
       opt: 'omitDefault',
       type: T_enum_TextDirection,
@@ -1442,6 +1452,12 @@ export const RECORD_FIELDS = {
       opt: 'omitDefault',
       type: T_enum_StyleRole,
       dflt: { $type: 'enum', case: 'None' },
+    },
+    {
+      name: 'surface',
+      opt: 'omitDefault',
+      type: T_enum_SurfaceRole,
+      dflt: { $type: 'enum', case: 'Auto' },
     },
     {
       name: 'tone',
@@ -1484,9 +1500,11 @@ export const RECORD_FIELDS = {
     { name: 'sortable', opt: 'optional', type: T_bool },
   ],
   StyleDelta: [
+    { name: 'appearance', opt: 'optional', type: T_enum_Appearance },
     { name: 'direction', opt: 'optional', type: T_enum_TextDirection },
     { name: 'emphasis', opt: 'optional', type: T_enum_Emphasis },
     { name: 'role', opt: 'optional', type: T_enum_StyleRole },
+    { name: 'surface', opt: 'optional', type: T_enum_SurfaceRole },
     { name: 'tone', opt: 'optional', type: T_enum_ToneVariant },
     { name: 'voice', opt: 'optional', type: T_enum_FontVoice },
     { name: 'weight', opt: 'optional', type: T_enum_StyleWeight },

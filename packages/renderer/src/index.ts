@@ -183,6 +183,8 @@ export {
   styleClassName,
   styleRoleVar,
   fontVoiceVar,
+  appearanceVar,
+  surfaceRoleVar,
 } from './classNames.js';
 export { accessibilityAttributes } from './accessibility.js';
 export { drawingSvg } from './drawingSvg.js';

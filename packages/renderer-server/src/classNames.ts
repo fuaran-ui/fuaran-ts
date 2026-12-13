@@ -15,6 +15,8 @@ import type {
   ImageAspect,
   StyleRole,
   FontVoice,
+  Appearance,
+  SurfaceRole,
   TextDirection,
   LayoutKind,
   Motion,
@@ -185,6 +187,42 @@ export const fontVoiceVar = (voice: FontVoice | undefined): string | undefined =
   }
 };
 
+/** Map an `Appearance` to its `fuaran-appearance-{suffix}` class suffix; `'Auto'`/absent → undefined. */
+export const appearanceVar = (appearance: Appearance | undefined): string | undefined => {
+  switch (appearance) {
+    case undefined:
+    case 'Auto':
+      return undefined;
+    case 'Plain':
+      return 'plain';
+    case 'Subtle':
+      return 'subtle';
+    case 'Outline':
+      return 'outline';
+    case 'Solid':
+      return 'solid';
+  }
+};
+
+/** Map a `SurfaceRole` to its `fuaran-surface-{suffix}` class suffix; `'Auto'`/absent → undefined. */
+export const surfaceRoleVar = (surface: SurfaceRole | undefined): string | undefined => {
+  switch (surface) {
+    case undefined:
+    case 'Auto':
+      return undefined;
+    case 'Canvas':
+      return 'canvas';
+    case 'Region':
+      return 'region';
+    case 'Sunken':
+      return 'sunken';
+    case 'Chrome':
+      return 'chrome';
+    case 'Overlay':
+      return 'overlay';
+  }
+};
+
 /**
  * Map a `TextDirection` to its `fuaran-dir-{suffix}` class suffix (Phase 1472).
  * `'auto'` / absent returns `undefined` — no fragment, byte-identical default.
@@ -285,13 +323,17 @@ export const styleClassName = (style: SemanticStyle): string => {
   )} fuaran-emphasis-${emphasisVar(style.emphasis)}`;
   const role = styleRoleVar(style.role);
   const voice = fontVoiceVar(style.voice);
-  // Phase 1472 — appended LAST, after the Phase 147 pair, so every class string
-  // a pre-1472 document produced is byte-identical.
+  const appearance = appearanceVar(style.appearance);
+  const surface = surfaceRoleVar(style.surface);
+  // Phase 1472 — appended LAST, after the Phase 147 / Phase 3158 pairs, so every
+  // class string a pre-1472 or pre-3158 default document produced is byte-identical.
   const direction = textDirectionVar(style.direction);
   return [
     base,
     role && `fuaran-role-${role}`,
     voice && `fuaran-voice-${voice}`,
+    appearance && `fuaran-appearance-${appearance}`,
+    surface && `fuaran-surface-${surface}`,
     direction && `fuaran-dir-${direction}`,
   ]
     .filter(Boolean)

@@ -84,6 +84,8 @@ exports[`fixture-corpus — decode + render every node fixture > btn-json-payloa
 
 exports[`fixture-corpus — decode + render every node fixture > btn-read-workbook.json matches its rendered-output snapshot 1`] = `"<div id="btn-read-workbook" data-fuaran-node-id="btn-read-workbook" class="fuaran-kind-button fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal"><button class="fuaran-button fuaran-button-primary">Load workbook</button></div>"`;
 
+exports[`fixture-corpus — decode + render every node fixture > button-plain-compact-1.json matches its rendered-output snapshot 1`] = `"<div id="button-plain-compact-1" data-fuaran-node-id="button-plain-compact-1" class="fuaran-kind-button fuaran-node fuaran-tone-default fuaran-weight-compact fuaran-emphasis-normal fuaran-appearance-plain"><button class="fuaran-button fuaran-button-secondary fuaran-button-unwired" title="This action routes through the runtime substrate (Call/Notify/Navigate/SetState/AiTool).">View methodology</button></div>"`;
+
 exports[`fixture-corpus — decode + render every node fixture > button-print.json matches its rendered-output snapshot 1`] = `"<div id="button-print" data-fuaran-node-id="button-print" class="fuaran-kind-button fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal"><button class="fuaran-button fuaran-button-secondary fuaran-button-unwired" title="This action routes through the runtime substrate (Call/Notify/Navigate/SetState/AiTool).">Print this invoice</button></div>"`;
 
 exports[`fixture-corpus — decode + render every node fixture > button-setstate-valuefrom.json matches its rendered-output snapshot 1`] = `"<div id="button-setstate-valuefrom" data-fuaran-node-id="button-setstate-valuefrom" class="fuaran-kind-button fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal"><button class="fuaran-button fuaran-button-secondary fuaran-button-unwired" title="This action routes through the runtime substrate (Call/Notify/Navigate/SetState/AiTool).">Track this order</button></div>"`;
@@ -642,6 +644,11 @@ exports[`fixture-corpus — decode + render every node fixture > step-1.json mat
 exports[`fixture-corpus — decode + render every node fixture > stepper-no-onselect.json matches its rendered-output snapshot 1`] = `
 "<div id="stepper-no-onselect" data-fuaran-node-id="stepper-no-onselect" class="fuaran-kind-stepper fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal"><div class="fuaran-layout-stepper"><ol class="fuaran-stepper-numbers"><li class="fuaran-stepper-step">1</li><li class="fuaran-stepper-step fuaran-stepper-step-active">2</li></ol><div class="fuaran-stepper-body"><div id="markdown-2" data-fuaran-node-id="markdown-2" class="fuaran-kind-markdown fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal"><div class="fuaran-markdown"><p>Updated hourly.</p>
 </div></div></div></div></div>"
+`;
+
+exports[`fixture-corpus — decode + render every node fixture > style-appearance-surface-1.json matches its rendered-output snapshot 1`] = `
+"<div id="style-appearance-surface-1" data-fuaran-node-id="style-appearance-surface-1" class="fuaran-kind-markdown fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal fuaran-appearance-outline fuaran-surface-region"><div class="fuaran-markdown"><p>Editorial summary.</p>
+</div></div>"
 `;
 
 exports[`fixture-corpus — decode + render every node fixture > style-direction-isolated-1.json matches its rendered-output snapshot 1`] = `

@@ -117,6 +117,8 @@ const trendPolarityArb = fc.constantFrom('HigherIsBetter', 'LowerIsBetter');
 // optional-emit wire path (omitted at default, present otherwise).
 const styleRoleArb = fc.constantFrom('None', 'Eyebrow', 'Data', 'Lede', 'Caption');
 const fontVoiceArb = fc.constantFrom('Default', 'Display', 'Structural');
+const appearanceArb = fc.constantFrom('Auto', 'Plain', 'Subtle', 'Outline', 'Solid');
+const surfaceRoleArb = fc.constantFrom('Auto', 'Canvas', 'Region', 'Sunken', 'Chrome', 'Overlay');
 const ariaRoleArb: fc.Arbitrary<AriaRole> = fc.oneof(
   fc.constantFrom(
     'button',
@@ -288,6 +290,8 @@ const semanticStyleArb: fc.Arbitrary<SemanticStyle> = fc.record({
   emphasis: emphasisArb,
   role: styleRoleArb,
   voice: fontVoiceArb,
+  appearance: appearanceArb,
+  surface: surfaceRoleArb,
 }) as fc.Arbitrary<SemanticStyle>;
 
 // Phase 2291 — a `PatchStyle` delta: every member optional, at least one set
@@ -295,9 +299,11 @@ const semanticStyleArb: fc.Arbitrary<SemanticStyle> = fc.record({
 const styleDeltaArb: fc.Arbitrary<StyleDelta> = fc
   .record(
     {
+      appearance: appearanceArb,
       direction: fc.constantFrom('auto', 'ltr', 'rtl'),
       emphasis: emphasisArb,
       role: styleRoleArb,
+      surface: surfaceRoleArb,
       tone: toneArb,
       voice: fontVoiceArb,
       weight: weightArb,

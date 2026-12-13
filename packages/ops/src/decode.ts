@@ -1380,6 +1380,11 @@ const decodeStyleRole = enumOf('StyleRole');
 
 const decodeFontVoice = enumOf('FontVoice');
 
+// Phase 3158 — orthogonal chrome appearance and surface role (omitted at 'Auto').
+const decodeAppearance = enumOf('Appearance');
+
+const decodeSurfaceRole = enumOf('SurfaceRole');
+
 // ─── Chart annotations (Phase 1490/1491/1492 — §4l) ──────────────────────────
 
 /**
@@ -8362,8 +8367,20 @@ const decodeSemanticStyle = (w: Walk, path: string, j: JsonAst): R<SemanticStyle
   // and is restored on absence; an unrecognised token is REFUSED rather than
   // coerced to it.
   const direction = optField(w, path, f, 'direction', decodeTextDirection);
-  if (!tone.ok || !weight.ok || !emphasis.ok || !role.ok || !voice.ok || !direction.ok)
-    return failed(tone, weight, emphasis, role, voice, direction);
+  // Phase 3158 — orthogonal chrome appearance and surface role; omitted at `'Auto'`.
+  const appearance = optField(w, path, f, 'appearance', decodeAppearance);
+  const surface = optField(w, path, f, 'surface', decodeSurfaceRole);
+  if (
+    !tone.ok ||
+    !weight.ok ||
+    !emphasis.ok ||
+    !role.ok ||
+    !voice.ok ||
+    !direction.ok ||
+    !appearance.ok ||
+    !surface.ok
+  )
+    return failed(tone, weight, emphasis, role, voice, direction, appearance, surface);
   // Every member of the record is `omitDefault` in the IDL, so each has its default.
   const d = defaults.style as Required<SemanticStyle>;
   return ok({
@@ -8373,10 +8390,12 @@ const decodeSemanticStyle = (w: Walk, path: string, j: JsonAst): R<SemanticStyle
     role: role.value ?? d.role,
     voice: voice.value ?? d.voice,
     direction: direction.value ?? d.direction,
+    appearance: appearance.value ?? d.appearance,
+    surface: surface.value ?? d.surface,
   });
 };
 
-// Phase 2291 — the `PatchStyle` payload. The same six members through the same
+// Phase 2291 — the `PatchStyle` payload. The same eight members through the same
 // per-field decoders as `decodeSemanticStyle`, in the same order, but absence
 // means "leave this field as it is", so nothing is defaulted: an absent member
 // stays absent. Unknown keys are tolerated exactly as they are in a
@@ -8393,12 +8412,25 @@ const decodeStyleDelta = (w: Walk, path: string, j: JsonAst): R<StyleDelta> => {
   const role = optField(w, path, f, 'role', decodeStyleRole);
   const voice = optField(w, path, f, 'voice', decodeFontVoice);
   const direction = optField(w, path, f, 'direction', decodeTextDirection);
-  if (!tone.ok || !weight.ok || !emphasis.ok || !role.ok || !voice.ok || !direction.ok)
-    return failed(tone, weight, emphasis, role, voice, direction);
+  const appearance = optField(w, path, f, 'appearance', decodeAppearance);
+  const surface = optField(w, path, f, 'surface', decodeSurfaceRole);
+  if (
+    !tone.ok ||
+    !weight.ok ||
+    !emphasis.ok ||
+    !role.ok ||
+    !voice.ok ||
+    !direction.ok ||
+    !appearance.ok ||
+    !surface.ok
+  )
+    return failed(tone, weight, emphasis, role, voice, direction, appearance, surface);
   const delta: StyleDelta = {
+    ...(appearance.value !== undefined ? { appearance: appearance.value } : {}),
     ...(direction.value !== undefined ? { direction: direction.value } : {}),
     ...(emphasis.value !== undefined ? { emphasis: emphasis.value } : {}),
     ...(role.value !== undefined ? { role: role.value } : {}),
+    ...(surface.value !== undefined ? { surface: surface.value } : {}),
     ...(tone.value !== undefined ? { tone: tone.value } : {}),
     ...(voice.value !== undefined ? { voice: voice.value } : {}),
     ...(weight.value !== undefined ? { weight: weight.value } : {}),
@@ -8407,7 +8439,7 @@ const decodeStyleDelta = (w: Walk, path: string, j: JsonAst): R<StyleDelta> => {
     return makeError(
       'WRONG_TYPE',
       path,
-      'a style patch that names no field is not an edit — set at least one of direction / emphasis / role / tone / voice / weight, or send no op',
+      'a style patch that names no field is not an edit — set at least one of appearance / direction / emphasis / role / surface / tone / voice / weight, or send no op',
       'StyleDelta with at least one member',
     );
   return ok(delta);
