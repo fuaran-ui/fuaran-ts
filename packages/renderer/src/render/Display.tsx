@@ -221,6 +221,32 @@ export const renderDisplay = <TMsg,>(
       );
     }
 
+    case 'Divider': {
+      const spec = display.spec;
+      const isVertical = spec.orientation === 'Vertical';
+      if (spec.label === undefined) {
+        return isVertical ? (
+          <div
+            className="fuaran-divider fuaran-divider-vertical"
+            role="separator"
+            aria-orientation="vertical"
+          />
+        ) : (
+          <hr className="fuaran-divider fuaran-divider-horizontal" />
+        );
+      }
+      const dirClass = isVertical ? ' fuaran-divider-vertical' : '';
+      return (
+        <div
+          className={`fuaran-divider fuaran-divider-labelled${dirClass}`}
+          role="separator"
+          {...(isVertical ? { 'aria-orientation': 'vertical' } : {})}
+        >
+          <span className="fuaran-divider-label">{renderText(ctx.sources, spec.label)}</span>
+        </div>
+      );
+    }
+
     case 'LabelValueRow':
       return renderLabelValueRow(ctx, parentNodeId, state, display.spec);
 

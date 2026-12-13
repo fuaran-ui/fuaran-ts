@@ -175,7 +175,9 @@ describe('Phase 2875 — Client row layout, table wrapping, and control-label fi
     expect(html).toContain('fuaran-kind-badge');
     expect(html).toContain('fuaran-kind-text');
     expect(html).toContain('fuaran-kind-button');
-    expect(html).toContain('fuaran-kind-card');
+    expect(html).toContain('fuaran-box-section');
+    expect(html).toContain('fuaran-surface-region');
+    expect(html).toContain('fuaran-appearance-outline');
 
     expect(html).toContain('class="fuaran-table"');
     expect(html).toContain('class="fuaran-table-cell"');

@@ -40,7 +40,7 @@ const tree: Node<unknown> = {
       kind: 'Box',
       spec: {
         layout: { kind: 'Auto' },
-        role: 'Dashboard',
+        role: 'Section',
         keepTogether: false,
         breakBefore: false,
         children: [

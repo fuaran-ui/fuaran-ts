@@ -1731,6 +1731,7 @@ const drawingHandle = recordEncoder('DrawingHandle');
 const drawingManipulation = recordEncoder('DrawingManipulation');
 
 const drawingSpec = specEncoder('Drawing');
+const dividerSpec = specEncoder('Divider');
 
 const displayKind = (d: DisplayKind): string => {
   switch (d.kind) {
@@ -1778,6 +1779,8 @@ const displayKind = (d: DisplayKind): string => {
       return hoistSpec('Math', mathSpec(d.spec));
     case 'Drawing':
       return hoistSpec('Drawing', drawingSpec(d.spec));
+    case 'Divider':
+      return hoistSpec('Divider', dividerSpec(d.spec));
     default:
       return assertNever(d);
   }

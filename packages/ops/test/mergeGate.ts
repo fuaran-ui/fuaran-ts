@@ -40,13 +40,7 @@ const sortCanonical = (defects: readonly MergeDefect[]): MergeDefect[] =>
  * `style.tone` cell. Mirrors `MergeCorpus.gatedValidator` — inspects the root
  * node only (not recursive), exactly as the F# walker does. */
 const gatedValidator = (tree: Node<unknown>): MergeDefect[] => {
-  // Phase 390 — a dashboard is a `Box` with the Dashboard role.
-  if (
-    tree.kind.kind !== 'Layout' ||
-    tree.kind.layout.kind !== 'Box' ||
-    tree.kind.layout.spec.role !== 'Dashboard'
-  )
-    return [];
+  if (tree.kind.kind !== 'Layout' || tree.kind.layout.kind !== 'Box') return [];
   const brandKids = tree.kind.layout.spec.children.filter((c) => c.style.tone === 'Brand');
   if (brandKids.length <= 1) return [];
   return brandKids.map((c) => {

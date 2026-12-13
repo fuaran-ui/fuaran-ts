@@ -38,6 +38,7 @@ import type {
   DashboardSpec,
   DateFieldConstraints,
   DisclosureSpec,
+  DividerSpec,
   DrawStyle,
   DrawingAxisBinding,
   DrawingHandle,
@@ -208,6 +209,8 @@ const disclosure = <TMsg>(): DisclosureSpec<TMsg> => ({
 });
 
 // ─── Display defaults ──────────────────────────────────────────────────────
+
+const divider: DividerSpec = withDefaults('Divider', {});
 
 const heading: HeadingSpec = { level: 2, text: emptyLiteral, variant: 'Standard' };
 
@@ -407,7 +410,7 @@ const accessibility = {
   list: undefined as Accessibility | undefined,
   progress: { role: 'progressbar', liveRegion: 'polite' } as Accessibility,
   metric: { liveRegion: 'polite' } as Accessibility,
-  dashboard: { role: 'main' } as Accessibility,
+  dashboard: { role: 'region' } as Accessibility,
   card: { role: 'region' } as Accessibility,
   summaryList: { role: 'region' } as Accessibility,
   disclosure: { role: 'region' } as Accessibility,
@@ -457,6 +460,7 @@ export const defaults = {
   drawingHandle,
   drawingManipulation,
   drawing,
+  divider,
   skeleton,
   icon,
   callout,

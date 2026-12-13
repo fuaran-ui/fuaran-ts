@@ -1528,10 +1528,12 @@ export type BoxLayout =
   | { readonly kind: 'Auto' };
 
 /**
- * What a `Box` means — drives the emitted element, ARIA landmark, and chrome
- * (port of F# `BoxRole`). `Separator` is the retired `Divider`'s replacement
- * (Phase 459) — `separator()` / `divider()` emit a `Box` with this role,
- * rendering `<hr class="fuaran-layout-separator">`.
+ * What a `Box` means — orthogonal ARIA/HTML5 landmark role (`Group | Section |
+ * Main | Navigation | Aside | Header | Footer`, D78). Drives ONLY the emitted
+ * HTML element, ARIA landmark, and `.fuaran-box-{role}` CSS class; EVERY
+ * `BoxRole` honours EVERY `BoxLayout` (`Flex | Grid | Masonry | Auto`). The
+ * default is `'Group'` (omitted on the wire). Leaf dividers live in
+ * `DisplayKind.Divider`.
  */
 export type BoxRole = EnumCase<'BoxRole'>;
 
@@ -1697,7 +1699,11 @@ export type DisplayKind<TMsg = unknown> =
   | { readonly kind: 'Toast'; readonly spec: ToastSpec }
   | { readonly kind: 'CodeBlock'; readonly spec: CodeBlockSpec }
   | { readonly kind: 'Math'; readonly spec: MathSpec }
-  | { readonly kind: 'Drawing'; readonly spec: DrawingSpec };
+  | { readonly kind: 'Drawing'; readonly spec: DrawingSpec }
+  | { readonly kind: 'Divider'; readonly spec: DividerSpec };
+
+/** Leaf visual separator (`Orientation` optional/omitted at Horizontal + optional `label`). */
+export interface DividerSpec extends IdlSpec<'Divider'> {}
 
 export interface HeadingSpec extends IdlSpec<'Heading'> {}
 

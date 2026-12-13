@@ -41,6 +41,8 @@ import type {
   BadgeVariant,
   Binding,
   BindingContext,
+  BoxLayout,
+  BoxRole,
   ButtonVariant,
   CalloutSpec,
   CellFormat,
@@ -1255,6 +1257,20 @@ const buildNode = <TMsg>(
 
 // Option object shapes -------------------------------------------------------
 
+export interface BoxOptions<TMsg> extends PrintBreakOptions {
+  readonly id: NodeId | string;
+  readonly layout: BoxLayout;
+  readonly role?: BoxRole;
+  readonly heading?: TextInput;
+  readonly children?: readonly Node<TMsg>[];
+}
+
+export interface SectionOptions<TMsg> extends PrintBreakOptions {
+  readonly id: NodeId | string;
+  readonly heading?: TextInput;
+  readonly children?: readonly Node<TMsg>[];
+}
+
 export interface DashboardOptions<TMsg> extends PrintBreakOptions {
   readonly id: NodeId | string;
   readonly children?: readonly Node<TMsg>[];
@@ -1563,6 +1579,8 @@ export interface ListOptions {
 
 export interface DividerOptions {
   readonly id: NodeId | string;
+  readonly orientation?: Orientation;
+  readonly label?: TextInput;
 }
 
 export interface ToastOptions {
@@ -2003,9 +2021,39 @@ const printBreak = (
 
 export const fuaran = {
   // ─── Layout ────────────────────────────────────────────────────────────
-  // Phase 390 — `dashboard` / `stack` / `gridLayout` / `card` are now
-  // `Box`-emitting convenience surfaces (mirroring the F# smart ctors). The
-  // authoring vocabulary is unchanged; only the wire consolidates to `Box`.
+  // Phase 390 + Phase 3159 (D78) — unified `Box` container with orthogonal
+  // landmark `role` (`Group | Section | Main | Navigation | Aside | Header | Footer`)
+  // and `layout` (`Flex | Grid | Masonry | Auto`).
+  box<TMsg>(o: BoxOptions<TMsg>): Node<TMsg> {
+    return buildNode(o.id, {
+      kind: 'Layout',
+      layout: {
+        kind: 'Box',
+        spec: withDefaults('Box', {
+          layout: o.layout,
+          ...(o.role !== undefined ? { role: o.role } : {}),
+          ...(o.heading !== undefined ? { heading: text(o.heading) } : {}),
+          children: o.children ?? [],
+          ...printBreak(o),
+        }),
+      },
+    });
+  },
+  section<TMsg>(o: SectionOptions<TMsg>): Node<TMsg> {
+    return buildNode(o.id, {
+      kind: 'Layout',
+      layout: {
+        kind: 'Box',
+        spec: withDefaults('Box', {
+          layout: { kind: 'Auto' },
+          role: 'Section',
+          ...(o.heading !== undefined ? { heading: text(o.heading) } : {}),
+          children: o.children ?? [],
+          ...printBreak(o),
+        }),
+      },
+    });
+  },
   dashboard<TMsg>(o: DashboardOptions<TMsg>): Node<TMsg> {
     return buildNode(
       o.id,
@@ -2015,7 +2063,7 @@ export const fuaran = {
           kind: 'Box',
           spec: withDefaults('Box', {
             layout: { kind: 'Auto' },
-            role: 'Dashboard',
+            role: 'Section',
             children: o.children ?? [],
             ...printBreak(o),
           }),
@@ -2129,7 +2177,7 @@ export const fuaran = {
     );
   },
   card<TMsg>(o: CardOptions<TMsg>): Node<TMsg> {
-    return buildNode(
+    const built = buildNode(
       o.id,
       {
         kind: 'Layout',
@@ -2137,7 +2185,7 @@ export const fuaran = {
           kind: 'Box',
           spec: withDefaults('Box', {
             layout: { kind: 'Flex', direction: 'Vertical', wrap: false },
-            role: 'Card',
+            role: 'Section',
             children: o.children ?? [],
             ...printBreak(o),
             ...(o.heading !== undefined ? { heading: text(o.heading) } : {}),
@@ -2146,6 +2194,10 @@ export const fuaran = {
       },
       defaults.accessibility.card,
     );
+    return {
+      ...built,
+      style: { ...built.style, surface: 'Region', appearance: 'Outline' },
+    };
   },
   stepper<TMsg>(o: StepperOptions<TMsg>): Node<TMsg> {
     return buildNode(o.id, {
@@ -2476,20 +2528,17 @@ export const fuaran = {
     });
   },
   /**
-   * A separator — a plain horizontal rule (Phase 459: the retired `Divider`,
-   * now a `Box` `Separator` role). Renders `<hr class="fuaran-layout-separator">`.
-   * For a labelled / vertical separator, author a `box` with `role: 'Separator'`
-   * + a `heading` / horizontal layout axis directly.
+   * Leaf visual divider (`DisplayKind.Divider`, Phase 3159, D78) with optional
+   * `orientation` (omitted at `'Horizontal'`) and optional accessible `label`.
    */
   divider<TMsg>(o: DividerOptions): Node<TMsg> {
     return buildNode(o.id, {
-      kind: 'Layout',
-      layout: {
-        kind: 'Box',
-        spec: withDefaults('Box', {
-          layout: { kind: 'Flex', direction: 'Horizontal', wrap: false },
-          role: 'Separator',
-          children: [],
+      kind: 'Display',
+      display: {
+        kind: 'Divider',
+        spec: withDefaults('Divider', {
+          ...(o.orientation !== undefined ? { orientation: o.orientation } : {}),
+          ...(o.label !== undefined ? { label: text(o.label) } : {}),
         }),
       },
     });

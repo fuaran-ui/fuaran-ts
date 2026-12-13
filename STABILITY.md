@@ -3290,6 +3290,16 @@ _Unreleased: rides the standing untagged draft versions; no `package.json` versi
   - `@fuaran-ui/renderer` and `@fuaran-ui/renderer-server`: export `appearanceVar` and `surfaceRoleVar`, emit `fuaran-appearance-*` / `fuaran-surface-*` before `fuaran-dir-*` when non-`'Auto'`, and sync `packages/renderer/css/fuaran.css` (`fv1:44bd49838d075ac2`) including inline underlined `Button` (`Appearance.Plain` + `StyleWeight.Compact`).
   - `@fuaran-ui/conformance`: updates `host-capability-manifest.json` and bundled corpus snapshot.
 
+### Unreleased — `@fuaran-ui/schema`, `@fuaran-ui/ui`, `@fuaran-ui/ops`, `@fuaran-ui/renderer`, `@fuaran-ui/renderer-server`, `@fuaran-ui/validator`, `@fuaran-ui/conformance` (Phase 3159)
+
+- **Breaking pre-1.0 orthogonal landmark `BoxRole`, leaf `DisplayKind.Divider`, and `FUARAN199` single-`<main>` validation (D78):**
+  - `@fuaran-ui/schema`: replaces `BoxRole` (`'Dashboard' | 'Card' | 'Group' | 'Separator'`) with orthogonal landmark roles (`'Group' | 'Section' | 'Main' | 'Navigation' | 'Aside' | 'Header' | 'Footer'`, defaulting and omitting at `'Group'`), adds leaf `DividerSpec` / `DisplayKind` `'Divider'` (`{ label?: TextSource; orientation: Orientation }` omitted at `'Horizontal'`), adds `defaults.divider`, and changes `defaults.accessibility.dashboard` to `{ role: 'region' }`.
+  - `@fuaran-ui/ops`: enforces the 7 canonical `BoxRole` cases on strict enum decode and `UpdateProp Box.Role`; implements unconditional `WIRE_FORMAT §16` lenient node lowering for `"Dashboard"` (`layout = Auto`, `role = 'Section'`), `"Card"` (`role = 'Section'` with `surface = 'Region'` and `appearance = 'Outline'` when `'Auto'` / unset), and childless `"Separator"` (lowered to `DisplayKind.Divider`, refusing non-empty `children` with `WRONG_TYPE` at `$.kind.children`).
+  - `@fuaran-ui/ui`: adds `fuaran.box` and `fuaran.section`, updates `fuaran.dashboard` (`role: 'Section'`), `fuaran.card` (`role: 'Section'` + `surface: 'Region'` + `appearance: 'Outline'`), and `fuaran.divider` (`DisplayKind.Divider`), and enforces `FUARAN199` (`MAIN_LANDMARK_DUPLICATE_OR_NESTED`) per non-hidden document/`Mount` scope in `preEmitValidate`.
+  - `@fuaran-ui/validator` (`0.12.0`): enforces `FUARAN199` single-`<main>` / non-nested `Main` box & `accessibility.role='main'` validation in the TypeScript source AST walker across static document and `Mount` scopes.
+  - `@fuaran-ui/renderer` and `@fuaran-ui/renderer-server`: render every `BoxRole` onto its semantic HTML element (`<div|section|main|nav|aside|header|footer>`) with `.fuaran-box-{role}` honouring every `BoxLayout` (`Flex | Grid | Masonry | Auto`) and optional `heading`, render `DisplayKind.Divider` (`<hr>` or `<div role="separator">` with `.fuaran-divider*`), and sync `packages/renderer/css/fuaran.css` (`fv1:f16bfc790fd42bd9`).
+  - `@fuaran-ui/conformance`: updates `host-capability-manifest.json`, bundled corpus snapshot, and `validator-coverage.json` (`FUARAN199`).
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.

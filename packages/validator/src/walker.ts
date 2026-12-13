@@ -91,6 +91,8 @@ export interface WalkResult {
 }
 
 const FUARAN_CTORS = new Set([
+  'box',
+  'section',
   'dashboard',
   'stack',
   'gridLayout',

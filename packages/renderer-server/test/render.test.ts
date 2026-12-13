@@ -131,7 +131,7 @@ describe('server semantics', () => {
           kind: 'Box',
           spec: {
             layout: { kind: 'Auto' },
-            role: 'Dashboard',
+            role: 'Section',
             children: [
               {
                 id: 'decl',
@@ -182,7 +182,7 @@ describe('server semantics', () => {
           kind: 'Box',
           spec: {
             layout: { kind: 'Auto' },
-            role: 'Dashboard',
+            role: 'Section',
             children: [
               { ...md('host', 'body'), state: { onLoading: decl } },
               { id: 'ref', kind: { kind: 'FragmentRef', spec: { name: 'tpl' } }, state: {}, style },

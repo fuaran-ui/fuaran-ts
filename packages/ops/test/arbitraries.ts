@@ -328,6 +328,15 @@ const accessibilityArb: fc.Arbitrary<Accessibility> = fc.record(
 
 const displayKindArb: fc.Arbitrary<DisplayKind> = fc.oneof(
   fc
+    .record(
+      {
+        orientation: orientationArb,
+        label: textSourceArb,
+      },
+      { requiredKeys: ['orientation'] },
+    )
+    .map((spec) => ({ kind: 'Divider', spec }) as DisplayKind),
+  fc
     .record({
       level: fc.integer({ min: 1, max: 6 }),
       text: textSourceArb,
@@ -845,14 +854,26 @@ function layoutKindArb(depth: number): fc.Arbitrary<LayoutKind<unknown>> {
       (children) =>
         ({
           kind: 'Box',
-          spec: { layout: { kind: 'Auto' }, role: 'Dashboard', children },
+          spec: {
+            layout: { kind: 'Auto' },
+            role: 'Section',
+            keepTogether: false,
+            breakBefore: false,
+            children,
+          },
         }) as LayoutKind<unknown>,
     ),
     fc.tuple(orientationArb, kids, boolArb).map(
       ([direction, children, wrap]) =>
         ({
           kind: 'Box',
-          spec: { layout: { kind: 'Flex', direction, wrap }, role: 'Group', children },
+          spec: {
+            layout: { kind: 'Flex', direction, wrap },
+            role: 'Group',
+            keepTogether: false,
+            breakBefore: false,
+            children,
+          },
         }) as LayoutKind<unknown>,
     ),
     fc
@@ -867,22 +888,43 @@ function layoutKindArb(depth: number): fc.Arbitrary<LayoutKind<unknown>> {
             spec: {
               layout: { kind: 'Grid', cols, ...(templateColumns ? { templateColumns } : {}) },
               role: 'Group',
+              keepTogether: false,
+              breakBefore: false,
               children,
             },
           }) as LayoutKind<unknown>,
       ),
-    fc.record({ heading: textSourceArb, children: kids }, { requiredKeys: ['children'] }).map(
-      ({ heading, children }) =>
-        ({
-          kind: 'Box',
-          spec: {
-            layout: { kind: 'Flex', direction: 'Vertical', wrap: false },
-            role: 'Card',
-            ...(heading !== undefined ? { heading } : {}),
-            children,
-          },
-        }) as LayoutKind<unknown>,
-    ),
+    fc
+      .record(
+        {
+          heading: textSourceArb,
+          children: kids,
+          role: fc.constantFrom(
+            'Group',
+            'Section',
+            'Main',
+            'Navigation',
+            'Aside',
+            'Header',
+            'Footer',
+          ),
+        },
+        { requiredKeys: ['children', 'role'] },
+      )
+      .map(
+        ({ heading, children, role }) =>
+          ({
+            kind: 'Box',
+            spec: {
+              layout: { kind: 'Flex', direction: 'Vertical', wrap: false },
+              role,
+              keepTogether: false,
+              breakBefore: false,
+              ...(heading !== undefined ? { heading } : {}),
+              children,
+            },
+          }) as LayoutKind<unknown>,
+      ),
     fc
       .tuple(finiteFloatArb, kids)
       .map(

@@ -480,6 +480,21 @@ const updateField = (
             return { tag: 'unknownField' };
         }
       }
+      case 'Divider': {
+        const s = d.spec;
+        switch (field) {
+          case 'Orientation':
+            return patch(coerce.orientation(value), (x) =>
+              disp({ kind: 'Divider', spec: { ...s, orientation: x } }),
+            );
+          case 'Label':
+            return patch(coerce.textSource(value), (x) =>
+              disp({ kind: 'Divider', spec: { ...s, label: x } }),
+            );
+          default:
+            return { tag: 'unknownField' };
+        }
+      }
       case 'Sparkline':
         return { tag: 'notSupported' };
       default:
@@ -531,6 +546,9 @@ const updateField = (
           return patch(coerce.textSource(value), (x) =>
             lay({ kind: 'Box', spec: { ...s, heading: x } }),
           );
+        }
+        if (field === 'Role') {
+          return patch(coerce.boxRole(value), (x) => lay({ kind: 'Box', spec: { ...s, role: x } }));
         }
         if (field === 'Children') return { tag: 'notSupported' };
         return { tag: 'unknownField' };

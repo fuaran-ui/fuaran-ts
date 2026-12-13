@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = '550b6a650392ba6517e09a5764e85d933b56c5c8624509c8682b9efe851910a6';
+export const IDL_SHA256 = 'fb79beda4146656ed42378b654f9e7d1d2635cb9f01be4a3bb619b0b29f93e51';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -94,6 +94,7 @@ const T_union_Binding_int = {
   args: [T_int],
 } as const satisfies IdlType;
 const T_record_StaticRows = { $type: 'record', name: 'StaticRows' } as const satisfies IdlType;
+const T_enum_Orientation = { $type: 'enum', name: 'Orientation' } as const satisfies IdlType;
 const T_record_DrawingHandle = {
   $type: 'record',
   name: 'DrawingHandle',
@@ -253,7 +254,6 @@ const T_list_record_SwitchCase = {
   $type: 'list',
   of: T_record_SwitchCase,
 } as const satisfies IdlType;
-const T_enum_Orientation = { $type: 'enum', name: 'Orientation' } as const satisfies IdlType;
 const T_record_TabHeader = { $type: 'record', name: 'TabHeader' } as const satisfies IdlType;
 const T_list_record_TabHeader = {
   $type: 'list',
@@ -454,7 +454,7 @@ const T_record_SemanticStyle = {
 export const ENUM_CASES = {
   Appearance: ['Auto', 'Plain', 'Subtle', 'Outline', 'Solid'],
   BadgeVariant: ['Neutral', 'Brand', 'Success', 'Warning', 'Critical', 'Info'],
-  BoxRole: ['Dashboard', 'Card', 'Group', 'Separator'],
+  BoxRole: ['Group', 'Section', 'Main', 'Navigation', 'Aside', 'Header', 'Footer'],
   ButtonVariant: ['Primary', 'Secondary', 'Tertiary', 'Destructive'],
   CaptureSource: ['Camera', 'Microphone'],
   ChannelDirection: ['OutOnly', 'TwoWay'],
@@ -531,6 +531,7 @@ export const NODE_KINDS = [
   'Custom',
   'DataGrid',
   'Disclosure',
+  'Divider',
   'Drawing',
   'Embed',
   'ErrorBoundary',
@@ -580,6 +581,7 @@ export const KIND_CATEGORY = {
   Custom: 'Meta',
   DataGrid: 'Visualisation',
   Disclosure: 'Layout',
+  Divider: 'Display',
   Drawing: 'Display',
   Embed: 'Display',
   ErrorBoundary: 'Meta',
@@ -622,6 +624,7 @@ export const KINDS_BY_CATEGORY = {
     'Badge',
     'Callout',
     'CodeBlock',
+    'Divider',
     'Drawing',
     'Embed',
     'Fact',
@@ -672,7 +675,12 @@ export const KIND_FIELDS = {
     { name: 'children', opt: 'required', type: T_list_node },
     { name: 'heading', opt: 'optional', type: T_union_TextSource },
     { name: 'layout', opt: 'required', type: T_union_BoxLayout },
-    { name: 'role', opt: 'required', type: T_enum_BoxRole },
+    {
+      name: 'role',
+      opt: 'omitDefault',
+      type: T_enum_BoxRole,
+      dflt: { $type: 'enum', case: 'Group' },
+    },
     {
       name: 'keepTogether',
       opt: 'omitDefault',
@@ -808,6 +816,15 @@ export const KIND_FIELDS = {
     { name: 'heading', opt: 'required', type: T_union_TextSource },
     { name: 'onToggle', opt: 'optional', type: T_fn },
     { name: 'open', opt: 'required', type: T_union_Binding_bool },
+  ],
+  Divider: [
+    { name: 'label', opt: 'optional', type: T_union_TextSource },
+    {
+      name: 'orientation',
+      opt: 'omitDefault',
+      type: T_enum_Orientation,
+      dflt: { $type: 'enum', case: 'Horizontal' },
+    },
   ],
   Drawing: [
     { name: 'description', opt: 'optional', type: T_union_TextSource },
@@ -2175,6 +2192,7 @@ export const CHILD_SLOTS = {
   Custom: [],
   DataGrid: [],
   Disclosure: ['children'],
+  Divider: [],
   Drawing: [],
   Embed: [],
   ErrorBoundary: ['child', 'fallback'],
@@ -2225,6 +2243,7 @@ export const BINDING_SLOTS = {
     { field: 'source', slot: 'Source', optional: false },
   ],
   Disclosure: [{ field: 'open', slot: 'Open', optional: false }],
+  Divider: [],
   Drawing: [],
   Embed: [{ field: 'src', slot: 'Src', optional: false }],
   ErrorBoundary: [],

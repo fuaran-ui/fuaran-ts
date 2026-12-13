@@ -446,6 +446,16 @@ export type PreEmitDefect =
       readonly nodeId: string;
       readonly width: number;
       readonly height: number;
+    }
+  /**
+   * FUARAN199 (error, Phase 3159, D78) — duplicate or nested non-hidden
+   * `BoxRole.Main` landmark within the same document or `Mount` scope.
+   */
+  | {
+      readonly code: 'MAIN_LANDMARK_DUPLICATE_OR_NESTED';
+      readonly nodeId: string;
+      readonly conflictKind: 'nested' | 'duplicate';
+      readonly conflictingLandmarkId: string;
     };
 
 /**
@@ -497,6 +507,7 @@ export const PRE_EMIT_FUARAN_CODES = {
   DRAWING_HANDLE_PARAM_INVALID: 'FUARAN196',
   DRAWING_HANDLE_DUPLICATE_STATE_KEY: 'FUARAN197',
   DRAWING_HANDLES_VIEWBOX_DEGENERATE: 'FUARAN198',
+  MAIN_LANDMARK_DUPLICATE_OR_NESTED: 'FUARAN199',
 } as const satisfies { readonly [K in PreEmitDefect['code']]: `FUARAN${string}` };
 
 /** A canonical pre-emit defect code this host raises (Phase 2418). */
@@ -1315,6 +1326,18 @@ function runPreEmit<TMsg>(
     }
   };
 
+  const isNodeStaticallyHidden = (n: Node<TMsg>): boolean => {
+    const visHidden = n.visible?.kind === 'Static' && n.visible.value === false;
+    const a11yHidden =
+      n.accessibility?.hidden?.kind === 'Static' && n.accessibility.hidden.value === true;
+    return visHidden || a11yHidden;
+  };
+
+  let hiddenDepth = 0;
+  let mainDepth = 0;
+  let firstMainId: string | undefined = undefined;
+  let activeMainId: string | undefined = undefined;
+
   const walk = (n: Node<TMsg>): void => {
     visitedNodes.set(n, n.id);
 
@@ -1323,6 +1346,42 @@ function runPreEmit<TMsg>(
     }
 
     recordNodeId(n.id);
+
+    const selfHidden = isNodeStaticallyHidden(n);
+    const effectivelyHidden = hiddenDepth > 0 || selfHidden;
+    const isNonHiddenMain =
+      !effectivelyHidden &&
+      n.kind.kind === 'Layout' &&
+      n.kind.layout.kind === 'Box' &&
+      n.kind.layout.spec.role === 'Main';
+
+    if (isNonHiddenMain) {
+      if (mainDepth > 0) {
+        defects.push({
+          code: 'MAIN_LANDMARK_DUPLICATE_OR_NESTED',
+          nodeId: n.id,
+          conflictKind: 'nested',
+          conflictingLandmarkId: activeMainId ?? '',
+        });
+      } else if (firstMainId !== undefined) {
+        defects.push({
+          code: 'MAIN_LANDMARK_DUPLICATE_OR_NESTED',
+          nodeId: n.id,
+          conflictKind: 'duplicate',
+          conflictingLandmarkId: firstMainId,
+        });
+      } else {
+        firstMainId = n.id;
+      }
+    }
+
+    const prevMainId = activeMainId;
+    if (selfHidden) hiddenDepth++;
+    if (isNonHiddenMain) {
+      mainDepth++;
+      activeMainId = n.id;
+    }
+
     // FUARAN175 — each kept member, at its `$`-rooted path inside the node.
     for (const kept of n.keptMembers?.entries ?? []) {
       defects.push({
@@ -1552,6 +1611,12 @@ function runPreEmit<TMsg>(
     if (n.fallback !== undefined) walk(n.fallback);
     if (n.state.onEmpty !== undefined) walk(n.state.onEmpty);
     if (n.state.onLoading !== undefined) walk(n.state.onLoading);
+
+    if (isNonHiddenMain) {
+      mainDepth--;
+      activeMainId = prevMainId;
+    }
+    if (selfHidden) hiddenDepth--;
   };
 
   walk(node);

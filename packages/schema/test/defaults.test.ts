@@ -36,7 +36,7 @@ describe('defaults', () => {
 
   it('per-component accessibility defaults match the F# roles', () => {
     expect(defaults.accessibility.button).toEqual({ role: 'button' });
-    expect(defaults.accessibility.dashboard).toEqual({ role: 'main' });
+    expect(defaults.accessibility.dashboard).toEqual({ role: 'region' });
     expect(defaults.accessibility.callout).toEqual({ role: 'alert', liveRegion: 'assertive' });
     expect(defaults.accessibility.metric).toEqual({ liveRegion: 'polite' });
     expect(defaults.accessibility.table).toBeUndefined();

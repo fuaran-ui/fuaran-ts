@@ -37,7 +37,7 @@ const box = (id: string, cs: readonly N[]): N => ({
       kind: 'Box',
       spec: {
         layout: { kind: 'Auto' },
-        role: 'Dashboard',
+        role: 'Section',
         keepTogether: false,
         breakBefore: false,
         children: cs,

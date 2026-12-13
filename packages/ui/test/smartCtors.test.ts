@@ -49,7 +49,7 @@ describe('acceptance example (Phase 75 acceptance criterion)', () => {
       // Phase 390 — dashboard is now a Box with an Auto layout + Dashboard role.
       expect(tree.kind.layout.kind).toBe('Box');
       if (tree.kind.layout.kind === 'Box') {
-        expect(tree.kind.layout.spec.role).toBe('Dashboard');
+        expect(tree.kind.layout.spec.role).toBe('Section');
         expect(tree.kind.layout.spec.layout.kind).toBe('Auto');
         expect(tree.kind.layout.spec.children).toHaveLength(1);
       }

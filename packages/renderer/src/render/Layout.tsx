@@ -12,7 +12,7 @@ import { useEffect, useRef } from 'react';
 import type { LayoutKind, Node, TabHeader } from '@fuaran-ui/schema';
 
 import { renderText, tryResolve } from '../bindings.js';
-import { printBreakClasses } from '../classNames.js';
+import { boxRoleTagAndClass, printBreakClasses } from '../classNames.js';
 import type { RenderContext } from '../context.js';
 import { runAction, writeBackTo } from '../context.js';
 import { renderChildren, renderNode } from './core.js';
@@ -152,105 +152,74 @@ export const renderLayout = <TMsg,>(
   layout: LayoutKind<TMsg>,
 ): ReactElement => {
   switch (layout.kind) {
-    // Phase 390 — the unified container. Role + layout mode drive the emitted
-    // element + classes so each retired kind's HTML/a11y is byte-identical:
-    // Card role → <section class="fuaran-layout-card">; Dashboard role (or
-    // Group+Auto) → <div class="fuaran-layout-dashboard">; Separator →
-    // <hr class="fuaran-layout-separator">; Group+Grid → grid div; Group+Flex →
-    // stack div.
+    // Phase 390 + Phase 3159 (D78) — orthogonal landmark container. Every
+    // `BoxRole` emits its semantic landmark element (`<div|section|main|nav|aside|header|footer>`)
+    // and `.fuaran-box-{role}` class, and honours every `BoxLayout`
+    // (`Auto | Flex | Grid | Masonry`). Headed boxes emit `<header class="fuaran-card-heading">`
+    // + `<div class="fuaran-card-body ...">`.
     case 'Box': {
       const spec = layout.spec;
-      // Phase 1473 — the paged-medium declarations, appended to every one of
-      // this kind's six emission arms. The realising rules live in the reference
-      // stylesheet's `@media print` block, so a SCREEN rendering is unchanged
-      // and no script participates — which is why the class string is the whole
-      // of this tier's contribution and it matches the server's byte for byte.
       const brk = printBreakClasses(spec.keepTogether, spec.breakBefore);
-      if (spec.role === 'Card') {
-        return (
-          <section className={`fuaran-layout-card${brk}`}>
-            {spec.heading !== undefined && (
-              <header className="fuaran-card-heading">
-                {renderText(ctx.sources, spec.heading)}
-              </header>
-            )}
-            <div className="fuaran-card-body">{renderChildren(ctx, spec.children)}</div>
-          </section>
-        );
-      }
-      if (spec.role === 'Dashboard' || spec.layout.kind === 'Auto') {
-        return (
-          <div className={`fuaran-layout-dashboard${brk}`}>
-            {renderChildren(ctx, spec.children)}
-          </div>
-        );
-      }
-      if (spec.role === 'Separator') {
-        return <hr className={`fuaran-layout-separator${brk}`} />;
-      }
-      // role === 'Group' with a Flex or Grid layout.
-      if (spec.layout.kind === 'Grid') {
+      const [roleTag, roleClass] = boxRoleTagAndClass(spec.role);
+      const Tag = roleTag;
+
+      let layoutClass: string;
+      let layoutStyle: CSSProperties | undefined;
+      let refusalAttrs: readonly (readonly [string, string])[] = [];
+
+      if (spec.layout.kind === 'Auto') {
+        layoutClass = 'fuaran-layout-dashboard';
+      } else if (spec.layout.kind === 'Grid') {
         const g = spec.layout;
         const declaredTemplateColumns =
           g.templateColumns !== undefined ? g.templateColumns : `repeat(${g.cols}, 1fr)`;
-        // The SAME grammar the server renderers apply, applied here for a
-        // reason that is easy to get backwards. A React client is not the
-        // vulnerable tier: this assigns a style OBJECT, and the browser drops an
-        // invalid value, so a hostile `templateColumns` was inert here and live
-        // in SSR. That DISAGREEMENT is the defect. A tree is supposed to render
-        // the same on every conformant host, so a value one host refuses and
-        // another silently ignores must be refused by both, visibly, in the same
-        // way — otherwise the refusal marker is absent from exactly the document
-        // a reader is looking at.
         const [templateColumns, cssRefusalAttrs] = sanitizeCssValueForSlot(
           'grid-template-columns',
           declaredTemplateColumns,
         );
-        // `gap` (Phase 459 — the Spacer replacement) emits only when set, so
-        // gap-free grids stay byte-identical to the pre-459 emission.
         const gridStyle: CSSProperties = { gridTemplateColumns: templateColumns };
         if (g.gap !== undefined) gridStyle.gap = `${g.gap}px`;
-        return (
-          <div
-            className={`fuaran-layout-grid${brk}`}
-            style={gridStyle}
-            {...Object.fromEntries(cssRefusalAttrs)}
-          >
-            {renderChildren(ctx, spec.children)}
-          </div>
-        );
-      }
-      // WIRE_FORMAT §3.6.7 — column-fill, realised with the CSS multi-column
-      // family (`grid-template-rows: masonry` is explicitly NOT the mechanism —
-      // it is not deterministically supported across engines). The reference
-      // stylesheet supplies the `break-inside: avoid` on the children that
-      // stops a card being cut in half down a column boundary.
-      if (spec.layout.kind === 'Masonry') {
+        layoutClass = 'fuaran-layout-grid';
+        layoutStyle = gridStyle;
+        refusalAttrs = cssRefusalAttrs;
+      } else if (spec.layout.kind === 'Masonry') {
         const m = spec.layout;
         const masonryStyle: CSSProperties = { columnCount: m.cols };
         if (m.gap !== undefined) masonryStyle.gap = `${m.gap}px`;
+        layoutClass = 'fuaran-layout-masonry';
+        layoutStyle = masonryStyle;
+      } else {
+        const f = spec.layout;
+        const dir =
+          f.direction === 'Horizontal' ? 'fuaran-stack-horizontal' : 'fuaran-stack-vertical';
+        const wrap = f.wrap ? ' fuaran-stack-wrap' : '';
+        layoutClass = `fuaran-layout-stack ${dir}${wrap}`;
+        layoutStyle = f.gap !== undefined ? { gap: `${f.gap}px` } : undefined;
+      }
+
+      if (spec.heading !== undefined) {
         return (
-          <div className={`fuaran-layout-masonry${brk}`} style={masonryStyle}>
-            {renderChildren(ctx, spec.children)}
-          </div>
+          <Tag className={`${roleClass}${brk}`}>
+            <header className="fuaran-card-heading">{renderText(ctx.sources, spec.heading)}</header>
+            <div
+              className={`fuaran-card-body ${layoutClass}`}
+              style={layoutStyle}
+              {...Object.fromEntries(refusalAttrs)}
+            >
+              {renderChildren(ctx, spec.children)}
+            </div>
+          </Tag>
         );
       }
-      // Flex (the fall-through for Group; Auto handled above).
-      const f = spec.layout;
-      const dir =
-        f.kind === 'Flex' && f.direction === 'Horizontal'
-          ? 'fuaran-stack-horizontal'
-          : 'fuaran-stack-vertical';
-      const wrap = f.kind === 'Flex' && f.wrap ? ' fuaran-stack-wrap' : '';
-      // `gap` emits only when set (Phase 459) — a gap-free stack carries no
-      // `style` attribute, byte-identical to the pre-459 emission.
-      const flexGap = f.kind === 'Flex' ? f.gap : undefined;
-      const stackStyle: CSSProperties | undefined =
-        flexGap !== undefined ? { gap: `${flexGap}px` } : undefined;
+
       return (
-        <div className={`fuaran-layout-stack ${dir}${wrap}${brk}`} style={stackStyle}>
+        <Tag
+          className={`${roleClass} ${layoutClass}${brk}`}
+          style={layoutStyle}
+          {...Object.fromEntries(refusalAttrs)}
+        >
           {renderChildren(ctx, spec.children)}
-        </div>
+        </Tag>
       );
     }
 
@@ -488,10 +457,9 @@ const renderTabs = <TMsg,>(
     if (
       child.kind.kind === 'Layout' &&
       child.kind.layout.kind === 'Box' &&
-      child.kind.layout.spec.role === 'Card'
+      child.kind.layout.spec.heading !== undefined
     ) {
-      const heading = child.kind.layout.spec.heading;
-      if (heading !== undefined) return renderText(ctx.sources, heading);
+      return renderText(ctx.sources, child.kind.layout.spec.heading);
     }
     return child.id;
   };

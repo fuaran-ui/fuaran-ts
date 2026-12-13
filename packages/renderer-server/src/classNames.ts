@@ -18,6 +18,7 @@ import type {
   Appearance,
   SurfaceRole,
   TextDirection,
+  BoxRole,
   LayoutKind,
   Motion,
   NodeKind,
@@ -362,17 +363,36 @@ const layoutKindClass: Record<string, string> = {
   ScrollArea: 'fuaran-kind-scroll-area',
 };
 
+/** HTML landmark tag + `.fuaran-box-{role}` CSS class for each `BoxRole` (Phase 3159, D78). */
+export const boxRoleTagAndClass = (
+  role: BoxRole,
+): readonly ['div' | 'section' | 'main' | 'nav' | 'aside' | 'header' | 'footer', string] => {
+  switch (role) {
+    case 'Group':
+      return ['div', 'fuaran-box-group'];
+    case 'Section':
+      return ['section', 'fuaran-box-section'];
+    case 'Main':
+      return ['main', 'fuaran-box-main'];
+    case 'Navigation':
+      return ['nav', 'fuaran-box-navigation'];
+    case 'Aside':
+      return ['aside', 'fuaran-box-aside'];
+    case 'Header':
+      return ['header', 'fuaran-box-header'];
+    case 'Footer':
+      return ['footer', 'fuaran-box-footer'];
+  }
+};
+
 /**
- * The per-kind class hook for the unified `Box` container (Phase 390), derived
- * from role + layout so each retired kind's `fuaran-kind-*` hook is preserved:
- * Card → card; Dashboard / Group+Auto → dashboard; Group+Grid → grid-layout;
- * Group+Flex → stack; Separator → divider. Mirrors the F# `kindClass` Box arm.
+ * The per-kind class hook for the unified `Box` container (Phase 390 + D78),
+ * derived orthogonally from layout mode: Auto → dashboard; Grid → grid-layout;
+ * Masonry → masonry; Flex → stack. Mirrors the F# `kindClass` Box arm.
  */
 const boxKindClass = (layout: Extract<LayoutKind<unknown>, { kind: 'Box' }>): string => {
-  const { role, layout: mode } = layout.spec;
-  if (role === 'Card') return 'fuaran-kind-card';
-  if (role === 'Dashboard' || mode.kind === 'Auto') return 'fuaran-kind-dashboard';
-  if (role === 'Separator') return 'fuaran-kind-divider';
+  const mode = layout.spec.layout;
+  if (mode.kind === 'Auto') return 'fuaran-kind-dashboard';
   if (mode.kind === 'Grid') return 'fuaran-kind-grid-layout';
   // Phase 1082 — its own hook, not the grid's: the two modes fill in
   // different directions, so a host styling "the grid container" must not
@@ -400,6 +420,7 @@ const displayKindClass: Record<string, string> = {
   Progress: 'fuaran-kind-progress',
   Skeleton: 'fuaran-kind-skeleton',
   Icon: 'fuaran-kind-icon',
+  Divider: 'fuaran-kind-divider',
 };
 
 const inputKindClass: Record<string, string> = {

@@ -6320,6 +6320,8 @@ const familyOf = <F, T>(arms: KindArms<F>, wrap: (k: F) => T): KindArms<T> => {
   return out;
 };
 
+const decodeDividerSpec = specDecoder('Divider');
+
 const DISPLAY_KINDS: FamilyArms<'Display', DisplayKind> = {
   Heading: (w, path, j) =>
     andThen(decodeHeadingSpec(w, path, j), (spec) => ok<DisplayKind>({ kind: 'Heading', spec })),
@@ -6371,6 +6373,8 @@ const DISPLAY_KINDS: FamilyArms<'Display', DisplayKind> = {
     andThen(decodeMathSpec(w, path, j), (spec) => ok<DisplayKind>({ kind: 'Math', spec })),
   Drawing: (w, path, j) =>
     andThen(decodeDrawingSpec(w, path, j), (spec) => ok<DisplayKind>({ kind: 'Drawing', spec })),
+  Divider: (w, path, j) =>
+    andThen(decodeDividerSpec(w, path, j), (spec) => ok<DisplayKind>({ kind: 'Divider', spec })),
 };
 
 // ─── Input specs ─────────────────────────────────────────────────────────────
@@ -7819,16 +7823,28 @@ const decodeBoxRole = (w: Walk, path: string, j: JsonAst): R<BoxRole> => {
   if (!s.ok) return s;
   switch (s.value) {
     case 'Group':
-    case 'Card':
-    case 'Dashboard':
-    case 'Separator':
+    case 'Section':
+    case 'Main':
+    case 'Navigation':
+    case 'Aside':
+    case 'Header':
+    case 'Footer':
       return ok(s.value);
     default:
-      return unknownEnumCase(path, s.value, 'Group | Card | Dashboard | Separator');
+      return unknownEnumCase(
+        path,
+        s.value,
+        'Group | Section | Main | Navigation | Aside | Header | Footer',
+      );
   }
 };
 
 const decodeBox = specDecoder('Box', { heading: { aliases: ['title'] } });
+
+const decodeBoxLegacy = specDecoder('Box', {
+  heading: { aliases: ['title'] },
+  role: { dec: (_w, _p, _j) => ok('Group' as BoxRole) },
+});
 
 const decodeSplitPanelSpec = specDecoder('SplitPanel');
 
@@ -8151,7 +8167,12 @@ const NODE_KIND_FAMILIES: KindArms<NodeKind<unknown>> = {
   })),
 };
 
-const decodeNodeKind = (w: Walk, path: string, j: JsonAst): R<NodeKind<unknown>> => {
+interface DecodedNodeKind {
+  readonly kind: NodeKind<unknown>;
+  readonly legacyCard: boolean;
+}
+
+const decodeNodeKindWithLowering = (w: Walk, path: string, j: JsonAst): R<DecodedNodeKind> => {
   const fo = requireObject(w, path, j);
   if (!fo.ok) return fo;
   const f = fo.value;
@@ -8172,8 +8193,67 @@ const decodeNodeKind = (w: Walk, path: string, j: JsonAst): R<NodeKind<unknown>>
       policyHint(w.policy),
     );
   }
+  if (d.value === 'Box') {
+    const roleAst = tryField(f, 'role');
+    if (
+      roleAst !== undefined &&
+      roleAst.kind === 'JString' &&
+      (roleAst.value === 'Card' || roleAst.value === 'Dashboard' || roleAst.value === 'Separator')
+    ) {
+      const boxRes = decodeBoxLegacy(w, path, j);
+      if (!boxRes.ok) return boxRes;
+      const spec = boxRes.value;
+      if (roleAst.value === 'Separator') {
+        if (spec.children.length > 0) {
+          return wrongType(
+            `${path}.children`,
+            'empty children list when lowering legacy BoxRole.Separator to NodeKind.Divider',
+          );
+        }
+        const orientation: Orientation =
+          spec.layout.kind === 'Flex' ? spec.layout.direction : 'Horizontal';
+        return ok({
+          kind: {
+            kind: 'Display',
+            display: {
+              kind: 'Divider',
+              spec: {
+                orientation,
+                ...(spec.heading !== undefined ? { label: spec.heading } : {}),
+              },
+            },
+          },
+          legacyCard: false,
+        });
+      }
+      if (roleAst.value === 'Dashboard') {
+        return ok({
+          kind: {
+            kind: 'Layout',
+            layout: {
+              kind: 'Box',
+              spec: { ...spec, layout: { kind: 'Auto' }, role: 'Section' },
+            },
+          },
+          legacyCard: false,
+        });
+      }
+      return ok({
+        kind: {
+          kind: 'Layout',
+          layout: {
+            kind: 'Box',
+            spec: { ...spec, role: 'Section' },
+          },
+        },
+        legacyCard: true,
+      });
+    }
+  }
   const family = armFor(NODE_KIND_FAMILIES, d.value);
-  if (family !== undefined) return family(w, path, j, f);
+  if (family !== undefined) {
+    return andThen(family(w, path, j, f), (kind) => ok({ kind, legacyCard: false }));
+  }
   switch (d.value) {
     case 'Custom': {
       const moduleId = reqField(w, path, f, 'moduleId', 'Custom moduleId string', requireString);
@@ -8191,17 +8271,20 @@ const decodeNodeKind = (w: Walk, path: string, j: JsonAst): R<NodeKind<unknown>>
       if (!moduleId.ok || !componentId.ok || !props.ok || !contentHash.ok || !exposedNodeIds.ok)
         return failed(moduleId, componentId, props, contentHash, exposedNodeIds);
       return ok({
-        kind: 'Custom',
-        moduleId: moduleId.value,
-        componentId: componentId.value,
-        props: props.value,
-        exposedNodeIds: (exposedNodeIds.value ?? []) as NodeId[],
-        ...(contentHash.value !== undefined ? { contentHash: contentHash.value } : {}),
+        kind: {
+          kind: 'Custom',
+          moduleId: moduleId.value,
+          componentId: componentId.value,
+          props: props.value,
+          exposedNodeIds: (exposedNodeIds.value ?? []) as NodeId[],
+          ...(contentHash.value !== undefined ? { contentHash: contentHash.value } : {}),
+        },
+        legacyCard: false,
       });
     }
     case 'ErrorBoundary':
       return andThen(decodeErrorBoundarySpec(w, path, j), (spec) =>
-        ok<NodeKind<unknown>>({ kind: 'ErrorBoundary', spec }),
+        ok({ kind: { kind: 'ErrorBoundary', spec }, legacyCard: false }),
       );
     case 'Switch': {
       // State-bound conditional child (Phase 392). `stateKey` (string), `cases`
@@ -8301,26 +8384,29 @@ const decodeNodeKind = (w: Walk, path: string, j: JsonAst): R<NodeKind<unknown>>
         return failed(on, cases, def, autoAdvanceMsR);
       const autoAdvanceMs = autoAdvanceMsR.value;
       return ok({
-        kind: 'Switch',
-        spec: {
-          on: on.value as Binding<string>,
-          cases: cases.value,
-          default: def.value,
-          ...(autoAdvanceMs !== undefined ? { autoAdvanceMs } : {}),
+        kind: {
+          kind: 'Switch',
+          spec: {
+            on: on.value as Binding<string>,
+            cases: cases.value,
+            default: def.value,
+            ...(autoAdvanceMs !== undefined ? { autoAdvanceMs } : {}),
+          },
         },
+        legacyCard: false,
       });
     }
     case 'FragmentDecl':
       return andThen(decodeFragmentDeclSpec(w, path, j), (spec) =>
-        ok<NodeKind<unknown>>({ kind: 'FragmentDecl', spec }),
+        ok({ kind: { kind: 'FragmentDecl', spec }, legacyCard: false }),
       );
     case 'FragmentRef':
       return andThen(decodeFragmentRefSpec(w, path, j), (spec) =>
-        ok<NodeKind<unknown>>({ kind: 'FragmentRef', spec }),
+        ok({ kind: { kind: 'FragmentRef', spec }, legacyCard: false }),
       );
     case 'Mount':
       return andThen(decodeMountSpec(w, path, j), (spec) =>
-        ok<NodeKind<unknown>>({ kind: 'Mount', spec }),
+        ok({ kind: { kind: 'Mount', spec }, legacyCard: false }),
       );
     default:
       return makeError(
@@ -8331,6 +8417,9 @@ const decodeNodeKind = (w: Walk, path: string, j: JsonAst): R<NodeKind<unknown>>
       );
   }
 };
+
+const decodeNodeKind = (w: Walk, path: string, j: JsonAst): R<NodeKind<unknown>> =>
+  andThen(decodeNodeKindWithLowering(w, path, j), (r) => ok(r.kind));
 
 // ─── StateBehaviour / SemanticStyle / Accessibility / Node ───────────────────
 
@@ -8640,7 +8729,14 @@ const decodeNodeAstInner = (w: Walk, path: string, j: JsonAst): R<Node<unknown>>
       id === '' ? makeError('EMPTY_NODE_ID', p, 'Node id is empty', 'non-empty string') : ok(id),
     ),
   );
-  const kind = reqField(w, path, f, 'kind', 'NodeKind discriminator object', decodeNodeKind);
+  const kind = reqField(
+    w,
+    path,
+    f,
+    'kind',
+    'NodeKind discriminator object',
+    decodeNodeKindWithLowering,
+  );
   // `state` / `style` are omitted on the wire when empty / all-default
   // (WIRE_FORMAT.md §3.1) — restore the default on absence.
   const state =
@@ -8684,12 +8780,25 @@ const decodeNodeAstInner = (w: Walk, path: string, j: JsonAst): R<Node<unknown>>
   const kept = keptUnder(j, ENVELOPE_ROWS);
   const refused = refuseKept(w, path, kept);
   if (!refused.ok) return refused;
+  const resolvedStyle: SemanticStyle = kind.value.legacyCard
+    ? {
+        ...style.value,
+        surface:
+          style.value.surface === undefined || style.value.surface === 'Auto'
+            ? 'Region'
+            : style.value.surface,
+        appearance:
+          style.value.appearance === undefined || style.value.appearance === 'Auto'
+            ? 'Outline'
+            : style.value.appearance,
+      }
+    : style.value;
   return ok({
     ...(kept.length > 0 ? { keptMembers: mintKept(kept) } : {}),
     id: idStr.value as NodeId,
-    kind: kind.value,
+    kind: kind.value.kind,
     state: state.value,
-    style: style.value,
+    style: resolvedStyle,
     ...(accessibility.value !== undefined ? { accessibility: accessibility.value } : {}),
     ...(tooltip.value !== undefined ? { tooltip: tooltip.value } : {}),
     ...(visible.value !== undefined ? { visible: visible.value } : {}),
@@ -8993,6 +9102,7 @@ export const coerce = {
   cellFormat: (v: JsonValue): Result<CellFormat, string> => viaAst(v, decodeCellFormat),
   columnWidth: (v: JsonValue): Result<ColumnWidth, string> => viaAst(v, decodeColumnWidth),
   orientation: (v: JsonValue): Result<Orientation, string> => viaAst(v, decodeOrientation),
+  boxRole: (v: JsonValue): Result<BoxRole, string> => viaAst(v, decodeBoxRole),
   tone: (v: JsonValue): Result<ToneVariant, string> => viaAst(v, decodeTone),
   weight: (v: JsonValue): Result<StyleWeight, string> => viaAst(v, decodeWeight),
   emphasis: (v: JsonValue): Result<Emphasis, string> => viaAst(v, decodeEmphasis),

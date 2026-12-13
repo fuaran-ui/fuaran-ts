@@ -174,7 +174,9 @@ describe('Phase 2875 — Server SSR row layout, table wrapping, and control-labe
     expect(html).toContain('fuaran-kind-badge');
     expect(html).toContain('fuaran-kind-text');
     expect(html).toContain('fuaran-kind-button');
-    expect(html).toContain('fuaran-kind-card');
+    expect(html).toContain('fuaran-box-section');
+    expect(html).toContain('fuaran-surface-region');
+    expect(html).toContain('fuaran-appearance-outline');
 
     expect(html).toContain('class="fuaran-table"');
     expect(html).toContain('class="fuaran-table-cell"');

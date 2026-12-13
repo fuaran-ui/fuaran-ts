@@ -202,8 +202,8 @@ const BASE =
   '{"id":"card","kind":{"$type":"Box","children":[' +
   '{"accessibility":{"ha":3,"role":"status"},"hz":1,"id":"h","kind":{"$type":"Heading","hk":2,"level":1,"text":"Sales"},"state":{"ht":5},"style":{"hs":4}},' +
   '{"id":"m","kind":{"$type":"Metric","label":"Revenue","mk":7,"value":{"$type":"Static","mv":8,"value":1}},"mz":6},' +
-  '{"bz":9,"id":"b","kind":{"$type":"Box","children":[],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Group"}}' +
-  '],"layout":{"$type":"Flex","direction":"Vertical"},"rk":11,"role":"Card"},"rz":10}';
+  '{"bz":9,"id":"b","kind":{"$type":"Box","children":[],"layout":{"$type":"Flex","direction":"Vertical"}}}' +
+  '],"layout":{"$type":"Flex","direction":"Vertical"},"rk":11,"role":"Section"},"rz":10}';
 
 /** Each node's kept members, as `id path=value`, sorted: the observable the property compares. */
 const keptByNode = (tree: Node<unknown>): string[] => {
@@ -526,7 +526,7 @@ describe('an unreadable default is written back as carried (Phase 2911)', () => 
   });
 
   it('a carried default travels with its node through an apply', () => {
-    const doc = `{"id":"root","kind":{"$type":"Box","children":[{"id":"h","kind":{"$type":"Heading","level":2,"text":"Hi"}},${dtr('{"$type":"State","defaultValue":{},"key":"shift"}')}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Card"}}`;
+    const doc = `{"id":"root","kind":{"$type":"Box","children":[{"id":"h","kind":{"$type":"Heading","level":2,"text":"Hi"}},${dtr('{"$type":"State","defaultValue":{},"key":"shift"}')}],"layout":{"$type":"Flex","direction":"Vertical"},"role":"Section"}}`;
     const d = decodeNode(doc);
     expect(d.ok).toBe(true);
     if (!d.ok) return;
