@@ -413,8 +413,9 @@ function FormFieldView<TMsg>({
 // `compare` has NO HTML equivalent, and the specification requires a host to
 // record that as a known limit rather than imply coverage — so it is deliberately
 // absent from both helpers below and is carried by the submit gate instead.
-const textFormatType = (f: TextFormat | undefined): 'text' | 'email' | 'url' | 'tel' =>
-  f === undefined ? 'text' : f;
+const textFormatType = (
+  f: TextFormat | undefined,
+): 'text' | 'email' | 'url' | 'tel' | 'password' => (f === undefined ? 'text' : f);
 
 /**
  * The length + pattern attributes a text-shaped control can carry. Emitted ONLY
@@ -445,7 +446,11 @@ const ruleAttrs = (
           : {}),
       };
 
-const renderFormControl = <TMsg,>(ctx: RenderContext<TMsg>, field: FormField<TMsg>): ReactNode => {
+const renderFormControl = <TMsg,>(
+  ctx: RenderContext<TMsg>,
+  field: FormField<TMsg>,
+  isFilter = false,
+): ReactNode => {
   const k = field.kind;
   // Phase 426 — the control write-back default. A present handler dispatches
   // exactly as before (the closure wins); an omitted handler writes the typed
@@ -465,6 +470,7 @@ const renderFormControl = <TMsg,>(ctx: RenderContext<TMsg>, field: FormField<TMs
   };
   switch (k.kind) {
     case 'Text': {
+      const inputType = textFormatType(field.rule?.format);
       if (k.value.kind === 'Local') {
         return (
           <LocalInput
@@ -473,6 +479,7 @@ const renderFormControl = <TMsg,>(ctx: RenderContext<TMsg>, field: FormField<TMs
             required={field.required}
             local={k.value.local as LocalBinding<unknown>}
             numeric={false}
+            inputType={inputType}
           />
         );
       }
@@ -484,9 +491,10 @@ const renderFormControl = <TMsg,>(ctx: RenderContext<TMsg>, field: FormField<TMs
           // Phase 864 — `rule.format` chooses the input TYPE, because the type
           // IS the accepted set's HTML projection rather than a second place
           // the wire says the same thing.
-          type={textFormatType(field.rule?.format)}
+          type={inputType}
           id={field.id}
           required={field.required}
+          {...(inputType === 'password' ? { autoComplete: 'off', spellCheck: false } : {})}
           {...ruleAttrs(field.rule, true)}
           {...valueProps(k.value, current)}
           onChange={(e: ChangeEvent<HTMLInputElement>) =>
@@ -554,6 +562,33 @@ const renderFormControl = <TMsg,>(ctx: RenderContext<TMsg>, field: FormField<TMs
           {...rangeAttrs}
           onChange={(e: ChangeEvent<HTMLInputElement>) =>
             handle(onChange, k.value, Number(e.target.value), Number(e.target.value))
+          }
+        />
+      );
+    }
+    case 'Slider': {
+      const raw = tryResolve(ctx.sources, k.value) ?? k.min;
+      const clamped = !Number.isFinite(raw) ? k.min : Math.min(k.max, Math.max(k.min, raw));
+      const unitAttr =
+        k.unit !== undefined && k.unit.trim() !== ''
+          ? { 'aria-valuetext': `${clamped} ${k.unit}`, 'data-fuaran-slider-unit': k.unit }
+          : {};
+      return (
+        <input
+          className={isFilter ? 'fuaran-filter-input fuaran-field-slider' : 'fuaran-field-slider'}
+          type="range"
+          {...(isFilter ? {} : { id: field.id, required: field.required })}
+          min={k.min}
+          max={k.max}
+          {...(k.step !== undefined ? { step: k.step } : {})}
+          aria-valuemin={k.min}
+          aria-valuemax={k.max}
+          aria-valuenow={clamped}
+          {...unitAttr}
+          {...(isFilter ? {} : ruleAttrs(field.rule, true))}
+          {...valueProps(k.value, clamped)}
+          onChange={(e: ChangeEvent<HTMLInputElement>) =>
+            handle(k.onChange, k.value, Number(e.target.value), Number(e.target.value))
           }
         />
       );
@@ -1119,6 +1154,7 @@ function LocalInput<TMsg>({
   local,
   numeric,
   rangeAttrs,
+  inputType,
 }: {
   ctx: RenderContext<TMsg>;
   fieldId: string;
@@ -1126,6 +1162,7 @@ function LocalInput<TMsg>({
   local: LocalBinding<unknown>;
   numeric: boolean;
   rangeAttrs?: Record<string, number>;
+  inputType?: string;
 }): ReactElement {
   const external = tryResolve(ctx.sources, local.initialFrom);
   const format = local.format ?? ((v: unknown) => String(v ?? (numeric ? 0 : '')));
@@ -1179,10 +1216,11 @@ function LocalInput<TMsg>({
   return (
     <input
       className="fuaran-form-input"
-      type="text"
+      type={inputType ?? 'text'}
       inputMode={numeric ? 'numeric' : undefined}
       id={fieldId}
       required={required}
+      {...(inputType === 'password' ? { autoComplete: 'off', spellCheck: false } : {})}
       value={buffer}
       onChange={onChange}
       onBlur={() => {
@@ -1347,7 +1385,7 @@ function FilterView<TMsg>({
   return (
     <label className="fuaran-filter">
       <span className="fuaran-filter-label">{labelText}</span>
-      {renderFormControl(ctx, field)}
+      {renderFormControl(ctx, field, true)}
     </label>
   );
 }

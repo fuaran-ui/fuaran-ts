@@ -3318,6 +3318,15 @@ _Unreleased: rides the standing untagged draft versions; no `package.json` versi
   - `@fuaran-ui/renderer` and `@fuaran-ui/renderer-server`: render `Embed.srcDoc` strictly as `<iframe sandbox="" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" srcdoc="...">` (with defence-in-depth `sanitizeEmbedSrcDoc`, zero `src` or `allow` attributes), emit sorted `--fuaran-*` properties on `Box` containers (including strict-CSP slot `"theme"` with `<style nonce="...">` rule deduplication and `data-fuaran-css-refused="themeScope"` markers on invalid values), and export `scopeBoxTheme`.
   - `@fuaran-ui/conformance`: updates bundled corpus snapshot and `validator-coverage.json` (`FUARAN200`–`FUARAN203`).
 
+### Unreleased — `@fuaran-ui/schema`, `@fuaran-ui/ui`, `@fuaran-ui/ops`, `@fuaran-ui/renderer`, `@fuaran-ui/renderer-server`, `@fuaran-ui/conformance` (Phase 3180, D81)
+
+- **Masked `TextFormat.Password`, bounded `Box.keyBindings`, `ScrollArea.followEnd`, and `FormFieldKind.Slider` (D81):**
+  - `@fuaran-ui/schema`: regenerates IDL (`packages/schema/src/generated.ts`), adds `BoxKey`, `KeyBinding<TMsg>`, optional/omit-empty `BoxSpec.keyBindings`, `ScrollAreaSpec.followEnd` (default `false`), `TextFormat` case `'password'`, and `FormFieldKind.Slider` (`min`, `max`, optional `step`/`unit`, optional `value`/`onChange`), and updates `WithDefaultsResult`/`Defaulted` so `Defaulted<'Box', never>` keeps `keyBindings` covariant.
+  - `@fuaran-ui/ops`: encodes/decodes `KeyBinding`, `Box.keyBindings` (rejecting duplicate `BoxKey` values with `WRONG_TYPE` at `$.kind.keyBindings[i].key`), `ScrollArea.followEnd`, `TextFormat.password`, and `FormFieldKind.Slider` (enforcing finite `min < max` and finite `step > 0`), and handles `UpdateProp` for `Box.KeyBindings` and `ScrollArea.FollowEnd` in `apply`.
+  - `@fuaran-ui/ui`: adds `fuaran.withKeyBindings`, `ScrollAreaOptions.followEnd`, `formFieldKind.slider` / `sliderDeclarative`, and `filterField.slider`, and allocates pre-emit defect codes `FUARAN204` (`DUPLICATE_BOX_KEY_BINDING`), `FUARAN205` (`SLIDER_INVALID_BOUNDS`), and `FUARAN206` (`SLIDER_VALUE_OUT_OF_RANGE`).
+  - `@fuaran-ui/renderer` and `@fuaran-ui/renderer-server`: render `TextFormat.password` with `type="password"`, `autocomplete="off"`, `spellcheck="false"`; render `Box.keyBindings` with `tabindex="0"`, `data-fuaran-key-bindings`, client `onKeyDown` routing through `canDispatch` with editable-target suppression except `Escape`; render `ScrollArea.followEnd` with `data-fuaran-follow-end="true"` and 24px sticky auto-scroll effect; and render `Slider` `<input type="range">` with clamped value, `aria-value*`, and optional `aria-valuetext` / `data-fuaran-slider-unit`.
+  - `@fuaran-ui/conformance`: updates bundled corpus snapshot (`2c53529`) and `validator-coverage.json` (`FUARAN204`–`FUARAN206`).
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.

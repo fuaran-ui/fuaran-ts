@@ -92,6 +92,7 @@ import type {
   WindowFn,
   Appearance,
   Binding,
+  BoxKey,
   BoxLayout,
   BoxRole,
   CallResultTarget,
@@ -141,6 +142,7 @@ import type {
   IconSource,
   InputKind,
   JsonValue,
+  KeyBinding,
   MapMarker,
   MountSpec,
   LayoutKind,
@@ -549,6 +551,14 @@ const requireFloat = (w: Walk, path: string, jRaw: JsonAst): R<number> => {
     if (j.value === '-Infinity') return ok(-Infinity);
   }
   return wrongType(path, "JSON number (or 'NaN' / 'Infinity' / '-Infinity' sentinel string)");
+};
+
+const requireFiniteNumber = (w: Walk, path: string, jRaw: JsonAst): R<number> => {
+  const r = requireFloat(w, path, jRaw);
+  if (!r.ok) return r;
+  return Number.isFinite(r.value)
+    ? r
+    : wrongType(path, 'a finite JSON number (NaN and Infinity are not valid here)');
 };
 
 /**
@@ -5167,6 +5177,7 @@ const dialect = (() => {
         FilterSpec: decodeFilterSpec,
         FormField: decodeFormField,
         GuestChannel: decodeGuestChannel,
+        KeyBinding: recordDecoder('KeyBinding'),
         MetricComparison: decodeMetricComparison,
         MarkdownCitation: decodeMarkdownCitation,
         SrcSetEntry: decodeSrcSetEntry,
@@ -6640,6 +6651,36 @@ const decodeFormFieldKindCase = (
         },
       });
     }
+    case 'Slider': {
+      const value = valueOr(
+        decodeBindingFloat as Decoder<Binding<unknown>>,
+        controlValueDefaults.number,
+        'Slider value binding',
+      );
+      const min = reqField(w, path, f, 'min', 'finite lower bound min', requireFiniteNumber);
+      const max = reqField(w, path, f, 'max', 'finite upper bound max', requireFiniteNumber);
+      const step = optField(w, path, f, 'step', (w2, p, v2) =>
+        andThen(requireFiniteNumber(w2, p, v2), (s) =>
+          s > 0 ? ok(s) : wrongType(p, 'a finite positive JSON number (> 0)'),
+        ),
+      );
+      const unit = optField(w, path, f, 'unit', requireString);
+      if (!value.ok || !min.ok || !max.ok || !step.ok || !unit.ok) {
+        return failed(value, min, max, step, unit);
+      }
+      if (min.value >= max.value) {
+        return wrongType(path, `Slider requires min (${min.value}) < max (${max.value})`);
+      }
+      return ok({
+        kind: 'Slider',
+        min: min.value,
+        max: max.value,
+        ...(step.value !== undefined ? { step: step.value } : {}),
+        ...(unit.value !== undefined ? { unit: unit.value } : {}),
+        value: value.value as Binding<number>,
+        ...onChangeField,
+      });
+    }
     case 'SegmentedChoice': {
       const options = reqField(
         w,
@@ -6889,6 +6930,36 @@ const decodeFormFieldKindCase = (
         },
       });
     }
+    case 'Slider': {
+      const value = valueOr(
+        decodeBindingFloat as Decoder<Binding<unknown>>,
+        controlValueDefaults.number,
+        'Slider value binding',
+      );
+      const min = reqField(w, path, f, 'min', 'finite lower bound min', requireFiniteNumber);
+      const max = reqField(w, path, f, 'max', 'finite upper bound max', requireFiniteNumber);
+      const step = optField(w, path, f, 'step', (w2, p, v2) =>
+        andThen(requireFiniteNumber(w2, p, v2), (s) =>
+          s > 0 ? ok(s) : wrongType(p, 'a finite positive JSON number (> 0)'),
+        ),
+      );
+      const unit = optField(w, path, f, 'unit', requireString);
+      if (!value.ok || !min.ok || !max.ok || !step.ok || !unit.ok) {
+        return failed(value, min, max, step, unit);
+      }
+      if (min.value >= max.value) {
+        return wrongType(path, `Slider requires min (${min.value}) < max (${max.value})`);
+      }
+      return ok({
+        kind: 'Slider',
+        min: min.value,
+        max: max.value,
+        ...(step.value !== undefined ? { step: step.value } : {}),
+        ...(unit.value !== undefined ? { unit: unit.value } : {}),
+        value: value.value as Binding<number>,
+        ...onChangeField,
+      });
+    }
     // Phase 1811 — `DateTimeRange` is canonical; `DateRange` (pre-rename) and `TimeRange`
     // (invented, fixes `variant` to `Time`) are its §16 lenient aliases on the `DateTime` rule.
     case 'DateTimeRange':
@@ -6920,6 +6991,36 @@ const decodeFormFieldKindCase = (
         },
       });
     }
+    case 'Slider': {
+      const value = valueOr(
+        decodeBindingFloat as Decoder<Binding<unknown>>,
+        controlValueDefaults.number,
+        'Slider value binding',
+      );
+      const min = reqField(w, path, f, 'min', 'finite lower bound min', requireFiniteNumber);
+      const max = reqField(w, path, f, 'max', 'finite upper bound max', requireFiniteNumber);
+      const step = optField(w, path, f, 'step', (w2, p, v2) =>
+        andThen(requireFiniteNumber(w2, p, v2), (s) =>
+          s > 0 ? ok(s) : wrongType(p, 'a finite positive JSON number (> 0)'),
+        ),
+      );
+      const unit = optField(w, path, f, 'unit', requireString);
+      if (!value.ok || !min.ok || !max.ok || !step.ok || !unit.ok) {
+        return failed(value, min, max, step, unit);
+      }
+      if (min.value >= max.value) {
+        return wrongType(path, `Slider requires min (${min.value}) < max (${max.value})`);
+      }
+      return ok({
+        kind: 'Slider',
+        min: min.value,
+        max: max.value,
+        ...(step.value !== undefined ? { step: step.value } : {}),
+        ...(unit.value !== undefined ? { unit: unit.value } : {}),
+        value: value.value as Binding<number>,
+        ...onChangeField,
+      });
+    }
     default:
       return unknownDuCase(path, d.value, WRONG_FORM_FIELD_KIND_HINT);
   }
@@ -6932,7 +7033,7 @@ const decodeFormFieldKindCase = (
 // didactics, the two well-formedness refusals, and the near-miss set.
 // Parity-locked with the F# `decodeFieldRule` / `formFieldNearMisses`.
 
-const TEXT_FORMATS = ['email', 'url', 'tel'] as const;
+const TEXT_FORMATS = ['email', 'url', 'tel', 'password'] as const;
 const COMPARE_OPS = ['eq', 'neq', 'lt', 'lte', 'gt', 'gte'] as const;
 
 const decodeTextFormat = (w: Walk, path: string, j: JsonAst): R<TextFormat> =>
@@ -7942,14 +8043,44 @@ const decodeThemeScopeMap: Decoder<Record<string, string>> = (w, path, j) =>
     }),
   );
 
+const decodeKeyBinding = recordDecoder('KeyBinding') as Decoder<KeyBinding<unknown>>;
+
+const decodeKeyBindings: Decoder<readonly KeyBinding<unknown>[]> = (w, path, j) => {
+  const arr = requireArray(w, path, j);
+  if (!arr.ok) return arr;
+  const decoded: KeyBinding<unknown>[] = [];
+  const failures: R<unknown>[] = [];
+  const seen = new Set<BoxKey>();
+  for (let i = 0; i < arr.value.length; i++) {
+    const entryPath = `${path}[${i}]`;
+    const r = decodeKeyBinding(w, entryPath, arr.value[i] as JsonAst);
+    if (!r.ok) {
+      failures.push(r);
+    } else if (seen.has(r.value.key)) {
+      failures.push(
+        wrongType(
+          `${entryPath}.key`,
+          `unique BoxKey in keyBindings (duplicate key '${r.value.key}')`,
+        ),
+      );
+    } else {
+      seen.add(r.value.key);
+      decoded.push(r.value);
+    }
+  }
+  return failures.length > 0 ? failed(...failures) : ok(decoded);
+};
+
 const decodeBox = specDecoder('Box', {
   heading: { aliases: ['title'] },
+  keyBindings: { dec: decodeKeyBindings },
   themeScope: { dec: decodeThemeScopeMap },
 });
 
 const decodeBoxLegacy = specDecoder('Box', {
   heading: { aliases: ['title'] },
   role: { dec: (_w, _p, _j) => ok('Group' as BoxRole) },
+  keyBindings: { dec: decodeKeyBindings },
   themeScope: { dec: decodeThemeScopeMap },
 });
 
@@ -9312,6 +9443,8 @@ export const coerce = {
   iconSize: (v: JsonValue): Result<IconSize, string> => viaAst(v, decodeIconSize),
   stringOption: (v: JsonValue): Result<string | undefined, string> =>
     viaAst(v, parseStaticStringOpt) as Result<string | undefined, string>,
+  keyBindings: (v: JsonValue): Result<readonly KeyBinding<unknown>[], string> =>
+    viaAst(v, decodeKeyBindings),
 };
 
 /**

@@ -146,6 +146,62 @@ const PopoverSurface = ({
   );
 };
 
+const FOLLOW_END_THRESHOLD_PX = 24;
+
+const ScrollAreaContainer = ({
+  axisClass,
+  followEnd,
+  style,
+  children,
+}: {
+  readonly axisClass: string;
+  readonly followEnd: boolean;
+  readonly style?: CSSProperties | undefined;
+  readonly children: ReactNode;
+}): ReactElement => {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const pinnedRef = useRef<boolean>(true);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!followEnd || el === null) return;
+    if (pinnedRef.current) {
+      el.scrollTop = el.scrollHeight;
+    }
+  });
+
+  return (
+    <div
+      ref={ref}
+      className={axisClass}
+      tabIndex={0}
+      {...(followEnd
+        ? {
+            'data-fuaran-follow-end': 'true',
+            onScroll: () => {
+              const el = ref.current;
+              if (el !== null) {
+                pinnedRef.current =
+                  el.scrollHeight - el.scrollTop - el.clientHeight <= FOLLOW_END_THRESHOLD_PX;
+              }
+            },
+          }
+        : {})}
+      {...(style !== undefined ? { style } : {})}
+    >
+      {children}
+    </div>
+  );
+};
+
+const isEditableEventTarget = (target: EventTarget | null): boolean => {
+  const el = target as { readonly tagName?: string; readonly isContentEditable?: boolean } | null;
+  if (el === null) return false;
+  if (el.isContentEditable === true) return true;
+  const tag = typeof el.tagName === 'string' ? el.tagName.toUpperCase() : '';
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+};
+
 export const renderLayout = <TMsg,>(
   ctx: RenderContext<TMsg>,
   parentNodeId: string,
@@ -200,11 +256,29 @@ export const renderLayout = <TMsg,>(
         layoutStyle = f.gap !== undefined ? { gap: `${f.gap}px` } : undefined;
       }
 
+      const keyBindings = spec.keyBindings ?? [];
+      const keyBindingProps =
+        keyBindings.length > 0
+          ? {
+              tabIndex: 0,
+              'data-fuaran-key-bindings': keyBindings.map((kb) => kb.key).join(','),
+              onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
+                if (e.key !== 'Escape' && isEditableEventTarget(e.target)) return;
+                const match = keyBindings.find((kb) => kb.key === e.key);
+                if (match === undefined) return;
+                e.preventDefault();
+                e.stopPropagation();
+                runAction(ctx, match.action);
+              },
+            }
+          : {};
+
       if (spec.heading !== undefined) {
         return (
           <Tag
             className={`${roleClass}${brk}`}
             style={themeStyle as CSSProperties | undefined}
+            {...keyBindingProps}
             {...Object.fromEntries(themeRefusalAttrs)}
           >
             <header className="fuaran-card-heading">{renderText(ctx.sources, spec.heading)}</header>
@@ -228,6 +302,7 @@ export const renderLayout = <TMsg,>(
         <Tag
           className={`${roleClass} ${layoutClass}${brk}`}
           style={combinedStyle}
+          {...keyBindingProps}
           {...Object.fromEntries([...refusalAttrs, ...themeRefusalAttrs])}
         >
           {renderChildren(ctx, spec.children)}
@@ -391,9 +466,7 @@ export const renderLayout = <TMsg,>(
     }
 
     case 'ScrollArea': {
-      // Phase 289 — overflow/scroll container. The scroll axis is a class (CSS
-      // owns `overflow`); optional pixel bounds are inline max-height /
-      // max-width (identical SSR↔CSR). tabindex makes it keyboard-scrollable.
+      // Phase 289 + Phase 3180 — overflow/scroll container with optional followEnd pin.
       const axisClass =
         layout.spec.orientation === 'Horizontal'
           ? 'fuaran-scrollarea fuaran-scrollarea-horizontal'
@@ -404,13 +477,13 @@ export const renderLayout = <TMsg,>(
       if (layout.spec.maxHeight !== undefined) style['maxHeight'] = `${layout.spec.maxHeight}px`;
       if (layout.spec.maxWidth !== undefined) style['maxWidth'] = `${layout.spec.maxWidth}px`;
       return (
-        <div
-          className={axisClass}
-          tabIndex={0}
-          {...(Object.keys(style).length > 0 ? { style } : {})}
+        <ScrollAreaContainer
+          axisClass={axisClass}
+          followEnd={layout.spec.followEnd === true}
+          style={Object.keys(style).length > 0 ? style : undefined}
         >
           {renderChildren(ctx, layout.spec.children)}
-        </div>
+        </ScrollAreaContainer>
       );
     }
 

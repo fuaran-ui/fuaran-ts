@@ -73,6 +73,7 @@ const container = (id: string, children: readonly N[]): N => ({
         role: 'Section',
         keepTogether: false,
         breakBefore: false,
+        keyBindings: [],
         children,
       },
     },

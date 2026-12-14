@@ -103,17 +103,29 @@ export type OmitDefaultMember<K extends NodeKindName> = Extract<
 >['name'];
 
 /** A spec with its `omitDefault` members left to the table: what an authoring surface hands `withDefaults`. */
-export type SpecInput<K extends NodeKindName> = Omit<IdlSpec<K, unknown>, OmitDefaultMember<K>> & {
+export type SpecInput<K extends NodeKindName, TMsg = never> = Omit<
+  IdlSpec<K, TMsg>,
+  OmitDefaultMember<K>
+> & {
   readonly [N in OmitDefaultMember<K>]?:
-    | (N extends keyof IdlSpec<K, unknown> ? IdlSpec<K, unknown>[N] : never)
+    | (N extends keyof IdlSpec<K, TMsg> ? IdlSpec<K, TMsg>[N] : never)
     | undefined;
 };
 
 /** The `omitDefault` members of a kind's spec, as the table fills them. */
-export type Defaulted<K extends NodeKindName> = Pick<
-  IdlSpec<K, unknown>,
-  Extract<OmitDefaultMember<K>, keyof IdlSpec<K, unknown>>
+export type Defaulted<K extends NodeKindName, TMsg = never> = Pick<
+  IdlSpec<K, TMsg>,
+  Extract<OmitDefaultMember<K>, keyof IdlSpec<K, TMsg>>
 >;
+
+/** Result type of `withDefaults`: keeps caller-supplied `omitDefault` types and fills omitted ones as `Defaulted<K, never>`. */
+export type WithDefaultsResult<K extends NodeKindName, S> = Omit<S, OmitDefaultMember<K>> & {
+  readonly [P in Extract<OmitDefaultMember<K>, keyof IdlSpec<K, never>>]: P extends keyof S
+    ? undefined extends S[P]
+      ? Exclude<S[P], undefined> | IdlSpec<K, never>[P]
+      : S[P]
+    : IdlSpec<K, never>[P];
+};
 
 /**
  * A kind's spec with every `omitDefault` member the caller left undefined
@@ -123,14 +135,15 @@ export type Defaulted<K extends NodeKindName> = Pick<
  * where specs are built. Members the table does not carry (a host closure)
  * pass through, so the result keeps the caller's own type.
  */
-export const withDefaults = <K extends NodeKindName, const S extends SpecInput<K>>(
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const withDefaults = <K extends NodeKindName, const S extends SpecInput<K, any>>(
   kind: K,
   spec: S,
-): S & Defaulted<K> => {
+): WithDefaultsResult<K, S> => {
   const out: Record<string, unknown> = { ...spec };
   for (const row of KIND_FIELDS[kind] as readonly FieldRow[]) {
     if (row.dflt === undefined) continue;
     if (out[row.name] === undefined) out[row.name] = defaultValue(row.dflt);
   }
-  return out as unknown as S & Defaulted<K>;
+  return out as unknown as WithDefaultsResult<K, S>;
 };

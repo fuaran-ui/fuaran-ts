@@ -1531,6 +1531,22 @@ export type BoxLayout =
  */
 export type BoxRole = EnumCase<'BoxRole'>;
 
+/**
+ * Phase 3180 (D81) — closed vocabulary of navigational / action keys a `Box`
+ * container can bind deterministically on the wire.
+ */
+export type BoxKey = EnumCase<'BoxKey'>;
+
+/**
+ * Phase 3180 (D81) — one bounded key-to-action binding attached to a `Box`
+ * container. Keys are unique per container (enforced on decode and in
+ * `preEmitValidate`).
+ */
+export interface KeyBinding<TMsg> {
+  readonly key: BoxKey;
+  readonly action: Action<TMsg>;
+}
+
 /** The unified container spec (Phase 390). Port of F# `BoxSpec`. */
 export interface BoxSpec<TMsg> extends IdlSpec<'Box', TMsg> {
   /** Optional container heading (the retired Card heading). Emitted only when set. */
@@ -2741,6 +2757,18 @@ export type FormFieldKind<TMsg> =
       readonly y: CurveScale;
       // The WHOLE knot list on every move.
       readonly onChange?: (value: readonly CurveKnot[]) => Action<TMsg>;
+    }
+  | {
+      // Phase 3180 (D81) — single-thumb bounded scalar slider (`<input type="range">`).
+      // Finite `min < max` and positive finite `step` (when present) are enforced at
+      // decode (`WRONG_TYPE`) and `preEmitValidate` (`FUARAN205`).
+      readonly kind: 'Slider';
+      readonly min: number;
+      readonly max: number;
+      readonly step?: number;
+      readonly unit?: string;
+      readonly value: Binding<number>;
+      readonly onChange?: (value: number) => Action<TMsg>;
     };
 
 /**
@@ -3366,6 +3394,7 @@ export interface RecordTypes<TMsg> {
   readonly FormField: FormField<TMsg>;
   readonly GuestChannel: GuestChannel;
   readonly InvokeArg: InvokeArg;
+  readonly KeyBinding: KeyBinding<TMsg>;
   readonly MapMarker: MapMarker;
   readonly MetricComparison: MetricComparison;
   readonly MarkdownCitation: MarkdownCitation;

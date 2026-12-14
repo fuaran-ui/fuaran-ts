@@ -131,6 +131,7 @@ describe('Phase 3179 (D80) client renderer — inline srcDoc Embed and scoped Bo
             role: 'Group',
             keepTogether: false,
             breakBefore: false,
+            keyBindings: [],
             themeScope: { '--evil': '1px', '--fuaran-ok': '#123456' },
           },
         },

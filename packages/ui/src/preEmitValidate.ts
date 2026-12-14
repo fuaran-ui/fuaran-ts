@@ -20,6 +20,8 @@ import type {
   Accessibility,
   AriaRole,
   Binding,
+  BoxKey,
+  FormFieldKind,
   InputKind,
   Node,
   TextSource,
@@ -487,6 +489,28 @@ export type PreEmitDefect =
       readonly nodeId: string;
       readonly property: string;
       readonly problem: 'invalid-property-name' | 'unsafe-css-value';
+    }
+  /** FUARAN204 (error, Phase 3180, D81) — Box `keyBindings` binds the same key more than once. */
+  | {
+      readonly code: 'DUPLICATE_BOX_KEY_BINDING';
+      readonly nodeId: string;
+      readonly key: BoxKey;
+    }
+  /** FUARAN205 (error, Phase 3180, D81) — Slider `min`/`max`/`step` bounds are invalid. */
+  | {
+      readonly code: 'SLIDER_INVALID_BOUNDS';
+      readonly nodeId: string;
+      readonly fieldId: string;
+      readonly reason: string;
+    }
+  /** FUARAN206 (warning, Phase 3180, D81) — Slider static value lies outside `[min, max]`. */
+  | {
+      readonly code: 'SLIDER_VALUE_OUT_OF_RANGE';
+      readonly nodeId: string;
+      readonly fieldId: string;
+      readonly value: number;
+      readonly min: number;
+      readonly max: number;
     };
 
 /**
@@ -543,6 +567,9 @@ export const PRE_EMIT_FUARAN_CODES = {
   EMBED_INLINE_PERMISSIONS_DISALLOWED: 'FUARAN201',
   EMBED_UNSAFE_SRCDOC: 'FUARAN202',
   UNSAFE_BOX_THEME_SCOPE: 'FUARAN203',
+  DUPLICATE_BOX_KEY_BINDING: 'FUARAN204',
+  SLIDER_INVALID_BOUNDS: 'FUARAN205',
+  SLIDER_VALUE_OUT_OF_RANGE: 'FUARAN206',
 } as const satisfies { readonly [K in PreEmitDefect['code']]: `FUARAN${string}` };
 
 /** A canonical pre-emit defect code this host raises (Phase 2418). */
@@ -1512,6 +1539,18 @@ function runPreEmit<TMsg>(
                 }
               }
             }
+            const seenKeys = new Set<BoxKey>();
+            for (const kb of layout.spec.keyBindings ?? []) {
+              if (seenKeys.has(kb.key)) {
+                defects.push({
+                  code: 'DUPLICATE_BOX_KEY_BINDING',
+                  nodeId: n.id,
+                  key: kb.key,
+                });
+              } else {
+                seenKeys.add(kb.key);
+              }
+            }
             layout.spec.children.forEach(walk);
             break;
           }
@@ -1602,9 +1641,52 @@ function runPreEmit<TMsg>(
         // Filter chips are exempt — a handler-free chip always writes its own
         // `$filters.<name>` (Phase 423).
         const input = k.input;
+        const checkSlider = (fieldId: string, fk: FormFieldKind<TMsg>): void => {
+          if (fk.kind !== 'Slider') return;
+          const boundsFinite = Number.isFinite(fk.min) && Number.isFinite(fk.max);
+          if (!boundsFinite) {
+            defects.push({
+              code: 'SLIDER_INVALID_BOUNDS',
+              nodeId: n.id,
+              fieldId,
+              reason: 'min and max must be finite numbers',
+            });
+          } else if (fk.min >= fk.max) {
+            defects.push({
+              code: 'SLIDER_INVALID_BOUNDS',
+              nodeId: n.id,
+              fieldId,
+              reason: 'min must be strictly less than max',
+            });
+          }
+          if (fk.step !== undefined && (!Number.isFinite(fk.step) || fk.step <= 0)) {
+            defects.push({
+              code: 'SLIDER_INVALID_BOUNDS',
+              nodeId: n.id,
+              fieldId,
+              reason: 'step must be a finite positive number',
+            });
+          }
+          if (
+            boundsFinite &&
+            fk.min < fk.max &&
+            fk.value.kind === 'Static' &&
+            (!Number.isFinite(fk.value.value) || fk.value.value < fk.min || fk.value.value > fk.max)
+          ) {
+            defects.push({
+              code: 'SLIDER_VALUE_OUT_OF_RANGE',
+              nodeId: n.id,
+              fieldId,
+              value: fk.value.value,
+              min: fk.min,
+              max: fk.max,
+            });
+          }
+        };
         if (input.kind === 'Form') {
           for (const field of input.spec.fields) {
             const fk = field.kind;
+            checkSlider(field.id, fk);
             // Every form-field kind carries one change handler, `onChange`
             // (Phase 2177 — Checkbox and Toggle included).
             if (fk.onChange === undefined && !isWriteBackTarget(fk.value)) {
@@ -1614,6 +1696,10 @@ function runPreEmit<TMsg>(
                 control: `FormField(${field.id})`,
               });
             }
+          }
+        } else if (input.kind === 'Filters') {
+          for (const chip of input.specs) {
+            checkSlider(chip.name, chip.field);
           }
         } else if (input.kind === 'Select') {
           const spec = input.spec;

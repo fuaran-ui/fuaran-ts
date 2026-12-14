@@ -40,6 +40,7 @@ import type {
   ApiEndpoint,
   Binding,
   BindingContext,
+  BoxKey,
   BoxLayout,
   BoxRole,
   CalloutSpec,
@@ -88,6 +89,7 @@ import type {
   HoleDecl,
   IconSpec,
   JsonValue,
+  KeyBinding,
   MetricSpec,
   LocalBinding,
   LocaleSource,
@@ -934,6 +936,25 @@ export const formFieldKind = {
   ): FormFieldKind<TMsg> {
     return { kind: 'RangedNumber', value, onChange, constraints: { step } };
   },
+  /** Phase 3180 (D81) — single-thumb bounded scalar slider. */
+  slider<TMsg>(
+    min: number,
+    max: number,
+    onChange: (value: number) => Action<TMsg>,
+    value: Binding<number>,
+    step?: number,
+    unit?: string,
+  ): FormFieldKind<TMsg> {
+    return {
+      kind: 'Slider',
+      min,
+      max,
+      onChange,
+      value,
+      ...(step !== undefined ? { step } : {}),
+      ...(unit !== undefined ? { unit } : {}),
+    };
+  },
   segmentedChoice<TMsg>(
     options: Binding<readonly SelectOption[]>,
     value: Binding<string | undefined>,
@@ -1086,6 +1107,23 @@ export const formFieldKind = {
   ): FormFieldKind<TMsg> {
     return { kind: 'RangedNumber', value, constraints: constraints ?? {} };
   },
+  /** Handler-free `Slider` (Phase 3180, D81) — writes the numeric value back to the value slot. */
+  sliderDeclarative<TMsg>(
+    min: number,
+    max: number,
+    value: Binding<number>,
+    step?: number,
+    unit?: string,
+  ): FormFieldKind<TMsg> {
+    return {
+      kind: 'Slider',
+      min,
+      max,
+      value,
+      ...(step !== undefined ? { step } : {}),
+      ...(unit !== undefined ? { unit } : {}),
+    };
+  },
   /** Handler-free `SegmentedChoice` — writes the chosen option back to the value slot. */
   segmentedChoiceDeclarative<TMsg>(
     options: Binding<readonly SelectOption[]>,
@@ -1225,6 +1263,23 @@ export const filterField = {
   /** Dual-thumb range chip bound to its own filter key. */
   range<TMsg>(name: string): FormFieldKind<TMsg> {
     return { kind: 'Range', value: { kind: 'Filter', name } };
+  },
+  /** Single-thumb slider chip bound to its own filter key (Phase 3180, D81). */
+  slider<TMsg>(
+    name: string,
+    min: number,
+    max: number,
+    step?: number,
+    unit?: string,
+  ): FormFieldKind<TMsg> {
+    return {
+      kind: 'Slider',
+      min,
+      max,
+      ...(step !== undefined ? { step } : {}),
+      ...(unit !== undefined ? { unit } : {}),
+      value: { kind: 'Filter', name },
+    };
   },
   /** Date-time-range chip bound to its own filter key (Phase 725; `dateRange` until Phase 1811). */
   dateTimeRange<TMsg>(name: string, variant: DateTimeVariant = 'Date'): FormFieldKind<TMsg> {
@@ -1615,6 +1670,7 @@ export interface ScrollAreaOptions<TMsg> {
   readonly children?: readonly Node<TMsg>[];
   readonly maxHeight?: number;
   readonly maxWidth?: number;
+  readonly followEnd?: boolean;
 }
 
 export interface SparklineOptions {
@@ -2268,12 +2324,13 @@ export const fuaran = {
       kind: 'Layout',
       layout: {
         kind: 'ScrollArea',
-        spec: {
+        spec: withDefaults('ScrollArea', {
           orientation: o.orientation ?? 'Vertical',
           children: o.children ?? [],
           ...(o.maxHeight !== undefined ? { maxHeight: o.maxHeight } : {}),
           ...(o.maxWidth !== undefined ? { maxWidth: o.maxWidth } : {}),
-        },
+          ...(o.followEnd !== undefined ? { followEnd: o.followEnd } : {}),
+        }),
       },
     });
   },
@@ -2678,6 +2735,20 @@ export const fuaran = {
         layout: {
           kind: 'Box',
           spec: { ...target.kind.layout.spec, themeScope: { ...overrides } },
+        },
+      },
+    };
+  },
+  /** Phase 3180 (D81) — attach bounded keyboard action bindings to a `Box` node. */
+  withKeyBindings<TMsg>(bindings: readonly KeyBinding<TMsg>[], target: Node<TMsg>): Node<TMsg> {
+    if (target.kind.kind !== 'Layout' || target.kind.layout.kind !== 'Box') return target;
+    return {
+      ...target,
+      kind: {
+        kind: 'Layout',
+        layout: {
+          kind: 'Box',
+          spec: { ...target.kind.layout.spec, keyBindings: [...bindings] },
         },
       },
     };

@@ -503,6 +503,11 @@ const updateField = (
         if (field === 'Role') {
           return patch(coerce.boxRole(value), (x) => lay({ kind: 'Box', spec: { ...s, role: x } }));
         }
+        if (field === 'KeyBindings') {
+          return patch(coerce.keyBindings(value), (x) =>
+            lay({ kind: 'Box', spec: { ...s, keyBindings: x } }),
+          );
+        }
         if (field === 'Children') return { tag: 'notSupported' };
         return { tag: 'unknownField' };
       }
@@ -572,6 +577,19 @@ const updateField = (
           case 'DefaultOpen':
             return patch(coerce.bool(value), (x) =>
               lay({ kind: 'Disclosure', spec: { ...s, defaultOpen: x } }),
+            );
+          case 'Children':
+            return { tag: 'notSupported' };
+          default:
+            return { tag: 'unknownField' };
+        }
+      }
+      case 'ScrollArea': {
+        const s = l.spec;
+        switch (field) {
+          case 'FollowEnd':
+            return patch(coerce.bool(value), (x) =>
+              lay({ kind: 'ScrollArea', spec: { ...s, followEnd: x } }),
             );
           case 'Children':
             return { tag: 'notSupported' };

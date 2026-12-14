@@ -86,6 +86,7 @@ import type {
   KeptMember,
   KeptMembers,
   KeptPathSegment,
+  KeyBinding,
   LayoutKind,
   LocalFlushTrigger,
   MapMarker,
@@ -1315,6 +1316,7 @@ const encDialect = (() => {
         FilterSpec: filterSpec as Enc,
         FormField: formField as Enc,
         GuestChannel: guestChannel as Enc,
+        KeyBinding: keyBinding as Enc,
         MapMarker: mapMarker as Enc,
         MetricComparison: metricComparison as Enc,
         MarkdownCitation: markdownCitation as Enc,
@@ -1885,6 +1887,17 @@ const formFieldKind = (autoBind: ControlAutoBind, k: FormFieldKind<unknown>): st
       if (k.constraints.step !== undefined) fields.push(['step', num(k.constraints.step)]);
       return caseObj('RangedNumber', fields);
     }
+    case 'Slider': {
+      const fields: Field[] = [
+        ...handlerField('onChange', k.onChange),
+        ['min', num(k.min)],
+        ['max', num(k.max)],
+        ...valueField(k.value, controlValueDefaults.number, (v) => binding(v)),
+      ];
+      if (k.step !== undefined) fields.push(['step', num(k.step)]);
+      if (k.unit !== undefined) fields.push(['unit', str(k.unit)]);
+      return caseObj('Slider', fields);
+    }
     case 'SegmentedChoice':
       // Phase 2300 — `orientation` is omitted at its declared default
       // `Horizontal`; the decoder restores it.
@@ -2406,6 +2419,12 @@ const boxLayout = (l: BoxLayout): string => {
       return assertNever(l);
   }
 };
+
+const keyBinding = (kb: KeyBinding<unknown>): string =>
+  jObject([
+    ['action', action(kb.action)],
+    ['key', str(kb.key)],
+  ]);
 
 const boxSpec = specEncoder('Box');
 

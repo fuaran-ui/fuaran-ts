@@ -646,6 +646,20 @@ const renderLayout = (
         styleAttrs = flex.styleAttrs;
       }
 
+      const mergedStyleAttrs: Attr[] =
+        themeCsp.styleAttrs.length > 0 && styleAttrs.length > 0
+          ? [['style', `${themeCsp.styleAttrs[0]![1]};${styleAttrs[0]![1]}`]]
+          : ([...themeCsp.styleAttrs, ...styleAttrs] as Attr[]);
+
+      const keyBindings = spec.keyBindings ?? [];
+      const keyAttrs: Attr[] =
+        keyBindings.length > 0
+          ? [
+              ['tabindex', 0],
+              ['data-fuaran-key-bindings', keyBindings.map((kb) => kb.key).join(',')],
+            ]
+          : [];
+
       if (spec.heading !== undefined) {
         const header = textEl(
           'header',
@@ -665,6 +679,7 @@ const renderLayout = (
           roleTag,
           [
             ['class', `${roleClass}${themeCsp.classSuffix}${brk}`],
+            ...keyAttrs,
             ...themeCsp.styleAttrs,
             ...(themeRefusalAttrs as Attr[]),
           ],
@@ -672,15 +687,11 @@ const renderLayout = (
         );
       }
 
-      const mergedStyleAttrs: Attr[] =
-        themeCsp.styleAttrs.length > 0 && styleAttrs.length > 0
-          ? [['style', `${themeCsp.styleAttrs[0]![1]};${styleAttrs[0]![1]}`]]
-          : ([...themeCsp.styleAttrs, ...styleAttrs] as Attr[]);
-
       return el(
         roleTag,
         [
           ['class', `${roleClass} ${layoutClass}${themeCsp.classSuffix}${siteClass}${brk}`],
+          ...keyAttrs,
           ...mergedStyleAttrs,
           ...refusalAttrs,
           ...(themeRefusalAttrs as Attr[]),
@@ -871,6 +882,7 @@ const renderLayout = (
       const attrs: Attr[] = [
         ['class', `${axisClass}${scroll.classSuffix}`],
         ['tabindex', 0],
+        ...(layout.spec.followEnd === true ? [['data-fuaran-follow-end', 'true'] as Attr] : []),
         ...scroll.styleAttrs,
       ];
       return el('div', attrs, renderChildren(ctx, layout.spec.children));
@@ -2204,13 +2216,20 @@ const renderFormControl = (
   switch (k.kind) {
     case 'Text': {
       const current = String(tryResolve(ctx.sources, k.value) ?? '');
+      const inputType = field.rule?.format ?? 'text';
       return voidEl('input', [
         ['class', 'fuaran-form-input'],
         // `rule.format` chooses the input TYPE — the accepted set's HTML
         // projection, not a second declaration of the same thing.
-        ['type', field.rule?.format ?? 'text'],
+        ['type', inputType],
         ...identAttrs,
         ['required', field.required],
+        ...(inputType === 'password'
+          ? ([
+              ['autocomplete', 'off'],
+              ['spellcheck', 'false'],
+            ] as Attr[])
+          : []),
         ...ruleAttrs(field.rule, true),
         ['value', current],
       ]);
@@ -2239,6 +2258,36 @@ const renderFormControl = (
       if (k.constraints.min !== undefined) attrs.push(['min', k.constraints.min]);
       if (k.constraints.max !== undefined) attrs.push(['max', k.constraints.max]);
       if (k.constraints.step !== undefined) attrs.push(['step', k.constraints.step]);
+      return voidEl('input', attrs);
+    }
+    case 'Slider': {
+      const raw = tryResolve(ctx.sources, k.value) ?? k.min;
+      const clamped = !Number.isFinite(raw) ? k.min : Math.min(k.max, Math.max(k.min, raw));
+      const attrs: Attr[] = [
+        [
+          'class',
+          filterName !== undefined
+            ? 'fuaran-filter-input fuaran-field-slider'
+            : 'fuaran-field-slider',
+        ],
+        ['type', 'range'],
+        ...identAttrs,
+        ...(filterName === undefined ? [['required', field.required] as Attr] : []),
+        ['min', k.min],
+        ['max', k.max],
+      ];
+      if (k.step !== undefined) attrs.push(['step', k.step]);
+      attrs.push(['aria-valuemin', k.min]);
+      attrs.push(['aria-valuemax', k.max]);
+      attrs.push(['aria-valuenow', clamped]);
+      if (k.unit !== undefined && k.unit.trim() !== '') {
+        attrs.push(['aria-valuetext', `${clamped} ${k.unit}`]);
+        attrs.push(['data-fuaran-slider-unit', k.unit]);
+      }
+      if (filterName === undefined) {
+        attrs.push(...ruleAttrs(field.rule, true));
+      }
+      attrs.push(['value', String(clamped)]);
       return voidEl('input', attrs);
     }
     case 'Range': {

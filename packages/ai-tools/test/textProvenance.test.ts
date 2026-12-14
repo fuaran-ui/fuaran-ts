@@ -60,6 +60,7 @@ const box = (
         role: 'Section',
         keepTogether: false,
         breakBefore: false,
+        keyBindings: [],
         children,
         ...(headingText !== undefined ? { heading: headingText } : {}),
       },

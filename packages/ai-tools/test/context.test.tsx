@@ -25,6 +25,7 @@ const tree: Node<unknown> = {
         role: 'Section',
         keepTogether: false,
         breakBefore: false,
+        keyBindings: [],
         children: [
           {
             id: nid('rev'),

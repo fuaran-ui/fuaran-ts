@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = '9f5d67695ae073aaafd4907f905d9ebaeca29a11d056058602e21c4ab982efec';
+export const IDL_SHA256 = '1b7b15be5e13c2b421ef05730d90ba8b3fbbb3f0347fe479cf74ca057917f23b';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -30,6 +30,11 @@ const T_enum_BoxRole = { $type: 'enum', name: 'BoxRole' } as const satisfies Idl
 const T_bool = { $type: 'bool' } as const satisfies IdlType;
 const T_str = { $type: 'str' } as const satisfies IdlType;
 const T_map_str = { $type: 'map', values: T_str } as const satisfies IdlType;
+const T_record_KeyBinding = { $type: 'record', name: 'KeyBinding' } as const satisfies IdlType;
+const T_list_record_KeyBinding = {
+  $type: 'list',
+  of: T_record_KeyBinding,
+} as const satisfies IdlType;
 const T_union_Action = { $type: 'union', name: 'Action', args: [] } as const satisfies IdlType;
 const T_fn = { $type: 'fn', wire: '<closure>' } as const satisfies IdlType;
 const T_union_Binding_bool = {
@@ -307,6 +312,7 @@ const T_enum_ChannelDirection = {
   $type: 'enum',
   name: 'ChannelDirection',
 } as const satisfies IdlType;
+const T_enum_BoxKey = { $type: 'enum', name: 'BoxKey' } as const satisfies IdlType;
 const T_enum_Appearance = { $type: 'enum', name: 'Appearance' } as const satisfies IdlType;
 const T_enum_TextDirection = { $type: 'enum', name: 'TextDirection' } as const satisfies IdlType;
 const T_enum_StyleRole = { $type: 'enum', name: 'StyleRole' } as const satisfies IdlType;
@@ -451,6 +457,7 @@ const T_record_SemanticStyle = {
 /** Every bare-string enum's cases, as the wire spells them, in IDL order. */
 export const ENUM_CASES = {
   Appearance: ['Auto', 'Plain', 'Subtle', 'Outline', 'Solid'],
+  BoxKey: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Escape', 'Home', 'End'],
   BoxRole: ['Group', 'Section', 'Main', 'Navigation', 'Aside', 'Header', 'Footer'],
   CaptureSource: ['Camera', 'Microphone'],
   ChannelDirection: ['OutOnly', 'TwoWay'],
@@ -502,7 +509,7 @@ export const ENUM_CASES = {
   SurfaceRole: ['Auto', 'Canvas', 'Region', 'Sunken', 'Chrome', 'Overlay'],
   TextAnchor: ['Start', 'Middle', 'End'],
   TextDirection: ['auto', 'ltr', 'rtl'],
-  TextFormat: ['email', 'url', 'tel'],
+  TextFormat: ['email', 'url', 'tel', 'password'],
   TimeGrain: ['Second', 'Minute', 'Hour', 'Day'],
   TimeStyle: ['Short', 'Medium', 'Long', 'Full'],
   ToneVariant: ['Default', 'Subdued', 'Brand', 'Success', 'Warning', 'Critical', 'Info'],
@@ -681,6 +688,12 @@ export const KIND_FIELDS = {
       dflt: { $type: 'bool', value: false },
     },
     { name: 'themeScope', opt: 'optional', type: T_map_str },
+    {
+      name: 'keyBindings',
+      opt: 'omitDefault',
+      type: T_list_record_KeyBinding,
+      dflt: { $type: 'list', items: [] },
+    },
   ],
   Button: [
     { name: 'label', opt: 'required', type: T_union_TextSource },
@@ -1065,6 +1078,7 @@ export const KIND_FIELDS = {
     { name: 'orientation', opt: 'required', type: T_enum_ScrollOrientation },
     { name: 'maxHeight', opt: 'optional', type: T_int },
     { name: 'maxWidth', opt: 'optional', type: T_int },
+    { name: 'followEnd', opt: 'omitDefault', type: T_bool, dflt: { $type: 'bool', value: false } },
   ],
   Select: [
     { name: 'label', opt: 'required', type: T_union_TextSource },
@@ -1333,6 +1347,10 @@ export const RECORD_FIELDS = {
   InvokeArg: [
     { name: 'addr', opt: 'required', type: T_str },
     { name: 'value', opt: 'required', type: T_str },
+  ],
+  KeyBinding: [
+    { name: 'action', opt: 'required', type: T_union_Action },
+    { name: 'key', opt: 'required', type: T_enum_BoxKey },
   ],
   MapMarker: [
     { name: 'label', opt: 'required', type: T_union_TextSource },
@@ -1880,6 +1898,14 @@ export const UNION_CASES = {
       { name: 'value', opt: 'optional', type: T_hosted },
       { name: 'x', opt: 'required', type: T_record_RangePair },
       { name: 'y', opt: 'required', type: T_record_RangePair },
+    ],
+    Slider: [
+      { name: 'max', opt: 'required', type: T_float },
+      { name: 'min', opt: 'required', type: T_float },
+      { name: 'onChange', opt: 'optional', type: T_fn },
+      { name: 'step', opt: 'optional', type: T_float },
+      { name: 'unit', opt: 'optional', type: T_str },
+      { name: 'value', opt: 'optional', type: T_hosted },
     ],
   },
   Format: {

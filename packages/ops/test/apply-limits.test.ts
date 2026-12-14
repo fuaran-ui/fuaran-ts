@@ -37,6 +37,7 @@ const box = (id: string, children: readonly Node<unknown>[]): Node<unknown> => (
         role: 'Group',
         keepTogether: false,
         breakBefore: false,
+        keyBindings: [],
         children,
       },
     },

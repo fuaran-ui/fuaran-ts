@@ -56,6 +56,7 @@ const root = (child: Node<unknown>): Node<unknown> => ({
         role: 'Section',
         keepTogether: false,
         breakBefore: false,
+        keyBindings: [],
         children: [child],
       },
     },
