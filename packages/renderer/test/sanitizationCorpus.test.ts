@@ -69,20 +69,31 @@ const loadGroups = (): Group[] => {
 
 const groups = loadGroups();
 
+const COLOUR_GROUPS = new Set([
+  'surfaces',
+  'tones',
+  'toneStates',
+  'charts',
+  'accent',
+  'codeSyntax',
+]);
+
 /**
  * Phase 3029 — the default theme with `payload` in every slot `target` names. A
- * colour is a string under `tones`; every other string is a dimension; numbers
- * stay as they are. Walked rather than named field by field, so a slot added to
- * `Theme` later is substituted here unchanged.
+ * colour is a string under a colour group (`surfaces`, `tones`, `toneStates`,
+ * `charts`, `accent`, `codeSyntax`); every other string is a dimension/CSS token;
+ * numbers stay as they are. Walked rather than named field by field, so a slot
+ * added to `Theme` later is substituted here unchanged.
  */
 const themeWith = (target: string, payload: string): Theme => {
   const colours = target === 'colour' || target === 'every-slot';
   const lengths = target === 'length' || target === 'every-slot';
-  const rewrite = (node: unknown, inTones: boolean): unknown => {
-    if (typeof node === 'string') return (inTones ? colours : lengths) ? payload : node;
+  const rewrite = (node: unknown, inColours: boolean): unknown => {
+    if (typeof node === 'string') return (inColours ? colours : lengths) ? payload : node;
+    if (Array.isArray(node)) return node.map((item) => rewrite(item, inColours));
     if (node !== null && typeof node === 'object') {
       return Object.fromEntries(
-        Object.entries(node).map(([k, v]) => [k, rewrite(v, inTones || k === 'tones')]),
+        Object.entries(node).map(([k, v]) => [k, rewrite(v, inColours || COLOUR_GROUPS.has(k))]),
       );
     }
     return node;

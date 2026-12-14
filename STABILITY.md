@@ -3327,6 +3327,11 @@ _Unreleased: rides the standing untagged draft versions; no `package.json` versi
   - `@fuaran-ui/renderer` and `@fuaran-ui/renderer-server`: render `TextFormat.password` with `type="password"`, `autocomplete="off"`, `spellcheck="false"`; render `Box.keyBindings` with `tabindex="0"`, `data-fuaran-key-bindings`, client `onKeyDown` routing through `canDispatch` with editable-target suppression except `Escape`; render `ScrollArea.followEnd` with `data-fuaran-follow-end="true"` and 24px sticky auto-scroll effect; and render `Slider` `<input type="range">` with clamped value, `aria-value*`, and optional `aria-valuetext` / `data-fuaran-slider-unit`.
   - `@fuaran-ui/conformance`: updates bundled corpus snapshot (`2c53529`) and `validator-coverage.json` (`FUARAN204`–`FUARAN206`).
 
+### Unreleased — `@fuaran-ui/renderer` (Phase 3161; breaking `Theme` widening)
+
+- **191-variable `:root` bijection, orthogonal `Appearance` × `Tone` / `Weight` / `Emphasis` rules, and 5-layer runtime state CSS (`fuaran#3161`, breaking `Theme` interface widening):**
+  - `@fuaran-ui/renderer`: widens `Theme` (`Surfaces`, `ToneStops`, `ToneStateStops`, `ToneStates`, `Fonts`, `FocusRing`, `AccentTokens`, `CodeSyntaxTokens`, `ControlHeights`, `Measure`, `Gutter`, `SectionAutoTokens`; retiring `Interaction` / `ToneStateMatrix`), aligns `defaultTheme` and `themeToCssVariables` to the exact 191-variable `:root` bijection emitted by `Fuaran.UI.ColourDesigner` and `fuaran-reference.css` (keeps tolerant `themeFromJson` decoding for legacy themes), and ships byte-synced `packages/renderer/css/fuaran.css` containing the widened `:root` block, 7-tone `Appearance` rules, `.fuaran-weight-*`/`.fuaran-emphasis-*` rules, and 5-layer orthogonal runtime state cascade preserving `--fuaran-selection-bg` and `--fuaran-selection-indicator` under selected+hovered and selected+disabled controls. **Breaking** for callers constructing full `Theme` literals (use `themeWith(overrides)`).
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.
