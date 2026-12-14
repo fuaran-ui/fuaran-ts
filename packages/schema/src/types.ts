@@ -1552,6 +1552,11 @@ export interface BoxSpec<TMsg> extends IdlSpec<'Box', TMsg> {
    * the next one.
    */
   readonly breakBefore: boolean;
+  /**
+   * Phase 3179 (D80) — optional container-scoped `--fuaran-*` CSS custom-property
+   * overrides inherited by descendants of this box without leaking outside.
+   */
+  readonly themeScope?: Readonly<Record<string, string>>;
 }
 
 // ── Author-facing container spec records — retained as smart-ctor inputs
@@ -2011,16 +2016,23 @@ export interface TreeItem {
  */
 export interface EmbedSpec extends IdlSpec<'Embed'> {
   /**
-   * The document to embed. Routed at RENDER time through the `embed` egress
-   * class, which admits `https` and nothing else — not `http`, and not a
-   * schemeless relative reference either, because a same-origin frame is
-   * exactly where `AllowSameOrigin` plus `AllowScripts` lets the framed
-   * document remove its own sandbox. A refused source omits the attribute.
+   * The external document to embed (mutually exclusive with `srcDoc`). Routed
+   * at RENDER time through the `embed` egress class, which admits `https` and
+   * nothing else — not `http`, and not a schemeless relative reference either,
+   * because a same-origin frame is exactly where `AllowSameOrigin` plus
+   * `AllowScripts` lets the framed document remove its own sandbox. A refused
+   * source omits the attribute.
    *
    * The DECODER does not inspect this string: as everywhere else in §19, a
    * document naming a URL the floor refuses is still a valid wire document.
    */
-  readonly src: Binding<string>;
+  readonly src?: Binding<string>;
+  /**
+   * Inline HTML document rendered via `<iframe sandbox="" srcdoc="...">`
+   * (Phase 3179, D80). Mutually exclusive with `src` and incompatible with
+   * non-empty `permissions`.
+   */
+  readonly srcDoc?: string;
   /**
    * The frame's accessible name, emitted as `title`. Mandatory, on
    * `MediaSpec.label`'s argument one kind over: a frame is a focus container a

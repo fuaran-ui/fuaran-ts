@@ -65,6 +65,11 @@ exports[`fixture-corpus — decode + render every node fixture > box-break-befor
 </div></div></div></div>"
 `;
 
+exports[`fixture-corpus — decode + render every node fixture > box-headed-theme-scope-1.json matches its rendered-output snapshot 1`] = `
+"<div id="box-headed-theme-scope-1" data-fuaran-node-id="box-headed-theme-scope-1" class="fuaran-kind-stack fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal"><section class="fuaran-box-section" style="--fuaran-color-primary:#7c3aed"><header class="fuaran-card-heading">Partner Brand Panel</header><div class="fuaran-card-body fuaran-layout-stack fuaran-stack-vertical"><div id="box-headed-theme-scope-child-1" data-fuaran-node-id="box-headed-theme-scope-child-1" class="fuaran-kind-markdown fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal"><div class="fuaran-markdown"><p>Scoped headed body</p>
+</div></div></div></section></div>"
+`;
+
 exports[`fixture-corpus — decode + render every node fixture > box-keep-together-1.json matches its rendered-output snapshot 1`] = `
 "<div id="box-keep-together-1" data-fuaran-node-id="box-keep-together-1" class="fuaran-kind-stack fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal"><section class="fuaran-box-section fuaran-break-inside-avoid"><header class="fuaran-card-heading">Totals</header><div class="fuaran-card-body fuaran-layout-stack fuaran-stack-vertical"><div id="box-keep-together-net-1" data-fuaran-node-id="box-keep-together-net-1" class="fuaran-kind-markdown fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal"><div class="fuaran-markdown"><p>Net 1,200.00</p>
 </div></div><div id="box-keep-together-vat-1" data-fuaran-node-id="box-keep-together-vat-1" class="fuaran-kind-markdown fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal"><div class="fuaran-markdown"><p>VAT 240.00</p>
@@ -79,6 +84,11 @@ exports[`fixture-corpus — decode + render every node fixture > box-landmarks-1
 </div></div></div></section></div><div id="box-landmarks-aside" data-fuaran-node-id="box-landmarks-aside" class="fuaran-kind-stack fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal"><aside class="fuaran-box-aside fuaran-layout-stack fuaran-stack-vertical"><div id="lm-a-text" data-fuaran-node-id="lm-a-text" class="fuaran-kind-markdown fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal"><div class="fuaran-markdown"><p>Sidebar</p>
 </div></div></aside></div><div id="box-landmarks-footer" data-fuaran-node-id="box-landmarks-footer" class="fuaran-kind-stack fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal"><footer class="fuaran-box-footer fuaran-layout-stack fuaran-stack-vertical"><div id="lm-f-text" data-fuaran-node-id="lm-f-text" class="fuaran-kind-markdown fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal"><div class="fuaran-markdown"><p>Footnotes</p>
 </div></div></footer></div></main></div>"
+`;
+
+exports[`fixture-corpus — decode + render every node fixture > box-theme-scope-1.json matches its rendered-output snapshot 1`] = `
+"<div id="box-theme-scope-1" data-fuaran-node-id="box-theme-scope-1" class="fuaran-kind-stack fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal"><div class="fuaran-box-group fuaran-layout-stack fuaran-stack-vertical" style="--fuaran-color-primary:#0f766e;--fuaran-surface-bg:#f8fafc;gap:12px"><div id="box-theme-scope-child-1" data-fuaran-node-id="box-theme-scope-child-1" class="fuaran-kind-markdown fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal"><div class="fuaran-markdown"><p>Scoped container body</p>
+</div></div></div></div>"
 `;
 
 exports[`fixture-corpus — decode + render every node fixture > btn-1.json matches its rendered-output snapshot 1`] = `"<div id="btn-1" data-fuaran-node-id="btn-1" class="fuaran-kind-button fuaran-node fuaran-tone-brand fuaran-weight-standard fuaran-emphasis-normal fuaran-appearance-solid"><button class="fuaran-button fuaran-button-primary"><span class="fuaran-icon fuaran-button-icon" data-icon="refresh" aria-hidden="true"></span>Refresh</button></div>"`;
@@ -192,6 +202,10 @@ exports[`fixture-corpus — decode + render every node fixture > drawing-tipped-
 exports[`fixture-corpus — decode + render every node fixture > embed-1.json matches its rendered-output snapshot 1`] = `"<div id="embed-1" data-fuaran-node-id="embed-1" class="fuaran-kind-display fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal"><iframe class="fuaran-embed" title="Harbour restoration, part two" sandbox="" loading="lazy" referrerPolicy="strict-origin-when-cross-origin" src="https://player.example/embed/harbour"></iframe></div>"`;
 
 exports[`fixture-corpus — decode + render every node fixture > embed-aspect-1.json matches its rendered-output snapshot 1`] = `"<div id="embed-aspect-1" data-fuaran-node-id="embed-aspect-1" class="fuaran-kind-display fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal"><iframe class="fuaran-embed fuaran-embed-aspect-sixteen-nine" title="Harbour restoration, part two" sandbox="" loading="lazy" referrerPolicy="strict-origin-when-cross-origin" src="https://player.example/embed/harbour"></iframe></div>"`;
+
+exports[`fixture-corpus — decode + render every node fixture > embed-inline-1.json matches its rendered-output snapshot 1`] = `"<div id="embed-inline-1" data-fuaran-node-id="embed-inline-1" class="fuaran-kind-display fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal"><iframe class="fuaran-embed" title="Quarterly briefing" sandbox="" loading="lazy" referrerPolicy="strict-origin-when-cross-origin" srcDoc="&lt;p&gt;Inline briefing&lt;/p&gt;"></iframe></div>"`;
+
+exports[`fixture-corpus — decode + render every node fixture > embed-inline-aspect-1.json matches its rendered-output snapshot 1`] = `"<div id="embed-inline-aspect-1" data-fuaran-node-id="embed-inline-aspect-1" class="fuaran-kind-display fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal"><iframe class="fuaran-embed fuaran-embed-aspect-sixteen-nine" title="Embedded summary report" sandbox="" loading="lazy" referrerPolicy="strict-origin-when-cross-origin" srcDoc="&lt;h1&gt;Report&lt;/h1&gt;&lt;p&gt;Ready.&lt;/p&gt;"></iframe></div>"`;
 
 exports[`fixture-corpus — decode + render every node fixture > embed-permissions-1.json matches its rendered-output snapshot 1`] = `"<div id="embed-permissions-1" data-fuaran-node-id="embed-permissions-1" class="fuaran-kind-display fuaran-node fuaran-tone-default fuaran-weight-standard fuaran-emphasis-normal"><iframe class="fuaran-embed" title="Harbour restoration, part two" sandbox="" loading="lazy" referrerPolicy="strict-origin-when-cross-origin" src="https://player.example/embed/harbour" allow="fullscreen"></iframe></div>"`;
 

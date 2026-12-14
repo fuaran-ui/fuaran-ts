@@ -34,7 +34,14 @@ import type {
   GridSpec,
   Result,
 } from '@fuaran-ui/schema';
-import { MAX_DRAWING_HANDLES, defaults, isTimestampType } from '@fuaran-ui/schema';
+import {
+  MAX_DRAWING_HANDLES,
+  defaults,
+  findSrcDocUnsafeReason,
+  isFuaranCustomPropertyName,
+  isSafeThemeScopeValue,
+  isTimestampType,
+} from '@fuaran-ui/schema';
 
 import {
   ofPipeline,
@@ -456,6 +463,30 @@ export type PreEmitDefect =
       readonly nodeId: string;
       readonly conflictKind: 'nested' | 'duplicate';
       readonly conflictingLandmarkId: string;
+    }
+  /** FUARAN200 (error, Phase 3179, D80) — Embed carries both `src` and `srcDoc`, or neither. */
+  | {
+      readonly code: 'EMBED_SOURCE_SHAPE';
+      readonly nodeId: string;
+      readonly sourceKind: 'both-set' | 'neither-set';
+    }
+  /** FUARAN201 (error, Phase 3179, D80) — inline `srcDoc` Embed carries non-empty `permissions`. */
+  | {
+      readonly code: 'EMBED_INLINE_PERMISSIONS_DISALLOWED';
+      readonly nodeId: string;
+    }
+  /** FUARAN202 (error, Phase 3179, D80) — inline `srcDoc` Embed contains disallowed active HTML. */
+  | {
+      readonly code: 'EMBED_UNSAFE_SRCDOC';
+      readonly nodeId: string;
+      readonly construct: 'script-element' | 'inline-event-handler' | 'script-protocol';
+    }
+  /** FUARAN203 (error, Phase 3179, D80) — Box `themeScope` carries invalid key or unsafe CSS token value. */
+  | {
+      readonly code: 'UNSAFE_BOX_THEME_SCOPE';
+      readonly nodeId: string;
+      readonly property: string;
+      readonly problem: 'invalid-property-name' | 'unsafe-css-value';
     };
 
 /**
@@ -508,6 +539,10 @@ export const PRE_EMIT_FUARAN_CODES = {
   DRAWING_HANDLE_DUPLICATE_STATE_KEY: 'FUARAN197',
   DRAWING_HANDLES_VIEWBOX_DEGENERATE: 'FUARAN198',
   MAIN_LANDMARK_DUPLICATE_OR_NESTED: 'FUARAN199',
+  EMBED_SOURCE_SHAPE: 'FUARAN200',
+  EMBED_INLINE_PERMISSIONS_DISALLOWED: 'FUARAN201',
+  EMBED_UNSAFE_SRCDOC: 'FUARAN202',
+  UNSAFE_BOX_THEME_SCOPE: 'FUARAN203',
 } as const satisfies { readonly [K in PreEmitDefect['code']]: `FUARAN${string}` };
 
 /** A canonical pre-emit defect code this host raises (Phase 2418). */
@@ -1455,7 +1490,31 @@ function runPreEmit<TMsg>(
             spec.children.forEach(walk);
             break;
           }
-          case 'Box':
+          case 'Box': {
+            const themeScope = layout.spec.themeScope;
+            if (themeScope !== undefined) {
+              for (const property of Object.keys(themeScope).sort()) {
+                const value = themeScope[property]!;
+                if (!isFuaranCustomPropertyName(property)) {
+                  defects.push({
+                    code: 'UNSAFE_BOX_THEME_SCOPE',
+                    nodeId: n.id,
+                    property,
+                    problem: 'invalid-property-name',
+                  });
+                } else if (!isSafeThemeScopeValue(value)) {
+                  defects.push({
+                    code: 'UNSAFE_BOX_THEME_SCOPE',
+                    nodeId: n.id,
+                    property,
+                    problem: 'unsafe-css-value',
+                  });
+                }
+              }
+            }
+            layout.spec.children.forEach(walk);
+            break;
+          }
           case 'SplitPanel':
           case 'Stepper':
           case 'SummaryList':
@@ -1470,6 +1529,44 @@ function runPreEmit<TMsg>(
         if (k.display.kind === 'Drawing') {
           checkDrawingManipulation(n.id, k.display.spec);
           checkDrawingHandles(n.id, k.display.spec);
+        } else if (k.display.kind === 'Embed') {
+          const spec = k.display.spec;
+          const hasSrc = spec.src !== undefined;
+          const hasSrcDoc = spec.srcDoc !== undefined;
+          if (hasSrc && hasSrcDoc) {
+            defects.push({
+              code: 'EMBED_SOURCE_SHAPE',
+              nodeId: n.id,
+              sourceKind: 'both-set',
+            });
+          } else if (!hasSrc && !hasSrcDoc) {
+            defects.push({
+              code: 'EMBED_SOURCE_SHAPE',
+              nodeId: n.id,
+              sourceKind: 'neither-set',
+            });
+          }
+          if (spec.srcDoc !== undefined) {
+            if (spec.permissions.length > 0) {
+              defects.push({
+                code: 'EMBED_INLINE_PERMISSIONS_DISALLOWED',
+                nodeId: n.id,
+              });
+            }
+            const unsafeReason = findSrcDocUnsafeReason(spec.srcDoc);
+            if (unsafeReason !== undefined) {
+              const construct = unsafeReason.includes('<script>')
+                ? 'script-element'
+                : unsafeReason.includes('event-handler')
+                  ? 'inline-event-handler'
+                  : 'script-protocol';
+              defects.push({
+                code: 'EMBED_UNSAFE_SRCDOC',
+                nodeId: n.id,
+                construct,
+              });
+            }
+          }
         }
         break;
       case 'Visualisation': {

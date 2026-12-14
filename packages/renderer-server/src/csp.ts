@@ -160,6 +160,8 @@ export const declarations = {
   },
 
   progressFill: (fraction: number): Declaration[] => [['width', `${(fraction * 100).toFixed(6)}%`]],
+
+  themeScope: (pairs: readonly Declaration[]): Declaration[] => [...pairs],
 } as const;
 
 // ─── The per-render collector ────────────────────────────────────────────────

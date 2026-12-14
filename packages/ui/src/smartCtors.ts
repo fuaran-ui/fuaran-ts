@@ -1260,6 +1260,7 @@ export interface BoxOptions<TMsg> extends PrintBreakOptions {
   readonly role?: BoxRole;
   readonly heading?: TextInput;
   readonly children?: readonly Node<TMsg>[];
+  readonly themeScope?: Readonly<Record<string, string>>;
 }
 
 export interface SectionOptions<TMsg> extends PrintBreakOptions {
@@ -1550,9 +1551,10 @@ export interface AudioOptions {
  */
 export interface EmbedOptions {
   readonly id: NodeId | string;
-  /** Must be `https` — the embed egress class refuses every other scheme and
-   *  every relative reference at RENDER time. */
-  readonly src: StringInput;
+  /** Must be `https` — mutually exclusive with `srcDoc`. */
+  readonly src?: StringInput;
+  /** Inline HTML document rendered via `srcdoc` with strictly locked `sandbox=""`. */
+  readonly srcDoc?: string;
   /** The frame's accessible name. Mandatory: a browsing context has no
    *  decorative case. */
   readonly title: TextInput;
@@ -2018,6 +2020,7 @@ export const fuaran = {
           layout: o.layout,
           ...(o.role !== undefined ? { role: o.role } : {}),
           ...(o.heading !== undefined ? { heading: text(o.heading) } : {}),
+          ...(o.themeScope !== undefined ? { themeScope: { ...o.themeScope } } : {}),
           children: o.children ?? [],
           ...printBreak(o),
         }),
@@ -2483,7 +2486,8 @@ export const fuaran = {
       display: {
         kind: 'Embed',
         spec: withDefaults('Embed', {
-          src: stringBinding(o.src),
+          ...(o.src !== undefined ? { src: stringBinding(o.src) } : {}),
+          ...(o.srcDoc !== undefined ? { srcDoc: o.srcDoc } : {}),
           title: text(o.title),
           // Both ALWAYS present on the spec, for the reason `srcSet` and
           // `expandable` are: the wire says an absent `aspectRatio` is
@@ -2495,6 +2499,20 @@ export const fuaran = {
           permissions: o.permissions,
         }),
       },
+    });
+  },
+  /** Phase 3179 (D80) — inline-HTML sandboxed embed (`<iframe sandbox="" srcdoc="...">`). */
+  embedHtml<TMsg>(o: {
+    readonly id: NodeId | string;
+    readonly srcDoc: string;
+    readonly title: TextInput;
+    readonly aspectRatio?: ImageAspect;
+  }): Node<TMsg> {
+    return fuaran.embed<TMsg>({
+      id: o.id,
+      srcDoc: o.srcDoc,
+      title: o.title,
+      ...(o.aspectRatio !== undefined ? { aspectRatio: o.aspectRatio } : {}),
     });
   },
   list<TMsg>(o: ListOptions): Node<TMsg> {
@@ -2632,6 +2650,34 @@ export const fuaran = {
         display: {
           kind: 'Drawing',
           spec: { ...target.kind.display.spec, handles },
+        },
+      },
+    };
+  },
+  /** Phase 3179 (D80) — attach container-scoped `--fuaran-*` CSS overrides to a `Box` node. */
+  withThemeScope<TMsg>(
+    overrides: Readonly<Record<string, string>>,
+    target: Node<TMsg>,
+  ): Node<TMsg> {
+    if (target.kind.kind !== 'Layout' || target.kind.layout.kind !== 'Box') return target;
+    const keys = Object.keys(overrides);
+    if (keys.length === 0) {
+      const { themeScope: _removed, ...rest } = target.kind.layout.spec;
+      return {
+        ...target,
+        kind: {
+          kind: 'Layout',
+          layout: { kind: 'Box', spec: rest },
+        },
+      };
+    }
+    return {
+      ...target,
+      kind: {
+        kind: 'Layout',
+        layout: {
+          kind: 'Box',
+          spec: { ...target.kind.layout.spec, themeScope: { ...overrides } },
         },
       },
     };

@@ -916,7 +916,13 @@ const replaceBinding = (
   )
     return undefined;
   const entry = BINDING_SLOTS[idlKindName(kind)].find((s) => s.slot === slot);
-  return entry === undefined ? undefined : withSpecMember(kind, entry.field, b);
+  if (entry === undefined) return undefined;
+  const updated = withSpecMember(kind, entry.field, b);
+  if (slot === 'Src' && updated.kind === 'Display' && updated.display.kind === 'Embed') {
+    const { srcDoc: _dropped, ...rest } = updated.display.spec;
+    return { kind: 'Display', display: { kind: 'Embed', spec: rest } };
+  }
+  return updated;
 };
 
 /**
@@ -940,6 +946,7 @@ const readStatic = (
     const wireNode = JSON.parse(encodeNode(target)) as { kind: Record<string, unknown> };
     wireNode.kind[member] = wireOp.binding;
     if (member === 'on') delete wireNode.kind['stateKey'];
+    if (idlKindName(target.kind) === 'Embed' && member === 'src') delete wireNode.kind['srcDoc'];
     const r = decodeNode(JSON.stringify(wireNode));
     if (r.ok) {
       const read = kindSpec(r.value.kind)?.[field] as Binding<unknown> | undefined;
@@ -1116,7 +1123,11 @@ const writeReached = (row: FieldRow, value: unknown, target: N): UpdateOutcome =
   try {
     const wireNode = JSON.parse(encodeNode(target)) as { kind: Record<string, unknown> };
     if (value === null) delete wireNode.kind[row.name];
-    else wireNode.kind[row.name] = value;
+    else {
+      wireNode.kind[row.name] = value;
+      if (idlKindName(target.kind) === 'Embed' && row.name === 'srcDoc')
+        delete wireNode.kind['src'];
+    }
     const r = decodeNode(JSON.stringify(wireNode));
     if (r.ok) return updated(r.value.kind);
     return r.error.code === 'LIMIT_EXCEEDED'

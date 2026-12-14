@@ -338,6 +338,7 @@ export {
   themeToCss,
   themeToCssVariables,
   themeToStyle,
+  scopeBoxTheme,
   defaultTheme,
 } from './theme.js';
 
@@ -346,10 +347,14 @@ export {
   sanitizeUrl,
   sanitizeUrlOrBlank,
   sanitizeEmbedSrc,
+  sanitizeEmbedSrcDoc,
+  sanitizeThemeScope,
   sanitizeExtraAttributes,
   sanitizeMarkdownHtml,
   isAllowedExtraAttributeKey,
   isSafeExtraAttributeValue,
+  isFuaranCustomPropertyName,
+  isSafeThemeScopeValue,
 } from './sanitize.js';
 
 // Phase 1546 — the Trusted Types policy every raw-HTML sink in this renderer

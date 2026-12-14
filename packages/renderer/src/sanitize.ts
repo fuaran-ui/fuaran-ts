@@ -25,7 +25,13 @@
 //  escaping; this module does not police it.
 // ============================================================================
 
-// ─── extraAttributes key / value sanitization ───────────────────────────────
+import {
+  cssRefusalAttribute,
+  isFuaranCustomPropertyName,
+  isSafeCssValue,
+  isSafeStyleContentValue,
+  isSafeThemeScopeValue,
+} from '@fuaran-ui/schema';
 
 /**
  * Positive character allowlist for an HTML attribute NAME: ASCII letters, digits
@@ -581,78 +587,17 @@ const scanTag = (s: string, lt: number, nameAt: number, emit: (chunk: string) =>
 // member is named in a specification, and a member nobody named is a member
 // nobody vetted.
 
-const cssForbiddenChars = [';', '{', '}', '\\'];
-const cssForbiddenFunctions = ['url(', 'expression(', 'image-set(', 'src(', 'cross-fade('];
-
-const hasBalancedBrackets = (value: string): boolean => {
-  const stack: string[] = [];
-  for (const ch of value) {
-    if (ch === '(') stack.push(')');
-    else if (ch === '[') stack.push(']');
-    else if (ch === '{') stack.push('}');
-    else if (ch === ')' || ch === ']' || ch === '}') {
-      if (stack.length === 0 || stack.pop() !== ch) return false;
-    }
-  }
-  return stack.length === 0;
-};
-
-/**
- * The attribute an emission site attaches beside a refused CSS value, so the
- * refusal is visible in the DOCUMENT and not only in a log. It carries the SLOT
- * name and never the value, the same discipline the egress refusal marker keeps
- * and for the same reason: a refused value is the payload.
- */
-export const cssRefusalAttribute = 'data-fuaran-css-refused';
-
-/**
- * Is this string safe to concatenate into a CSS declaration?
- *
- * What each refused character buys an attacker inside `style="<prop>:<value>"`:
- * `;` ends the declaration, so everything after it is a NEW property the author
- * never wrote; `{` and `}` end or open a RULE, reachable wherever the value
- * lands in a stylesheet; a backslash is CSS's own escape introducer, so an
- * escaped semicolon is one a character scan would otherwise never see —
- * refusing the introducer is what makes the rest of the list total; C0 controls
- * and DEL are parser-differential fodder and never meaningful in a value.
- *
- * `url(` and `expression(` are refused by NAME rather than by character,
- * because their harm is not in their punctuation: `url(` fetches, which is the
- * finding, and `expression(` executes on legacy engines.
- *
- * What this does NOT promise: it is not a CSS parser and says nothing about
- * whether the surviving string is a VALID value for the property it lands in.
- * An invalid value is dropped by the browser's own parser — a rendering defect,
- * not a security one. This bounds what a value can REACH.
- *
- * An empty or absent value is SAFE: it contributes nothing to the declaration,
- * and refusing it would make an absent value indistinguishable from a hostile
- * one.
- */
-export const isSafeCssValue = (value: string | undefined): boolean => {
-  if (value == null || value === '') return true;
-  for (const ch of value) {
-    const code = ch.codePointAt(0) ?? 0;
-    if (code < 0x20 || code === 0x7f || cssForbiddenChars.includes(ch)) return false;
-  }
-  if (value.includes('/*')) return false;
-  if (!hasBalancedBrackets(value)) return false;
-  // Case-insensitive and whitespace-tolerant on the CSS side: `URL (` and a
-  // newline between the ident and the paren are one token to a CSS tokenizer,
-  // so a scan for the literal lowercase spelling alone is one a payload walks
-  // past.
-  const squashed = asciiLower(value.replace(/\s+/gu, ''));
-  return !cssForbiddenFunctions.some((fn) => squashed.includes(fn));
+export {
+  cssRefusalAttribute,
+  isFuaranCustomPropertyName,
+  isSafeCssValue,
+  isSafeStyleContentValue,
+  isSafeThemeScopeValue,
 };
 
 /**
  * The CSS value to emit: the value when it passes, the empty string when it
  * does not.
- *
- * Empty rather than a substitute: an empty declaration value is dropped by
- * every CSS parser, so the element falls back to the stylesheet's own rule,
- * which is what an author who wrote nothing would have got. A substitute would
- * be the renderer inventing a layout the document never declared.
  */
 export const sanitizeCssValue = (value: string | undefined): string =>
   isSafeCssValue(value) ? (value ?? '') : '';
@@ -668,26 +613,35 @@ export const sanitizeCssValueForSlot = (
   isSafeCssValue(value) ? [value ?? '', []] : ['', [[cssRefusalAttribute, slot]]];
 
 /**
- * Is this value safe to write into raw `<style>` element CONTENT?
- *
- * Two gates, and the second is the one this sink adds. `isSafeCssValue` is the
- * shared emission grammar every host agrees on: it denies `;`, `{`, `}`, `\`
- * and the C0 range, which stops a value closing its own declaration or its
- * rule. It does NOT deny `<`, and deliberately so — in an ATTRIBUTE value `<`
- * is escaped, so it can neither open a tag nor end one.
- *
- * A `<style>` element's content is not escaped, and the HTML parser looks for
- * `</style` inside it BEFORE any CSS parser sees the text. So a value carrying
- * that sequence would end the element and put the remainder of the stylesheet
- * into the document as markup. `<` and `>` are therefore refused here on top of
- * the shared grammar.
- *
- * Both raw-`<style>` producers read this one rule: the strict-CSP collector
- * (`@fuaran-ui/renderer-server`'s `isCollectableValue`) and the theme
- * stylesheet (`themeToCss`).
+ * Defence-in-depth sanitizer for `Embed.srcDoc` inline HTML (Phase 3179, D80).
+ * Runs the fixed-point HTML scrub pass (`sanitizeMarkdownHtml`) before binding
+ * `srcdoc` inside a strictly `sandbox=""` iframe.
  */
-export const isSafeStyleContentValue = (value: string): boolean =>
-  isSafeCssValue(value) && !value.includes('<') && !value.includes('>');
+export const sanitizeEmbedSrcDoc = (html: string): string => sanitizeMarkdownHtml(html);
+
+/**
+ * Defence-in-depth sanitizer for `Box.themeScope` (Phase 3179, D80). Keeps
+ * sorted `[property, value]` pairs where `property` matches `^--fuaran-[a-z0-9-]+$`
+ * and `value` passes `isSafeThemeScopeValue`; any rejected entry produces one
+ * `[cssRefusalAttribute, 'themeScope']` refusal attribute.
+ */
+export const sanitizeThemeScope = (
+  scope: Readonly<Record<string, string>> | undefined,
+): [Array<[string, string]>, Array<[string, string]>] => {
+  if (scope === undefined) return [[], []];
+  const entries = Object.entries(scope).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  if (entries.length === 0) return [[], []];
+  const kept: Array<[string, string]> = [];
+  let refused = false;
+  for (const [key, value] of entries) {
+    if (isFuaranCustomPropertyName(key) && isSafeThemeScopeValue(value)) {
+      kept.push([key, value]);
+    } else {
+      refused = true;
+    }
+  }
+  return [kept, refused ? [[cssRefusalAttribute, 'themeScope']] : []];
+};
 
 const colourFunctions = [
   'rgb(',

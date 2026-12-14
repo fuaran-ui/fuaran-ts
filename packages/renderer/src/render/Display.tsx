@@ -63,7 +63,7 @@ import { drawingSvg } from '../drawingSvg.js';
 import { mathMl } from '../mathMl.js';
 import { CODE_HIGHLIGHT_TIER, codeHighlight } from '../codeHighlight.js';
 import { sanitizeEmbedSrcForEgress, sanitizeUrlForEgress } from '../egress.js';
-import { sanitizeLinkAnchor } from '../sanitize.js';
+import { sanitizeEmbedSrcDoc, sanitizeLinkAnchor } from '../sanitize.js';
 import { toHtmlCited } from '../markdown.js';
 import { deterministicCorrelationId, renderNode } from './core.js';
 import { iconHook } from './iconHook.js';
@@ -616,15 +616,7 @@ export const renderDisplay = <TMsg,>(
     // rather than pointed at the refusal URL, because an iframe at that URL
     // renders that page.
     case 'Embed': {
-      const [embedSrc, embedEgressAttrs] = sanitizeEmbedSrcForEgress(
-        ctx.egressPolicy,
-        tryResolve(ctx.sources, display.spec.src) ?? '',
-      );
       const has = (perm: EmbedPermission): boolean => display.spec.permissions.includes(perm);
-      const sandboxTokens: string[] = [];
-      if (has('AllowScripts')) sandboxTokens.push('allow-scripts');
-      if (has('AllowSameOrigin')) sandboxTokens.push('allow-same-origin');
-      if (has('AllowForms')) sandboxTokens.push('allow-forms');
       const aspectClass =
         display.spec.aspectRatio === 'Natural'
           ? ''
@@ -635,6 +627,30 @@ export const renderDisplay = <TMsg,>(
               : display.spec.aspectRatio === 'ThreeTwo'
                 ? ' fuaran-embed-aspect-three-two'
                 : ' fuaran-embed-aspect-sixteen-nine';
+      if (display.spec.srcDoc !== undefined) {
+        return (
+          <iframe
+            className={'fuaran-embed' + aspectClass}
+            title={renderText(ctx.sources, display.spec.title)}
+            sandbox=""
+            loading="lazy"
+            referrerPolicy="strict-origin-when-cross-origin"
+            srcDoc={sanitizeEmbedSrcDoc(display.spec.srcDoc)}
+            {...semanticAttrs}
+          />
+        );
+      }
+      const [embedSrc, embedEgressAttrs] =
+        display.spec.src === undefined
+          ? ([undefined, []] as const)
+          : sanitizeEmbedSrcForEgress(
+              ctx.egressPolicy,
+              tryResolve(ctx.sources, display.spec.src) ?? '',
+            );
+      const sandboxTokens: string[] = [];
+      if (has('AllowScripts')) sandboxTokens.push('allow-scripts');
+      if (has('AllowSameOrigin')) sandboxTokens.push('allow-same-origin');
+      if (has('AllowForms')) sandboxTokens.push('allow-forms');
       return (
         <iframe
           className={'fuaran-embed' + aspectClass}

@@ -3309,6 +3309,15 @@ _Unreleased: rides the standing untagged draft versions; no `package.json` versi
   - `@fuaran-ui/renderer` and `@fuaran-ui/renderer-server`: resolve badge, button, heading, metric, fact, callout, toast, progress, icon, and label-value-row styling solely from `Node.style` (`badgeVariantClass`, `buttonVariantClass`, `headingVariantClass`).
   - `@fuaran-ui/conformance`: syncs bundled corpus snapshot (`046582f`) and regenerates `host-capability-manifest.json`.
 
+### Unreleased — `@fuaran-ui/schema`, `@fuaran-ui/ui`, `@fuaran-ui/ops`, `@fuaran-ui/renderer`, `@fuaran-ui/renderer-server`, `@fuaran-ui/conformance` (Phase 3179, D80)
+
+- **Sandboxed inline-document `Embed` (`srcDoc`) and container-scoped `Box.themeScope` (D80):**
+  - `@fuaran-ui/schema`: makes `EmbedSpec.src` optional (`Binding<string> | undefined`), adds optional `EmbedSpec.srcDoc?: string` and `BoxSpec.themeScope?: Readonly<Record<string, string>>`, and exports the shared CSS / theme-scope / `srcDoc` emission-grammar predicates (`isFuaranCustomPropertyName`, `isSafeThemeScopeValue`, `findSrcDocUnsafeReason`, `isSafeStyleContentValue`, `isSafeCssValue`, `cssRefusalAttribute`).
+  - `@fuaran-ui/ops`: enforces `Embed` `src XOR srcDoc` in `decodeNode` (`WRONG_TYPE` at `$.kind.srcDoc` when both are set; `MISSING_FIELD` at `$.kind.src` when neither is set; `MaxStringLength` on `srcDoc`), validates `Box.themeScope` keys (`^--fuaran-[a-z0-9-]+$`) and CSS values (`WRONG_TYPE` at `$.kind.themeScope.<key>`), and handles `Src <-> SrcDoc` toggles in `apply` (`replaceBinding` + `UpdateProp`).
+  - `@fuaran-ui/ui`: makes `EmbedOptions.src` optional, adds `EmbedOptions.srcDoc`, `fuaran.embedHtml`, `BoxOptions.themeScope`, and `fuaran.withThemeScope`, and allocates pre-emit defect codes `FUARAN200` (`EMBED_SOURCE_SHAPE`), `FUARAN201` (`EMBED_INLINE_PERMISSIONS_DISALLOWED`, superseding `FUARAN116` on inline docs), `FUARAN202` (`EMBED_UNSAFE_SRCDOC`), and `FUARAN203` (`UNSAFE_BOX_THEME_SCOPE`).
+  - `@fuaran-ui/renderer` and `@fuaran-ui/renderer-server`: render `Embed.srcDoc` strictly as `<iframe sandbox="" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" srcdoc="...">` (with defence-in-depth `sanitizeEmbedSrcDoc`, zero `src` or `allow` attributes), emit sorted `--fuaran-*` properties on `Box` containers (including strict-CSP slot `"theme"` with `<style nonce="...">` rule deduplication and `data-fuaran-css-refused="themeScope"` markers on invalid values), and export `scopeBoxTheme`.
+  - `@fuaran-ui/conformance`: updates bundled corpus snapshot and `validator-coverage.json` (`FUARAN200`–`FUARAN203`).
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.

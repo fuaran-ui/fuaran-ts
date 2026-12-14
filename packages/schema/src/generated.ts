@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = '16288ea403574787bcd005a35aa0072b3f7a18424b31cb27f95111d483a54199';
+export const IDL_SHA256 = '9f5d67695ae073aaafd4907f905d9ebaeca29a11d056058602e21c4ab982efec';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -28,8 +28,9 @@ const T_union_BoxLayout = {
 } as const satisfies IdlType;
 const T_enum_BoxRole = { $type: 'enum', name: 'BoxRole' } as const satisfies IdlType;
 const T_bool = { $type: 'bool' } as const satisfies IdlType;
-const T_union_Action = { $type: 'union', name: 'Action', args: [] } as const satisfies IdlType;
 const T_str = { $type: 'str' } as const satisfies IdlType;
+const T_map_str = { $type: 'map', values: T_str } as const satisfies IdlType;
+const T_union_Action = { $type: 'union', name: 'Action', args: [] } as const satisfies IdlType;
 const T_fn = { $type: 'fn', wire: '<closure>' } as const satisfies IdlType;
 const T_union_Binding_bool = {
   $type: 'union',
@@ -679,6 +680,7 @@ export const KIND_FIELDS = {
       type: T_bool,
       dflt: { $type: 'bool', value: false },
     },
+    { name: 'themeScope', opt: 'optional', type: T_map_str },
   ],
   Button: [
     { name: 'label', opt: 'required', type: T_union_TextSource },
@@ -827,7 +829,8 @@ export const KIND_FIELDS = {
       type: T_list_enum_EmbedPermission,
       dflt: { $type: 'list', items: [] },
     },
-    { name: 'src', opt: 'required', type: T_union_Binding_str },
+    { name: 'src', opt: 'optional', type: T_union_Binding_str },
+    { name: 'srcDoc', opt: 'optional', type: T_str },
     { name: 'title', opt: 'required', type: T_union_TextSource },
   ],
   ErrorBoundary: [
@@ -2169,7 +2172,7 @@ export const BINDING_SLOTS = {
   Disclosure: [{ field: 'open', slot: 'Open', optional: false }],
   Divider: [],
   Drawing: [],
-  Embed: [{ field: 'src', slot: 'Src', optional: false }],
+  Embed: [{ field: 'src', slot: 'Src', optional: true }],
   ErrorBoundary: [],
   Fact: [],
   FileUpload: [{ field: 'disabled', slot: 'Disabled', optional: true }],

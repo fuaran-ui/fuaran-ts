@@ -10,7 +10,12 @@
 //  importing the stylesheet.
 // ============================================================================
 
-import { isSafeStyleContentValue } from './sanitize.js';
+import type { Node } from '@fuaran-ui/schema';
+import {
+  isFuaranCustomPropertyName,
+  isSafeStyleContentValue,
+  isSafeThemeScopeValue,
+} from './sanitize.js';
 
 /** A resolved CSS colour value (hex / oklch / any raw CSS colour string). */
 export type ColorValue = string;
@@ -164,6 +169,31 @@ export const themeToStyle = (theme: Theme): Record<string, string> => {
   const style: Record<string, string> = {};
   for (const [name, value] of themeToCssVariables(theme)) if (value !== '') style[name] = value;
   return style;
+};
+
+/**
+ * Phase 3179 (D80) — derive the filtered `--fuaran-*` CSS custom-property
+ * overrides for a full `Theme` and attach them as `themeScope` onto a `Box`
+ * container node (or leave non-`Box` nodes unchanged).
+ */
+export const scopeBoxTheme = <TMsg>(theme: Theme, target: Node<TMsg>): Node<TMsg> => {
+  if (target.kind.kind !== 'Layout' || target.kind.layout.kind !== 'Box') return target;
+  const themeScope: Record<string, string> = {};
+  for (const [name, value] of themeToCssVariables(theme)) {
+    if (isFuaranCustomPropertyName(name) && isSafeThemeScopeValue(value)) {
+      themeScope[name] = value;
+    }
+  }
+  return {
+    ...target,
+    kind: {
+      kind: 'Layout',
+      layout: {
+        kind: 'Box',
+        spec: { ...target.kind.layout.spec, themeScope },
+      },
+    },
+  };
 };
 
 /** Default theme aligned with the packaged reference CSS. */

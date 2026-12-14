@@ -33,8 +33,10 @@ import {
 } from '@fuaran-ui/renderer/egress';
 import {
   sanitizeCssValueForSlot,
+  sanitizeEmbedSrcDoc,
   sanitizeExtraAttributes,
   sanitizeLinkAnchor,
+  sanitizeThemeScope,
 } from '@fuaran-ui/renderer/sanitize';
 import type {
   Action,
@@ -573,6 +575,15 @@ const renderLayout = (
       const spec = layout.spec;
       const brk = printBreakClasses(spec.keepTogether, spec.breakBefore);
       const [roleTag, roleClass] = boxRoleTagAndClass(spec.role);
+      const [themePairs, themeRefusalAttrs] = sanitizeThemeScope(spec.themeScope);
+      const themePermissive = themePairs.map(([k, v]) => `${k}:${v}`).join(';');
+      const themeCsp = cspStyle(
+        ctx,
+        parentNodeId,
+        'theme',
+        cspDeclarations.themeScope(themePairs),
+        themePermissive,
+      );
 
       let layoutClass: string;
       let siteClass = '';
@@ -650,15 +661,29 @@ const renderLayout = (
           ],
           renderChildren(ctx, spec.children),
         );
-        return el(roleTag, [['class', `${roleClass}${brk}`]], header + body);
+        return el(
+          roleTag,
+          [
+            ['class', `${roleClass}${themeCsp.classSuffix}${brk}`],
+            ...themeCsp.styleAttrs,
+            ...(themeRefusalAttrs as Attr[]),
+          ],
+          header + body,
+        );
       }
+
+      const mergedStyleAttrs: Attr[] =
+        themeCsp.styleAttrs.length > 0 && styleAttrs.length > 0
+          ? [['style', `${themeCsp.styleAttrs[0]![1]};${styleAttrs[0]![1]}`]]
+          : ([...themeCsp.styleAttrs, ...styleAttrs] as Attr[]);
 
       return el(
         roleTag,
         [
-          ['class', `${roleClass} ${layoutClass}${siteClass}${brk}`],
-          ...styleAttrs,
+          ['class', `${roleClass} ${layoutClass}${themeCsp.classSuffix}${siteClass}${brk}`],
+          ...mergedStyleAttrs,
           ...refusalAttrs,
+          ...(themeRefusalAttrs as Attr[]),
         ],
         renderChildren(ctx, spec.children),
       );
@@ -1533,6 +1558,27 @@ const renderDisplay = (
     }
 
     case 'Embed': {
+      const aspectClass =
+        display.spec.aspectRatio === 'Natural'
+          ? ''
+          : display.spec.aspectRatio === 'Square'
+            ? ' fuaran-embed-aspect-square'
+            : display.spec.aspectRatio === 'FourThree'
+              ? ' fuaran-embed-aspect-four-three'
+              : display.spec.aspectRatio === 'ThreeTwo'
+                ? ' fuaran-embed-aspect-three-two'
+                : ' fuaran-embed-aspect-sixteen-nine';
+      if (display.spec.srcDoc !== undefined) {
+        return el('iframe', [
+          ['class', 'fuaran-embed' + aspectClass],
+          ['title', renderText(ctx.sources, display.spec.title)],
+          ['sandbox', ''],
+          ['loading', 'lazy'],
+          ['referrerpolicy', 'strict-origin-when-cross-origin'],
+          ['srcdoc', sanitizeEmbedSrcDoc(display.spec.srcDoc)],
+          ...semanticAttrs,
+        ]);
+      }
       // Phase 1111 — the sandboxed third-party embed, structural parity with
       // both F# renderers. Four contract points, stated at length in
       // WIRE_FORMAT §3.6.8 and in the order they appear below: the `sandbox`
@@ -1546,23 +1592,13 @@ const renderDisplay = (
       // at the refusal URL, because an iframe at that URL renders that page.
       const [embedSrc, embedEgressAttrs] = sanitizeEmbedSrcForEgress(
         ctx.egressPolicy,
-        tryResolve(ctx.sources, display.spec.src) ?? '',
+        display.spec.src !== undefined ? (tryResolve(ctx.sources, display.spec.src) ?? '') : '',
       );
       const has = (p: EmbedPermission): boolean => display.spec.permissions.includes(p);
       const sandboxTokens: string[] = [];
       if (has('AllowScripts')) sandboxTokens.push('allow-scripts');
       if (has('AllowSameOrigin')) sandboxTokens.push('allow-same-origin');
       if (has('AllowForms')) sandboxTokens.push('allow-forms');
-      const aspectClass =
-        display.spec.aspectRatio === 'Natural'
-          ? ''
-          : display.spec.aspectRatio === 'Square'
-            ? ' fuaran-embed-aspect-square'
-            : display.spec.aspectRatio === 'FourThree'
-              ? ' fuaran-embed-aspect-four-three'
-              : display.spec.aspectRatio === 'ThreeTwo'
-                ? ' fuaran-embed-aspect-three-two'
-                : ' fuaran-embed-aspect-sixteen-nine';
       // `el`, not `voidEl`: `<iframe>` is NOT a void element, and a self-closed
       // one leaves the parser inside it — the `<video>` trap one kind over.
       return el('iframe', [

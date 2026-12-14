@@ -37,6 +37,8 @@ import {
   type CurveKnot,
   type CurveScale,
   defaults,
+  isFuaranCustomPropertyName,
+  isSafeThemeScopeValue,
   projectSelectionField,
   MAX_DRAWING_HANDLES,
   MAX_EXPR_NODES,
@@ -5646,7 +5648,24 @@ const decodeTreeItemInner = (w: Walk, path: string, j: JsonAst): R<TreeItem> => 
 //
 // Nothing here inspects the `src` STRING: the `embed` egress class is a
 // RENDER-time obligation, as every §19-class rule is.
-const decodeEmbedSpec = specDecoder('Embed');
+const decodeEmbedSpec = specDecoder('Embed', {}, undefined, (_w, path, f) => {
+  const hasSrc = tryField(f, 'src') !== undefined;
+  const hasSrcDoc = tryField(f, 'srcDoc') !== undefined;
+  if (hasSrc && hasSrcDoc) {
+    return wrongType(
+      `${path}.srcDoc`,
+      "Embed carries both 'src' and 'srcDoc' — exactly one is allowed",
+    );
+  }
+  if (!hasSrc && !hasSrcDoc) {
+    return missingField(
+      path,
+      'src',
+      "either 'src' (embed Binding<string>) or 'srcDoc' (inline HTML string)",
+    );
+  }
+  return ok(undefined);
+});
 
 const decodeListSpec = specDecoder('List');
 
@@ -7906,11 +7925,32 @@ const decodeBoxRole = (w: Walk, path: string, j: JsonAst): R<BoxRole> => {
   }
 };
 
-const decodeBox = specDecoder('Box', { heading: { aliases: ['title'] } });
+const decodeThemeScopeMap: Decoder<Record<string, string>> = (w, path, j) =>
+  andThen(requireObject(w, path, j), (fields) =>
+    traverseMembers(path, fields, (ep, key, v) => {
+      if (!isFuaranCustomPropertyName(key)) {
+        return wrongType(ep, "custom property name matching '^--fuaran-[a-z0-9-]+$'");
+      }
+      return andThen(requireString(w, ep, v), (value) =>
+        isSafeThemeScopeValue(value)
+          ? ok(value)
+          : wrongType(
+              ep,
+              "non-empty safe CSS custom property value (no ';', '{', '}', '\\\\', '<', '>', control chars, '/*', 'url(', or 'expression(')",
+            ),
+      );
+    }),
+  );
+
+const decodeBox = specDecoder('Box', {
+  heading: { aliases: ['title'] },
+  themeScope: { dec: decodeThemeScopeMap },
+});
 
 const decodeBoxLegacy = specDecoder('Box', {
   heading: { aliases: ['title'] },
   role: { dec: (_w, _p, _j) => ok('Group' as BoxRole) },
+  themeScope: { dec: decodeThemeScopeMap },
 });
 
 const decodeSplitPanelSpec = specDecoder('SplitPanel');

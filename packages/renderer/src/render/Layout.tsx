@@ -16,7 +16,7 @@ import { boxRoleTagAndClass, printBreakClasses } from '../classNames.js';
 import type { RenderContext } from '../context.js';
 import { runAction, writeBackTo } from '../context.js';
 import { renderChildren, renderNode } from './core.js';
-import { sanitizeCssValueForSlot } from '../sanitize.js';
+import { sanitizeCssValueForSlot, sanitizeThemeScope } from '../sanitize.js';
 import { iconHook } from './iconHook.js';
 
 // ─── Popover (Phase 1119) ────────────────────────────────────────────────────
@@ -162,6 +162,9 @@ export const renderLayout = <TMsg,>(
       const brk = printBreakClasses(spec.keepTogether, spec.breakBefore);
       const [roleTag, roleClass] = boxRoleTagAndClass(spec.role);
       const Tag = roleTag;
+      const [themePairs, themeRefusalAttrs] = sanitizeThemeScope(spec.themeScope);
+      const themeStyle: Record<string, string> | undefined =
+        themePairs.length > 0 ? Object.fromEntries(themePairs) : undefined;
 
       let layoutClass: string;
       let layoutStyle: CSSProperties | undefined;
@@ -199,7 +202,11 @@ export const renderLayout = <TMsg,>(
 
       if (spec.heading !== undefined) {
         return (
-          <Tag className={`${roleClass}${brk}`}>
+          <Tag
+            className={`${roleClass}${brk}`}
+            style={themeStyle as CSSProperties | undefined}
+            {...Object.fromEntries(themeRefusalAttrs)}
+          >
             <header className="fuaran-card-heading">{renderText(ctx.sources, spec.heading)}</header>
             <div
               className={`fuaran-card-body ${layoutClass}`}
@@ -212,11 +219,16 @@ export const renderLayout = <TMsg,>(
         );
       }
 
+      const combinedStyle: CSSProperties | undefined =
+        themeStyle !== undefined && layoutStyle !== undefined
+          ? ({ ...themeStyle, ...layoutStyle } as CSSProperties)
+          : ((themeStyle as CSSProperties | undefined) ?? layoutStyle);
+
       return (
         <Tag
           className={`${roleClass} ${layoutClass}${brk}`}
-          style={layoutStyle}
-          {...Object.fromEntries(refusalAttrs)}
+          style={combinedStyle}
+          {...Object.fromEntries([...refusalAttrs, ...themeRefusalAttrs])}
         >
           {renderChildren(ctx, spec.children)}
         </Tag>
