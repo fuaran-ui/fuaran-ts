@@ -1633,7 +1633,52 @@ const lowerSeries = (
     textStyle(LABEL_OPACITY, anchor, DATA_LABEL_FONT_SIZE, 'Normal');
   const dataLabelShapes: Shape[] = [];
 
-  /** The single fit gate: `fitsBox` against the room the placement actually has. */
+  // ── The rooms a label is measured against (Phase 3194, D82) ──
+  //
+  //   1. THE TOP BAND. Above a positive cap and above an end label the room runs
+  //      to the CEILING: the lowest bottom edge of what the frame draws above the
+  //      plot (title, subtitle, a top legend row, the display-unit slot; a text's
+  //      bottom edge is its baseline), capped at the plot's top edge, plus the
+  //      padding. The room below a negative cap is unchanged.
+  //   2. THE END LABEL'S SIDE, one decision per chart (`pushEndpointLabels`).
+  //   3. ONE WIDTH DECISION for a grouped bar's caps (the dispatch below).
+  //
+  // And a data label never overlaps an annotation label: one whose box, grown by
+  // the padding, meets an admitted annotation label's box is suppressed.
+  const topBandEdges: number[] = [];
+  if (spec.title !== undefined) topBandEdges.push(22.0);
+  if (spec.subtitle !== undefined) topBandEdges.push(SUBTITLE_BASELINE_Y);
+  if (legendPos === 'Top')
+    topBandEdges.push(Math.max(34.0 + subtitleBand + 10.0, 43.0 + subtitleBand));
+  if (yDisplayUnit.label !== '' && spec.subtitle === undefined) topBandEdges.push(PLOT_Y0 - 12.0);
+  const topBandBottom = topBandEdges.reduce((acc, e) => Math.max(acc, e), 0.0);
+  const ceiling = r2(Math.min(topBandBottom, PLOT_Y0) + DATA_LABEL_PADDING);
+
+  /** `[x0, y0, x1, y1]` of every admitted annotation label, filled by the
+   * annotation pass below, which runs before the data labels are placed. */
+  const annotationLabelBoxes: [number, number, number, number][] = [];
+
+  /** Whether a label's box, grown by the padding, meets an annotation label's. */
+  const meetsAnnotation = (
+    anchor: TextAnchor,
+    x: number,
+    baseline: number,
+    text: string,
+  ): boolean => {
+    const w = textWidth(DATA_LABEL_FONT_SIZE, text);
+    const x0 = anchor === 'Middle' ? x - w / 2.0 : anchor === 'End' ? x - w : x;
+    const pad = DATA_LABEL_PADDING;
+    const bx0 = x0 - pad;
+    const bx1 = x0 + w + pad;
+    const by0 = baseline - dataLabelLine - pad;
+    const by1 = baseline + pad;
+    return annotationLabelBoxes.some(
+      ([ax0, ay0, ax1, ay1]) => bx0 < ax1 && ax0 < bx1 && by0 < ay1 && ay0 < by1,
+    );
+  };
+
+  /** The single fit gate: `fitsBox` against the room the placement actually has,
+   * and no annotation label met. */
   const pushDataLabel = (
     anchor: TextAnchor,
     x: number,
@@ -1642,9 +1687,12 @@ const lowerSeries = (
     maxHeight: number,
     text: string,
   ): boolean => {
+    const lx = r2(x);
+    const lb = r2(baseline);
     if (!textFitsBox(DATA_LABEL_FONT_SIZE, TEXT_LINE_HEIGHT_FACTOR, maxWidth, maxHeight, text))
       return false;
-    dataLabelShapes.push(label(r2(x), r2(baseline), literal(text), dataLabelStyleFor(anchor)));
+    if (meetsAnnotation(anchor, lx, lb, text)) return false;
+    dataLabelShapes.push(label(lx, lb, literal(text), dataLabelStyleFor(anchor)));
     return true;
   };
 
@@ -1669,7 +1717,7 @@ const lowerSeries = (
         cx,
         capY - DATA_LABEL_OFFSET_Y,
         maxWidth,
-        capY - PLOT_Y0 - DATA_LABEL_OFFSET_Y - DATA_LABEL_PADDING,
+        capY - DATA_LABEL_OFFSET_Y - ceiling,
         yTickText(v),
       );
     }
@@ -1682,58 +1730,49 @@ const lowerSeries = (
    * yields, which makes the outcome deterministic. */
   const pushEndpointLabels = (valueAt: (j: number) => number | undefined): void => {
     if (n === 0) return;
-    const labelX = xCentre(n - 1) + DATA_LABEL_END_OFFSET_X;
-    // The budget runs to the PLOT's right edge, not the canvas's: beyond it lies
-    // the legend column, and running into it is the collision the gate refuses.
-    const maxWidth = Math.max(0.0, PLOT_X1 - labelX - DATA_LABEL_PADDING);
-    const admitted: number[] = [];
+    const px = xCentre(n - 1);
+    // Phase 2809 — a series whose LAST value is missing or withheld has no
+    // endpoint to label: a number there would belong to no mark.
+    const values: number[] = [];
     for (let j = 0; j < m; j++) {
       const v = valueAt(j);
-      // Phase 2809 — a series whose LAST value is missing or withheld has no
-      // endpoint to label: a number there would belong to no mark.
-      if (v === undefined) continue;
-      const baseline = yScale(v) - DATA_LABEL_END_NUDGE_Y;
-      const separated = admitted.every(
-        (b) => Math.abs(b - baseline) >= dataLabelLine + DATA_LABEL_PADDING,
-      );
-      if (!separated) continue;
-      if (
-        pushDataLabel(
-          'Start',
-          labelX,
-          baseline,
-          maxWidth,
-          baseline - PLOT_Y0 - DATA_LABEL_PADDING,
-          yTickText(v),
-        )
-      )
-        admitted.push(baseline);
+      if (v !== undefined) values.push(v);
     }
+    const admitInOrder = (admit: (baseline: number, text: string) => boolean): void => {
+      const admitted: number[] = [];
+      for (const v of values) {
+        const baseline = yScale(v) - DATA_LABEL_END_NUDGE_Y;
+        const separated = admitted.every(
+          (b) => Math.abs(b - baseline) >= dataLabelLine + DATA_LABEL_PADDING,
+        );
+        if (separated && admit(baseline, yTickText(v))) admitted.push(baseline);
+      }
+    };
+    // Rule 2 — THE SIDE, one decision per chart, on the widest label the vertical
+    // gates (separation, the height to the ceiling) admit: right of the last point
+    // where it fits, as before, else every label LEFT of it, end-anchored, the
+    // mirror of the right-hand placement. On a date axis the last point IS the
+    // plot's right edge, so nothing fits to its right.
+    let widest = 0.0;
+    admitInOrder((baseline, text) => {
+      if (dataLabelLine > baseline - ceiling) return false;
+      widest = Math.max(widest, textWidth(DATA_LABEL_FONT_SIZE, text));
+      return true;
+    });
+    // The budget on the right runs to the PLOT's right edge, not the canvas's:
+    // beyond it lies the legend column, and running into it is the collision the
+    // gate refuses. On the left it runs to the plot's left edge.
+    const rightX = px + DATA_LABEL_END_OFFSET_X;
+    const rightRoom = Math.max(0.0, PLOT_X1 - rightX - DATA_LABEL_PADDING);
+    const leftX = px - DATA_LABEL_END_OFFSET_X;
+    const [anchor, labelX, maxWidth]: [TextAnchor, number, number] =
+      widest <= rightRoom
+        ? ['Start', rightX, rightRoom]
+        : ['End', leftX, Math.max(0.0, leftX - PLOT_X0 - DATA_LABEL_PADDING)];
+    admitInOrder((baseline, text) =>
+      pushDataLabel(anchor, labelX, baseline, maxWidth, baseline - ceiling, text),
+    );
   };
-
-  if (dataLabelsOn) {
-    if (spec.kind === 'Bar' && stacked) {
-      // The TOTAL at the stack cap, once per category.
-      // A category with no drawn segment (Phase 2809) has no cap.
-      for (let i = 0; i < n; i++)
-        if (series.some((sv) => sv[i] !== undefined))
-          pushCapLabel(stackedBarX(i) + stackedBarW / 2.0, bandW, cumsFor(i)[m]!);
-    } else if (spec.kind === 'Bar') {
-      for (let j = 0; j < m; j++)
-        for (let i = 0; i < n; i++) {
-          const v = series[j]![i];
-          if (v !== undefined) pushCapLabel(groupedBarX(i, j) + groupedBarW / 2.0, groupedSubW, v);
-        }
-    } else if (spec.kind === 'Area' && stacked) {
-      // The band's own UPPER boundary is the edge that was drawn, so it is the
-      // cumulative value there — not the series' own datum, which is nowhere on
-      // the picture.
-      const lastCums = n > 0 ? cumsFor(n - 1) : [];
-      pushEndpointLabels((j) => (series[j]![n - 1] !== undefined ? lastCums[j + 1]! : undefined));
-    } else if (spec.kind === 'Line' || spec.kind === 'Area') {
-      pushEndpointLabels((j) => series[j]![n - 1]);
-    }
-  }
 
   // ── Annotations (Phase 1490 — §4l) — the marks, then the labels ────────────
   //
@@ -1788,7 +1827,20 @@ const lowerSeries = (
             t.value,
           )
         : true;
-    return fits ? [label(r2(x), r2(baseline), t, annotationLabelStyle)] : [];
+    if (!fits) return [];
+    const lx = r2(x);
+    const lb = r2(baseline);
+    // Phase 3194 — the box it occupies, for the data labels to yield to: its
+    // measured width, or for a non-`Literal` arm (text unknown here) the whole
+    // budget it was admitted against; one line above its baseline.
+    const w = t.kind === 'Literal' ? textWidth(ANNOTATION_LABEL_FONT_SIZE, t.value) : maxWidth;
+    annotationLabelBoxes.push([
+      lx,
+      lb - textLineHeight(ANNOTATION_LABEL_FONT_SIZE, TEXT_LINE_HEIGHT_FACTOR),
+      lx + w,
+      lb,
+    ]);
+    return [label(lx, lb, t, annotationLabelStyle)];
   };
 
   /** For vertical lines at `xs`, the x each one's label must not reach: its
@@ -1996,6 +2048,44 @@ const lowerSeries = (
       );
     }),
   ];
+
+  // Phase 3194 — the data labels are placed once the annotation labels are known,
+  // so they can yield to them; they are still DRAWN in their own slot.
+  if (dataLabelsOn) {
+    if (spec.kind === 'Bar' && stacked) {
+      // The TOTAL at the stack cap, once per category.
+      // A category with no drawn segment (Phase 2809) has no cap.
+      for (let i = 0; i < n; i++)
+        if (series.some((sv) => sv[i] !== undefined))
+          pushCapLabel(stackedBarX(i) + stackedBarW / 2.0, bandW, cumsFor(i)[m]!);
+    } else if (spec.kind === 'Bar') {
+      // Rule 3 — ONE WIDTH DECISION for the grouped caps, on the widest label of
+      // the chart against the slot pitch: every cap label passes the width test,
+      // or none is drawn. The height test stays per label.
+      let widestCap = 0.0;
+      for (let j = 0; j < m; j++)
+        for (let i = 0; i < n; i++) {
+          const v = series[j]![i];
+          if (v !== undefined)
+            widestCap = Math.max(widestCap, textWidth(DATA_LABEL_FONT_SIZE, yTickText(v)));
+        }
+      if (widestCap <= Math.max(0.0, groupedSubW - 2.0 * DATA_LABEL_PADDING))
+        for (let j = 0; j < m; j++)
+          for (let i = 0; i < n; i++) {
+            const v = series[j]![i];
+            if (v !== undefined)
+              pushCapLabel(groupedBarX(i, j) + groupedBarW / 2.0, groupedSubW, v);
+          }
+    } else if (spec.kind === 'Area' && stacked) {
+      // The band's own UPPER boundary is the edge that was drawn, so it is the
+      // cumulative value there — not the series' own datum, which is nowhere on
+      // the picture.
+      const lastCums = n > 0 ? cumsFor(n - 1) : [];
+      pushEndpointLabels((j) => (series[j]![n - 1] !== undefined ? lastCums[j + 1]! : undefined));
+    } else if (spec.kind === 'Line' || spec.kind === 'Area') {
+      pushEndpointLabels((j) => series[j]![n - 1]);
+    }
+  }
 
   // ── Legend (Phase 880) — one entry list, four placements ──
   //

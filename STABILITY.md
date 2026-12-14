@@ -3337,6 +3337,31 @@ _Unreleased: rides the standing untagged draft versions; no `package.json` versi
 - **Standalone `fuaran-mechanics.css` package export and concatenated `@layer` `fuaran.css` (`fuaran#3162`, additive):**
   - `@fuaran-ui/renderer`: ships standalone `packages/renderer/css/fuaran-mechanics.css` (byte-synced from `Fuaran.UI.Renderer/content/fuaran-mechanics.css`) and exports `./css/mechanics` and `./css/fuaran-mechanics.css` alongside `./css` (`packages/renderer/css/fuaran.css`, deterministically concatenated from `fuaran-mechanics.css` + `fuaran-reference-skin.css` with `@layer fuaran.mechanics, fuaran.surfaces, fuaran.components, fuaran.utilities;` and `.fuaran-box-section:not([class*="fuaran-appearance-"])` / `.fuaran-box-aside:not([class*="fuaran-appearance-"])` separation-token rules). Existing `@fuaran-ui/renderer/css` consumers remain unaffected.
 
+### Unreleased — `@fuaran-ui/charts` 0.17.1 and `@fuaran-ui/conformance` 0.30.9 — a chart with end labels writes the labels a reader looks for (Phase 3194)
+
+A behavioural fix with **no surface change**: no export, signature or type moves. Under `dataLabels: "Ends"` the
+lowering measured three rooms wrongly, and each dropped the label a reader looks for: a total or a series end near
+the top of the value axis, every end label on a date axis, and the larger values of a grouped bar. The rules are
+`WIRE_FORMAT.md` §3.6.42, the same on every host:
+
+- **The top band.** Above a positive cap and above an end label, the room runs to the bottom of what the frame
+  draws above the plot (title, subtitle, a top legend row, the display-unit slot), capped at the plot's top edge,
+  plus the padding. It no longer stops at the plot's top edge.
+- **One side for the end labels.** Where the widest admitted end label does not fit right of the last point,
+  every end label is written left of it, end-anchored.
+- **One width decision for grouped caps.** Every grouped cap label passes the width test on the widest of them,
+  or none is drawn.
+- **A data label yields to an annotation label** whose box it would overlap.
+
+No existing `chart-lowering/*` golden moves. `packages/charts/test/chart-lowering.test.ts` certifies the nine new
+vectors (`bar-labels-stacked-peak`, `bar-labels-stacked-peak-legend-top`, `bar-labels-top-band-full`,
+`line-labels-peak`, `line-labels-temporal`, `area-labels-temporal`, `bar-labels-grouped-width-over`,
+`bar-labels-grouped-width-fits`, `line-labels-event-marker`) byte for byte against the F# reference.
+
+`@fuaran-ui/conformance` 0.30.9 is a patch with no surface change. Its bundled corpus snapshot is re-synced to the
+corpus commit that adds the vectors. No bundled fixture changes: `chart-lowering/` is not a bundled family, so only
+`corpus/snapshot.json` moves.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.
