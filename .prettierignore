@@ -12,6 +12,7 @@ packages/conformance/corpus
 # CLAUDE.md "Reference-CSS sync"). Prettier must never reformat it, or the
 # byte-copy parity invariant breaks and masks the next genuine drift.
 packages/renderer/css/fuaran.css
+packages/renderer/css/fuaran-mechanics.css
 # Generated recipe bank — extractor output is byte-stable; reformatting it
 # would make every regeneration a spurious diff.
 packages/mcp/src/recipeBank.generated.ts

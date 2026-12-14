@@ -3332,6 +3332,11 @@ _Unreleased: rides the standing untagged draft versions; no `package.json` versi
 - **191-variable `:root` bijection, orthogonal `Appearance` × `Tone` / `Weight` / `Emphasis` rules, and 5-layer runtime state CSS (`fuaran#3161`, breaking `Theme` interface widening):**
   - `@fuaran-ui/renderer`: widens `Theme` (`Surfaces`, `ToneStops`, `ToneStateStops`, `ToneStates`, `Fonts`, `FocusRing`, `AccentTokens`, `CodeSyntaxTokens`, `ControlHeights`, `Measure`, `Gutter`, `SectionAutoTokens`; retiring `Interaction` / `ToneStateMatrix`), aligns `defaultTheme` and `themeToCssVariables` to the exact 191-variable `:root` bijection emitted by `Fuaran.UI.ColourDesigner` and `fuaran-reference.css` (keeps tolerant `themeFromJson` decoding for legacy themes), and ships byte-synced `packages/renderer/css/fuaran.css` containing the widened `:root` block, 7-tone `Appearance` rules, `.fuaran-weight-*`/`.fuaran-emphasis-*` rules, and 5-layer orthogonal runtime state cascade preserving `--fuaran-selection-bg` and `--fuaran-selection-indicator` under selected+hovered and selected+disabled controls. **Breaking** for callers constructing full `Theme` literals (use `themeWith(overrides)`).
 
+### Unreleased — `@fuaran-ui/renderer` (Phase 3162; additive `fuaran-mechanics.css` export)
+
+- **Standalone `fuaran-mechanics.css` package export and concatenated `@layer` `fuaran.css` (`fuaran#3162`, additive):**
+  - `@fuaran-ui/renderer`: ships standalone `packages/renderer/css/fuaran-mechanics.css` (byte-synced from `Fuaran.UI.Renderer/content/fuaran-mechanics.css`) and exports `./css/mechanics` and `./css/fuaran-mechanics.css` alongside `./css` (`packages/renderer/css/fuaran.css`, deterministically concatenated from `fuaran-mechanics.css` + `fuaran-reference-skin.css` with `@layer fuaran.mechanics, fuaran.surfaces, fuaran.components, fuaran.utilities;` and `.fuaran-box-section:not([class*="fuaran-appearance-"])` / `.fuaran-box-aside:not([class*="fuaran-appearance-"])` separation-token rules). Existing `@fuaran-ui/renderer/css` consumers remain unaffected.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.
