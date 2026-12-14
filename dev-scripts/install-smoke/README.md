@@ -16,7 +16,8 @@ print `encodeNode` of it. The two strings must be byte-identical.
 The tree is small and deliberately chosen: a dashboard wrapper (a convenience
 constructor that injects an accessibility default the wire then carries), a
 heading (a required enum that defaults and is still emitted), and a metric (a
-bound numeric value, a discriminated format, a tone). Between them they exercise
+bound numeric value, a discriminated format, and a tone on the node's style).
+Between them they exercise
 nesting, member ordering, default omission, `$type` discrimination and numeric
 spelling — the four places two independent encoders drift first.
 
