@@ -3358,6 +3358,10 @@ vectors (`bar-labels-stacked-peak`, `bar-labels-stacked-peak-legend-top`, `bar-l
 `line-labels-peak`, `line-labels-temporal`, `area-labels-temporal`, `bar-labels-grouped-width-over`,
 `bar-labels-grouped-width-fits`, `line-labels-event-marker`) byte for byte against the F# reference.
 
+One rendered output moves. In `@fuaran-ui/renderer`'s corpus snapshot of `nodes/chart-data-labels.json`, the Q2
+bar is capped at the axis maximum, directly under the title. It now carries its `150` label (rule 1: the title's
+baseline leaves 35 px above the cap). The test and the renderer's sources are unchanged.
+
 `@fuaran-ui/conformance` 0.30.9 is a patch with no surface change. Its bundled corpus snapshot is re-synced to the
 corpus commit that adds the vectors. No bundled fixture changes: `chart-lowering/` is not a bundled family, so only
 `corpus/snapshot.json` moves.
