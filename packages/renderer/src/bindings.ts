@@ -54,6 +54,8 @@ import {
   formatDecimal,
 } from '@fuaran-ui/ops';
 
+import type { FieldDecoder } from './fieldValue.js';
+
 /**
  * Coerce a resolved scalar to a `Cell` for a `Transform` param env (Phase 424). Every numeric arm
  * yields `Float` (JS int/float are indistinguishable, keeping it cross-host-deterministic with the F#
@@ -813,6 +815,25 @@ export const formatLocaleValue = (localeTag: string, fmt: Format, value: number)
 export const tryResolve = <T>(sources: BindingSources, binding: Binding<T>): T | undefined => {
   const r = resolve(sources, binding);
   return r.kind === 'Resolved' ? r.value : undefined;
+};
+
+/**
+ * A form control's value: `tryResolve`, except that a value stored under a
+ * `State` key reads through the field's own payload decoder (`fieldValue.ts`),
+ * so a value of the wrong shape is the control's empty default rather than
+ * handed to the control as is. An unwritten key and every other binding
+ * resolve as `tryResolve` does. Twinned in `@fuaran-ui/renderer-server`.
+ */
+export const tryResolveFieldValue = <T>(
+  decode: FieldDecoder<T>,
+  sources: BindingSources,
+  binding: Binding<T>,
+): T | undefined => {
+  if (binding.kind === 'State') {
+    const stored = readState(sources, binding.key);
+    if (stored !== undefined) return decode(stored);
+  }
+  return tryResolve(sources, binding);
 };
 
 // ─── Scalar-slot resolution (Phase 632) ──────────────────────────────────────

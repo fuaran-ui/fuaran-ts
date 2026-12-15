@@ -57,6 +57,7 @@ import {
   type SourceResolver,
   formatDecimal,
 } from '@fuaran-ui/ops';
+import type { FieldDecoder } from '@fuaran-ui/renderer';
 
 /**
  * Coerce a resolved scalar to a `Cell` for a `Transform` param env (Phase 424).
@@ -662,6 +663,24 @@ export const formatLocaleValue = (localeTag: string, fmt: Format, value: number)
 export const tryResolve = <T>(sources: BindingSources, binding: Binding<T>): T | undefined => {
   const r = resolve(sources, binding);
   return r.kind === 'Resolved' ? r.value : undefined;
+};
+
+/**
+ * A form control's value: `tryResolve`, except that a value stored under a
+ * `State` key reads through the field's own payload decoder, so a value of the
+ * wrong shape serves the control's empty default rather than its printed form.
+ * Twin of the client renderer's `tryResolveFieldValue`, over the same decoders.
+ */
+export const tryResolveFieldValue = <T>(
+  decode: FieldDecoder<T>,
+  sources: BindingSources,
+  binding: Binding<T>,
+): T | undefined => {
+  if (binding.kind === 'State') {
+    const stored = readState(sources, binding.key);
+    if (stored !== undefined) return decode(stored);
+  }
+  return tryResolve(sources, binding);
 };
 
 // ─── Scalar-slot resolution (Phase 632) — twin of the client renderer ─────────

@@ -73,7 +73,16 @@ import {
   ratingValueText,
   renderText,
   tryResolve,
+  tryResolveFieldValue,
 } from '../bindings.js';
+import {
+  decodeFieldBool,
+  decodeFieldDateRange,
+  decodeFieldNumber,
+  decodeFieldRange,
+  decodeFieldText,
+  decodeFieldTokens,
+} from '../fieldValue.js';
 import { buttonVariantClass } from '../classNames.js';
 import type { RenderContext } from '../context.js';
 import { containsUnwiredAction, runAction, writeBackTo } from '../context.js';
@@ -483,7 +492,7 @@ const renderFormControl = <TMsg,>(
           />
         );
       }
-      const current = tryResolve(ctx.sources, k.value) ?? '';
+      const current = tryResolveFieldValue(decodeFieldText, ctx.sources, k.value) ?? '';
       const onChange = k.onChange;
       return (
         <input
@@ -515,7 +524,7 @@ const renderFormControl = <TMsg,>(
           />
         );
       }
-      const current = tryResolve(ctx.sources, k.value) ?? 0;
+      const current = tryResolveFieldValue(decodeFieldNumber, ctx.sources, k.value) ?? 0;
       const onChange = k.onChange;
       return (
         <input
@@ -549,7 +558,7 @@ const renderFormControl = <TMsg,>(
           />
         );
       }
-      const current = tryResolve(ctx.sources, k.value) ?? 0;
+      const current = tryResolveFieldValue(decodeFieldNumber, ctx.sources, k.value) ?? 0;
       const onChange = k.onChange;
       return (
         <input
@@ -601,9 +610,9 @@ const renderFormControl = <TMsg,>(
       if (constraints?.min !== undefined) rangeAttrs['min'] = constraints.min;
       if (constraints?.max !== undefined) rangeAttrs['max'] = constraints.max;
       if (constraints?.step !== undefined) rangeAttrs['step'] = constraints.step;
-      const resolved = tryResolve(ctx.sources, k.value);
-      const current: readonly [number, number] =
-        Array.isArray(resolved) && resolved.length === 2 ? (resolved as [number, number]) : [0, 0];
+      // The pair is decoded whatever the binding: a filter slot or a State key
+      // may hold either pair spelling, or a value that is no pair at all.
+      const current = decodeFieldRange(tryResolve(ctx.sources, k.value)) ?? [0, 0];
       const [minV, maxV] = current;
       const onChange = k.onChange;
       const emit = (pair: readonly [number, number]): void =>
@@ -630,7 +639,7 @@ const renderFormControl = <TMsg,>(
       );
     }
     case 'Checkbox': {
-      const current = tryResolve(ctx.sources, k.value) ?? false;
+      const current = tryResolveFieldValue(decodeFieldBool, ctx.sources, k.value) ?? false;
       const onChange = k.onChange;
       return (
         <input
@@ -649,7 +658,7 @@ const renderFormControl = <TMsg,>(
     // Checkbox on a native checkbox input (keyboard + focus for free), with the
     // switch a11y contract a screen reader announces as on/off.
     case 'Toggle': {
-      const current = tryResolve(ctx.sources, k.value) ?? false;
+      const current = tryResolveFieldValue(decodeFieldBool, ctx.sources, k.value) ?? false;
       const onChange = k.onChange;
       return (
         <input
@@ -667,7 +676,7 @@ const renderFormControl = <TMsg,>(
     }
     case 'Choice': {
       const opts = asArray<SelectOption>(tryResolve(ctx.sources, k.options));
-      const current = tryResolve(ctx.sources, k.value) ?? '';
+      const current = tryResolveFieldValue(decodeFieldText, ctx.sources, k.value) ?? '';
       const onChange = k.onChange;
       return (
         <select
@@ -690,7 +699,7 @@ const renderFormControl = <TMsg,>(
       );
     }
     case 'TextArea': {
-      const current = tryResolve(ctx.sources, k.value) ?? '';
+      const current = tryResolveFieldValue(decodeFieldText, ctx.sources, k.value) ?? '';
       const onChange = k.onChange;
       return (
         <textarea
@@ -763,7 +772,9 @@ const renderFormControl = <TMsg,>(
           allowFreeText={k.allowFreeText}
           suggestions={suggestions}
           labelOf={(o) => renderText(ctx.sources, o.label)}
-          tokens={asArray<string>(tryResolve(ctx.sources, k.value) ?? [])}
+          tokens={asArray<string>(
+            tryResolveFieldValue(decodeFieldTokens, ctx.sources, k.value) ?? [],
+          )}
           commit={(next) => {
             handle(tokensOnChange, k.value, next as unknown as JsonValue, next);
           }}
@@ -812,7 +823,10 @@ const renderFormControl = <TMsg,>(
     // of a score is a picture.
     case 'Rating': {
       const ratingOnChange = k.onChange;
-      const shown = ratingClamp(k.max, Number(tryResolve(ctx.sources, k.value) ?? 0));
+      const shown = ratingClamp(
+        k.max,
+        Number(tryResolveFieldValue(decodeFieldNumber, ctx.sources, k.value) ?? 0),
+      );
       const writable = ratingOnChange !== undefined || isWriteBackTarget(k.value);
       return (
         <RatingControl
@@ -890,11 +904,7 @@ const renderFormControl = <TMsg,>(
       if (k.constraints.min !== undefined) constraintAttrs['min'] = k.constraints.min;
       if (k.constraints.max !== undefined) constraintAttrs['max'] = k.constraints.max;
       if (k.constraints.step !== undefined) constraintAttrs['step'] = k.constraints.step;
-      const resolved = tryResolve(ctx.sources, k.value);
-      const current: readonly [string, string] =
-        Array.isArray(resolved) && resolved.length === 2
-          ? (resolved as [string, string])
-          : ['', ''];
+      const current = decodeFieldDateRange(tryResolve(ctx.sources, k.value)) ?? ['', ''];
       const [fromV, toV] = current;
       const onChange = k.onChange;
       const emit = (pair: readonly [string, string]): void =>
@@ -1164,7 +1174,11 @@ function LocalInput<TMsg>({
   rangeAttrs?: Record<string, number>;
   inputType?: string;
 }): ReactElement {
-  const external = tryResolve(ctx.sources, local.initialFrom);
+  const external = tryResolveFieldValue<unknown>(
+    numeric ? decodeFieldNumber : decodeFieldText,
+    ctx.sources,
+    local.initialFrom,
+  );
   const format = local.format ?? ((v: unknown) => String(v ?? (numeric ? 0 : '')));
   const [buffer, setBuffer] = useState<string>(format(external));
   const bufferRef = useRef(buffer);

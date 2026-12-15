@@ -145,7 +145,21 @@ export {
   renderText,
   formatNumber,
   renderCellValue,
+  tryResolveFieldValue,
 } from './bindings.js';
+
+// A form field's stored State value, read as the field's own payload. The string
+// server renderer reads its field values through the same decoders, so a server
+// render and a hydrated client show one value.
+export {
+  type FieldDecoder,
+  decodeFieldBool,
+  decodeFieldDateRange,
+  decodeFieldNumber,
+  decodeFieldRange,
+  decodeFieldText,
+  decodeFieldTokens,
+} from './fieldValue.js';
 
 // Phase 2209 — a bound field's unit and label at the read sites (WIRE_FORMAT
 // §3.6.27): the pure display rule over a resolved schema, and the resolvers that

@@ -123,6 +123,7 @@ import {
   isNodeVisible,
   selectSwitchCase,
   tryResolve,
+  tryResolveFieldValue,
   tryResolveScalarFloat,
   tryResolveScalarText,
 } from './bindings.js';
@@ -164,6 +165,11 @@ import {
   registeredCharts,
   windowRowCount,
   windowRowIndex,
+  decodeFieldDateRange,
+  decodeFieldNumber,
+  decodeFieldRange,
+  decodeFieldText,
+  decodeFieldTokens,
 } from '@fuaran-ui/renderer';
 // Phase 1075 — the `Binding.State` seeding pass. One definition, shared with
 // the client renderer, so the two tiers cannot drift on the charter's §4/§5.
@@ -2215,7 +2221,7 @@ const renderFormControl = (
         ];
   switch (k.kind) {
     case 'Text': {
-      const current = String(tryResolve(ctx.sources, k.value) ?? '');
+      const current = String(tryResolveFieldValue(decodeFieldText, ctx.sources, k.value) ?? '');
       const inputType = field.rule?.format ?? 'text';
       return voidEl('input', [
         ['class', 'fuaran-form-input'],
@@ -2235,7 +2241,7 @@ const renderFormControl = (
       ]);
     }
     case 'Number': {
-      const current = tryResolve(ctx.sources, k.value) ?? 0;
+      const current = tryResolveFieldValue(decodeFieldNumber, ctx.sources, k.value) ?? 0;
       return voidEl('input', [
         ['class', 'fuaran-form-input'],
         ['type', 'number'],
@@ -2246,7 +2252,7 @@ const renderFormControl = (
       ]);
     }
     case 'RangedNumber': {
-      const current = tryResolve(ctx.sources, k.value) ?? 0;
+      const current = tryResolveFieldValue(decodeFieldNumber, ctx.sources, k.value) ?? 0;
       const attrs: Attr[] = [
         ['class', 'fuaran-form-input'],
         ['type', 'number'],
@@ -2292,9 +2298,9 @@ const renderFormControl = (
     }
     case 'Range': {
       // 0.2.0 — dual-thumb numeric range (absorbed FilterKind.RangeFilter).
-      const resolved = tryResolve(ctx.sources, k.value);
-      const [minV, maxV]: readonly [number, number] =
-        Array.isArray(resolved) && resolved.length === 2 ? (resolved as [number, number]) : [0, 0];
+      // The pair is decoded whatever the binding: a filter slot or a State key
+      // may hold either pair spelling, or a value that is no pair at all.
+      const [minV, maxV] = decodeFieldRange(tryResolve(ctx.sources, k.value)) ?? [0, 0];
       const boundAttrs: Attr[] = [];
       if (k.constraints?.min !== undefined) boundAttrs.push(['min', k.constraints.min]);
       if (k.constraints?.max !== undefined) boundAttrs.push(['max', k.constraints.max]);
@@ -2381,7 +2387,7 @@ const renderFormControl = (
       );
     }
     case 'TextArea': {
-      const current = String(tryResolve(ctx.sources, k.value) ?? '');
+      const current = String(tryResolveFieldValue(decodeFieldText, ctx.sources, k.value) ?? '');
       return textEl(
         'textarea',
         [
@@ -2423,7 +2429,7 @@ const renderFormControl = (
     case 'Combobox': {
       const listId = `${field.id}-options`;
       const opts = asArray<SelectOption>(tryResolve(ctx.sources, k.options));
-      const current = String(tryResolve(ctx.sources, k.value) ?? '');
+      const current = String(tryResolveFieldValue(decodeFieldText, ctx.sources, k.value) ?? '');
       const optionsHtml = opts
         .map((o) => textEl('option', [['value', o.value]], renderText(ctx.sources, o.label)))
         .join('');
@@ -2466,7 +2472,7 @@ const renderFormControl = (
     case 'Tokens': {
       const listId = `${field.id}-suggestions`;
       const current = tokensToCommaSeparated(
-        asArray<string>(tryResolve(ctx.sources, k.value) ?? []),
+        asArray<string>(tryResolveFieldValue(decodeFieldTokens, ctx.sources, k.value) ?? []),
       );
       const opts =
         k.suggestions !== undefined
@@ -2606,7 +2612,10 @@ const renderFormControl = (
       );
     }
     case 'Rating': {
-      const shown = ratingClamp(k.max, Number(tryResolve(ctx.sources, k.value) ?? 0));
+      const shown = ratingClamp(
+        k.max,
+        Number(tryResolveFieldValue(decodeFieldNumber, ctx.sources, k.value) ?? 0),
+      );
       const starRow = ratingFills(k.max, shown)
         .map((fill) =>
           el('span', [
@@ -2677,7 +2686,7 @@ const renderFormControl = (
     case 'DateTime': {
       const inputType =
         k.variant === 'Time' ? 'time' : k.variant === 'DateTime' ? 'datetime-local' : 'date';
-      const current = String(tryResolve(ctx.sources, k.value) ?? '');
+      const current = String(tryResolveFieldValue(decodeFieldText, ctx.sources, k.value) ?? '');
       const attrs: Attr[] = [
         ['class', 'fuaran-form-input fuaran-form-date'],
         ['type', inputType],
@@ -2697,11 +2706,7 @@ const renderFormControl = (
       // attributes; the class vocabulary is the F# renderer's (parity lock).
       const inputType =
         k.variant === 'Time' ? 'time' : k.variant === 'DateTime' ? 'datetime-local' : 'date';
-      const resolved = tryResolve(ctx.sources, k.value);
-      const [fromV, toV]: readonly [string, string] =
-        Array.isArray(resolved) && resolved.length === 2
-          ? (resolved as [string, string])
-          : ['', ''];
+      const [fromV, toV] = decodeFieldDateRange(tryResolve(ctx.sources, k.value)) ?? ['', ''];
       const boundAttrs: Attr[] = [];
       if (k.constraints.min !== undefined) boundAttrs.push(['min', k.constraints.min]);
       if (k.constraints.max !== undefined) boundAttrs.push(['max', k.constraints.max]);
