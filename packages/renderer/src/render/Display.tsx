@@ -5,7 +5,7 @@
 //  through the sanitising parser (NOT raw dangerouslySetInnerHTML) per Phase 56.
 // ============================================================================
 
-import type { ReactElement, ReactNode } from 'react';
+import { useCallback, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 
 import {
   defaults,
@@ -78,6 +78,60 @@ const bindingResolutionError = (nodeId: string, message: string): ErrorPayload =
   message,
   correlationId: deterministicCorrelationId(nodeId),
 });
+
+const subscribeNever = (): (() => void) => () => {};
+const onClient = (): boolean => false;
+const onServer = (): boolean => true;
+
+/**
+ * An inline-document `Embed`'s frame. Its `srcdoc` is a raw-HTML sink: under a
+ * host's `require-trusted-types-for 'script'` the browser refuses a plain string
+ * there, and React stringifies every attribute value before `setAttribute`, so
+ * a minted `TrustedHTML` passed as the `srcDoc` prop is refused as well, inside
+ * React's commit, and the whole mounted tree unmounts. On the client the frame
+ * therefore takes no `srcDoc` prop: a ref assigns the value minted through the
+ * renderer's policy to the frame's `srcdoc` PROPERTY. The ref is one function
+ * per document, so an unchanged document is not assigned again on a re-render
+ * (the frame would reload), and its cleanup removes the attribute, so a frame
+ * that stops carrying a document does not keep showing the old one.
+ *
+ * A server render has no DOM sink, so it emits the attribute, and the markup it
+ * ships is the same as before. Hydration renders that same pass, so it matches
+ * the server's markup; the client pass that follows drops the attribute and the
+ * ref assigns the document in the same commit.
+ */
+const InlineDocumentFrame = ({
+  className,
+  title,
+  document,
+  attrs,
+}: {
+  readonly className: string;
+  readonly title: string;
+  readonly document: string;
+  readonly attrs: Record<string, string>;
+}): ReactElement => {
+  const serverPass = useSyncExternalStore(subscribeNever, onClient, onServer);
+  const assignDocument = useCallback(
+    (frame: HTMLIFrameElement | null) => {
+      if (frame === null) return undefined;
+      (frame as { srcdoc: unknown }).srcdoc = trustedHtml(document);
+      return () => frame.removeAttribute('srcdoc');
+    },
+    [document],
+  );
+  return (
+    <iframe
+      className={className}
+      title={title}
+      sandbox=""
+      loading="lazy"
+      referrerPolicy="strict-origin-when-cross-origin"
+      {...(serverPass ? { srcDoc: document } : { ref: assignDocument })}
+      {...attrs}
+    />
+  );
+};
 
 /** Resolved-value text for Metric / LabelValueRow value slots (mirrors F#). */
 const resolvedValueText = (
@@ -629,14 +683,11 @@ export const renderDisplay = <TMsg,>(
                 : ' fuaran-embed-aspect-sixteen-nine';
       if (display.spec.srcDoc !== undefined) {
         return (
-          <iframe
+          <InlineDocumentFrame
             className={'fuaran-embed' + aspectClass}
             title={renderText(ctx.sources, display.spec.title)}
-            sandbox=""
-            loading="lazy"
-            referrerPolicy="strict-origin-when-cross-origin"
-            srcDoc={sanitizeEmbedSrcDoc(display.spec.srcDoc)}
-            {...semanticAttrs}
+            document={sanitizeEmbedSrcDoc(display.spec.srcDoc)}
+            attrs={semanticAttrs}
           />
         );
       }
