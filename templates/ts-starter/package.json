@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@fuaran-ui/renderer": "^0.31.6",
+    "@fuaran-ui/renderer": "^0.31.7",
     "@fuaran-ui/schema": "^0.30.1",
     "@fuaran-ui/ui": "^0.30.1",
     "react": "^19.0.0",
