@@ -316,25 +316,7 @@ carrying upper case, `_` or a run of other characters**; ids of lower-case lette
 unchanged. Pinned by `test/customMarkupParity.test.tsx`, which reads the corpus's `custom-placeholder/` vectors, and by
 two re-recorded corpus snapshots (`custom-bounded-1`, `custom-bounded-advisory`). Rides the untagged 0.30.1 draft.
 
-#### Unreleased — a form control over a State key reads the stored value as its field's payload (behaviour fix)
-
-A form control reading a `State` key took the stored JSON value as it found it, so a value of the wrong shape reached
-the control: a number under a text field showed as text, the string `"true"` checked a checkbox, an object reached the
-input as `[object Object]`, and a token list holding a number showed it as a chip. Each field kind now reads the key
-through its own payload decoder (`decodeFieldText`, `decodeFieldNumber`, `decodeFieldBool`, `decodeFieldRange`,
-`decodeFieldDateRange`, `decodeFieldTokens`, exported with `tryResolveFieldValue`), as the reference renderer does: a
-value the payload cannot read is the control's empty default. The `Range` and `DateTimeRange` pairs read the canonical
-`{min, max}` / `{from, to}` object as well as the `[a, b]` array the control writes back. An unwritten key and every
-other binding resolve as before. Additive surface. Pinned by `test/fieldValueOverState.test.tsx`.
-
 ### `@fuaran-ui/renderer-server`
-
-#### Unreleased — a form control over a State key serves the stored value as its field's payload (behaviour fix: rendered output)
-
-The server's form controls read a `State` key through the same decoders as the client renderer, so SSR and hydration
-agree: a value of the wrong shape serves the control's empty default (`value=""` rather than `value="4471"` or
-`value="[object Object]"`), and the pair kinds serve the canonical object spelling. Pinned by
-`test/fieldValueOverState.test.ts`.
 
 The **`renderToHtml` body-fragment output is stable**, subject to the same class-name + ARIA forward-coupling rule as `@fuaran-ui/renderer` – the server renderer is a pure-string twin of the F# `Fuaran.UI.Renderer.Server` that emits the same `fuaran-*` class vocabulary the React client renderer does, with no React and no DOM. This covers:
 
@@ -3389,6 +3371,11 @@ corpus commit that adds the vectors. No bundled fixture changes: `chart-lowering
 - **`@fuaran-ui/renderer` (`0.31.4` → `0.31.5`, patch fix).** An `Embed` carrying `srcDoc` emitted it as a React prop, and React stringifies an attribute value before `setAttribute`, so under `require-trusted-types-for 'script'; trusted-types fuaran-renderer` the browser refused it inside React's commit and the whole mounted tree unmounted; a minted `TrustedHTML` passed as the prop is refused the same way. On the client the frame now takes no `srcDoc` prop: a ref assigns the value minted through the `fuaran-renderer` policy to the frame's `srcdoc` property, once per document (an unchanged document is not re-assigned, so the frame does not reload), and removes the attribute on cleanup. A server render (`renderToString` / `renderToStaticMarkup`) still emits the `srcdoc` attribute, so server markup and hydration are unchanged; `sandbox=""` and `sanitizeEmbedSrcDoc` are unchanged. Pinned by `test/embedSrcDocTrustedTypes.test.tsx`, which emulates the enforcement at that sink, and by the sink scan in `test/trustedTypes.test.ts`, which now covers the `srcdoc` property assignment and refuses a client `srcDoc` prop.
 - **`@fuaran-ui/renderer` (same release, patch fix).** A scalar slot (`TextSource.Bound` and the numeric and boolean slots) reading a `State` key handed the stored JSON value on unchanged, so a boolean reached React as a child and rendered nothing, and an object threw ("Objects are not valid as a React child") and unmounted the tree. A stored scalar now reads through the slot's own cell coercion, as a `Transform`'s cell does (`true` → `"true"`, `4471` → `"4471"`), a stored `null` is the slot's empty state, and an array or object is a binding error (the empty slot) rather than an object, as the reference resolver answers. A mistyped scalar in a numeric or boolean slot (the text `"3.5"` in a numeric one) is likewise a binding error. An unwritten key, and a host's own non-JSON value, resolve as before. Pinned by `test/boundStateText.test.tsx`.
 - **`@fuaran-ui/renderer-server` (`0.28.1` → `0.28.2`, patch fix).** The server's bindings twin takes the same State change, so SSR and hydration agree: a stored boolean or number in a scalar slot serves as its text, a stored `null`, array or object serves the empty slot. Pinned by `test/boundStateText.test.ts`, which asserts both tiers, and by the existing `test/bindingsParity.test.ts` lock.
+
+### Unreleased — `@fuaran-ui/renderer@0.31.6` and `@fuaran-ui/renderer-server@0.28.3` form controls over a State key read the stored value as their field's payload
+
+- **`@fuaran-ui/renderer` (`0.31.5` → `0.31.6`, patch fix, additive surface).** A form control reading a `State` key took the stored JSON value as it found it, so a value of the wrong shape reached the control: a number under a text field showed as text, the string `"true"` checked a checkbox, an object reached the input as `[object Object]`, and a token list holding a number showed it as a chip. Each field kind now reads the key through its own payload decoder (`decodeFieldText`, `decodeFieldNumber`, `decodeFieldBool`, `decodeFieldRange`, `decodeFieldDateRange`, `decodeFieldTokens`, exported with `tryResolveFieldValue`), as the reference renderer does: a value the payload cannot read is the control's empty default. The `Range` and `DateTimeRange` pairs read the canonical `{min, max}` / `{from, to}` object as well as the `[a, b]` array the control writes back. An unwritten key and every other binding resolve as before. Pinned by `test/fieldValueOverState.test.tsx`.
+- **`@fuaran-ui/renderer-server` (`0.28.2` → `0.28.3`, patch fix: rendered output).** The server's form controls read a `State` key through the same decoders, so SSR and hydration agree: a value of the wrong shape serves the control's empty default (`value=""` rather than `value="4471"` or `value="[object Object]"`), and the pair kinds serve the canonical object spelling. Pinned by `test/fieldValueOverState.test.ts`.
 
 ## Re-confirmation gate before public exposure
 
