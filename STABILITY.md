@@ -316,7 +316,25 @@ carrying upper case, `_` or a run of other characters**; ids of lower-case lette
 unchanged. Pinned by `test/customMarkupParity.test.tsx`, which reads the corpus's `custom-placeholder/` vectors, and by
 two re-recorded corpus snapshots (`custom-bounded-1`, `custom-bounded-advisory`). Rides the untagged 0.30.1 draft.
 
+#### Unreleased — a form control over a State key reads the stored value as its field's payload (behaviour fix)
+
+A form control reading a `State` key took the stored JSON value as it found it, so a value of the wrong shape reached
+the control: a number under a text field showed as text, the string `"true"` checked a checkbox, an object reached the
+input as `[object Object]`, and a token list holding a number showed it as a chip. Each field kind now reads the key
+through its own payload decoder (`decodeFieldText`, `decodeFieldNumber`, `decodeFieldBool`, `decodeFieldRange`,
+`decodeFieldDateRange`, `decodeFieldTokens`, exported with `tryResolveFieldValue`), as the reference renderer does: a
+value the payload cannot read is the control's empty default. The `Range` and `DateTimeRange` pairs read the canonical
+`{min, max}` / `{from, to}` object as well as the `[a, b]` array the control writes back. An unwritten key and every
+other binding resolve as before. Additive surface. Pinned by `test/fieldValueOverState.test.tsx`.
+
 ### `@fuaran-ui/renderer-server`
+
+#### Unreleased — a form control over a State key serves the stored value as its field's payload (behaviour fix: rendered output)
+
+The server's form controls read a `State` key through the same decoders as the client renderer, so SSR and hydration
+agree: a value of the wrong shape serves the control's empty default (`value=""` rather than `value="4471"` or
+`value="[object Object]"`), and the pair kinds serve the canonical object spelling. Pinned by
+`test/fieldValueOverState.test.ts`.
 
 The **`renderToHtml` body-fragment output is stable**, subject to the same class-name + ARIA forward-coupling rule as `@fuaran-ui/renderer` – the server renderer is a pure-string twin of the F# `Fuaran.UI.Renderer.Server` that emits the same `fuaran-*` class vocabulary the React client renderer does, with no React and no DOM. This covers:
 
