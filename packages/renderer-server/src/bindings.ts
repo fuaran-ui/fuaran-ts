@@ -868,10 +868,48 @@ export const resolveScalarWith = <T>(
     const c = coerceCell(exprCell.value);
     return c.ok ? { kind: 'Resolved', value: c.value } : { kind: 'Errored', message: c.error };
   }
+  if (binding.kind === 'State') {
+    const stored = stateScalar(coerceCell, binding.key, readState(sources, binding.key));
+    if (stored !== undefined) return stored;
+  }
   if (binding.kind !== 'Transform') return resolve<T>(sources, binding);
   const frame = evalTransformFrame(sources, binding);
   if (!frame.ok) return { kind: 'Errored', message: frame.error };
   return scalarOfFrame(coerceCell, binding, frame.value);
+};
+
+/**
+ * A wire value written under a State key, read in a SCALAR slot — twin of the
+ * client's `stateScalar`, parity-locked with it: a scalar reads through the
+ * slot's cell coercion, a null is the empty state, a composite is refused, and
+ * `undefined` (an unwritten key, or a host's own value) resolves as before.
+ */
+const stateScalar = <T>(
+  coerceCell: (c: Cell) => CellCoerce<T>,
+  key: string,
+  stored: unknown,
+): Resolution<T> | undefined => {
+  const cell = objToCell(stored);
+  if (cell !== undefined) {
+    if (cell.kind === 'Null') return { kind: 'NotResolved' };
+    const c = coerceCell(cell);
+    return c.ok
+      ? { kind: 'Resolved', value: c.value }
+      : { kind: 'Errored', message: `State '${key}': ${c.error}` };
+  }
+  if (Array.isArray(stored) || isJsonObject(stored)) {
+    return {
+      kind: 'Errored',
+      message: `State '${key}' holds a composite value, which a scalar slot cannot show`,
+    };
+  }
+  return undefined;
+};
+
+const isJsonObject = (v: unknown): boolean => {
+  if (typeof v !== 'object' || v === null) return false;
+  const proto: unknown = Object.getPrototypeOf(v);
+  return proto === null || proto === Object.prototype;
 };
 
 /** The one cell a scalar slot reads off an evaluated `Transform` result — twin of the client's. */

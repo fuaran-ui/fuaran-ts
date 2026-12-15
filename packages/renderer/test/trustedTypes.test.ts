@@ -80,9 +80,9 @@ const valueAfter = (text: string, from: number): string =>
   text.slice(from).replace(/^\s+/, '').slice(0, 60);
 
 /**
- * Every raw-HTML sink in a source tree. Two shapes reach a DOM sink from this
- * renderer: React's prop, whose value sits behind `__html:`, and a direct
- * `innerHTML` assignment.
+ * Every raw-HTML sink in a source tree. Three shapes reach a DOM sink from this
+ * renderer: React's prop, whose value sits behind `__html:`, a direct
+ * `innerHTML` assignment, and a frame's `srcdoc` property assignment.
  */
 const scan = (root: string): Sink[] => {
   const sinks: Sink[] = [];
@@ -101,7 +101,10 @@ const scan = (root: string): Sink[] => {
       });
     }
 
-    for (const match of text.matchAll(/\.innerHTML\s*=(?!=)/g)) {
+    // An inline-document frame's `srcdoc` property, assigned from a ref: a
+    // Trusted Types sink too, since a `srcDoc` React prop cannot carry a minted
+    // value (React stringifies it before `setAttribute`).
+    for (const match of text.matchAll(/\.(?:innerHTML|srcdoc)\s*=(?!=)/g)) {
       const at = match.index;
       if (inComment(text, at)) continue;
       sinks.push({
@@ -115,6 +118,31 @@ const scan = (root: string): Sink[] => {
 };
 
 const rendererSinks = scan(rendererSrc);
+
+/**
+ * Every `srcDoc` React prop in a source tree, in JSX (`srcDoc=`) or in a props
+ * object (`srcDoc:`). On the client React stringifies the value before
+ * `setAttribute`, so it reaches the sink as a plain string whatever was minted.
+ */
+const srcDocProps = (root: string): Sink[] => {
+  const props: Sink[] = [];
+  for (const path of sourceFiles(root)) {
+    const text = readFileSync(path, 'utf8');
+    const file = relative(root, path).replace(/\\/g, '/');
+    for (const match of text.matchAll(/\bsrcDoc\s*[=:]/g)) {
+      const at = match.index;
+      if (inComment(text, at)) continue;
+      const lineStart = text.lastIndexOf('\n', at) + 1;
+      const lineEnd = text.indexOf('\n', at);
+      props.push({
+        file,
+        line: lineOf(text, at),
+        value: text.slice(lineStart, lineEnd < 0 ? undefined : lineEnd).trim(),
+      });
+    }
+  }
+  return props;
+};
 const reactSinks = scan(reactSrc);
 
 const describeSink = (s: Sink): string => `${s.file}:${s.line} -> ${s.value}`;
@@ -157,6 +185,22 @@ describe('Phase 1546 - every raw-HTML sink mints through the policy', () => {
   it('routes every renderer sink through trustedHtml', () => {
     const unrouted = rendererSinks.filter((s) => !s.value.startsWith('trustedHtml('));
     expect(unrouted.map(describeSink)).toEqual([]);
+  });
+
+  it("assigns an inline-document frame's srcdoc as a minted property, never a client React prop", () => {
+    // The property assignment is in the inventory, so the routing check above
+    // governs it.
+    expect(rendererSinks.map(describeSink)).toContainEqual(
+      expect.stringMatching(/^render\/Display\.tsx:\d+ -> trustedHtml\(document\)/),
+    );
+    // The one admitted `srcDoc` prop is the server pass's, where there is no DOM
+    // sink; every other spelling would reach `setAttribute` on the client.
+    const props = srcDocProps(rendererSrc);
+    expect(props.length).toBeGreaterThanOrEqual(1);
+    expect(
+      props.filter((p) => !p.value.startsWith('{...(serverPass ? { srcDoc:')).map(describeSink),
+    ).toEqual([]);
+    expect(srcDocProps(reactSrc).map(describeSink)).toEqual([]);
   });
 
   it('leaves the react adapter with no raw-HTML sink of its own', () => {
