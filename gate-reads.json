@@ -1,0 +1,9 @@
+{
+  "kind": "gateReads",
+  "landingAnnouncements": false,
+  "_": "Public TypeScript host (fuaran-ts). Landing announcements stay on the private workspace channel; verify.ps1 runs prettier format:check across the workspace, so reads declares **.",
+  "reads": [
+    "**"
+  ],
+  "notRead": []
+}
