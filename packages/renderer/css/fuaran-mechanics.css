@@ -30,6 +30,12 @@ body {
   margin-bottom: var(--fuaran-space-sm, 8px);
 }
 
+/* A control inside a node draws in the page's typeface, not the browser's own
+   control font. Zero specificity: a rule that names a family keeps it. */
+:where(.fuaran-node) :where(button, input, select, textarea) {
+  font-family: inherit;
+}
+
 .fuaran-icon {
   display: inline-flex;
   align-items: center;
@@ -1647,10 +1653,12 @@ html[data-fuaran-disconnected]::before {
   counter-reset: fuaran-code-line;
 }
 
+/* The Copy button sits in the flow above the code, at the inline end, so the
+   code's first line never runs under it. */
 .fuaran-codeblock-copy {
-  position: absolute;
-  top: var(--fuaran-space-sm, 8px);
-  inset-inline-end: var(--fuaran-space-sm, 8px);
+  display: block;
+  margin-block-start: var(--fuaran-space-sm, 8px);
+  margin-inline: auto var(--fuaran-space-sm, 8px);
   cursor: pointer;
 }
 

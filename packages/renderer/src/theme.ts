@@ -584,12 +584,12 @@ export const defaultTheme: Theme = {
   gutter: 'clamp(1rem, 3vw, 2rem)',
   sectionAuto: {
     sectionAutoBg: 'transparent',
-    sectionAutoBorderWidth: 'var(--fuaran-border-width)',
-    sectionAutoBorderColor: 'var(--fuaran-surface-control-border)',
-    sectionAutoRuleTop: '0px solid transparent',
+    sectionAutoBorderWidth: '0px',
+    sectionAutoBorderColor: 'transparent',
+    sectionAutoRuleTop: '1px solid var(--fuaran-surface-rule)',
     sectionAutoShadow: 'none',
-    sectionAutoRadius: 'var(--fuaran-radius-sm)',
-    sectionAutoPadding: 'var(--fuaran-space-lg)',
-    asideAutoRuleStart: '1px solid var(--fuaran-surface-control-border)',
+    sectionAutoRadius: '0px',
+    sectionAutoPadding: 'var(--fuaran-space-lg) 0 0',
+    asideAutoRuleStart: '1px solid var(--fuaran-surface-rule)',
   },
 };
