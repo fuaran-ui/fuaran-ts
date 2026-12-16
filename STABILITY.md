@@ -3393,6 +3393,17 @@ corpus commit that adds the vectors. No bundled fixture changes: `chart-lowering
   - **`@fuaran-ui/client` and `@fuaran-ui/react` (`0.13.4` → `0.13.5`, release-consistency patch, no source change).** Both peer-depend on `@fuaran-ui/renderer` through `workspace:^`; the published `^0.31.4` range excludes `0.32.0`, so each advances and the next pack writes `^0.32.0`.
   - **To restore the old frame**, set on `:root`: `--fuaran-section-auto-border-width: var(--fuaran-border-width); --fuaran-section-auto-border-color: var(--fuaran-surface-control-border); --fuaran-section-auto-rule-top: 0px solid transparent; --fuaran-section-auto-radius: var(--fuaran-radius-sm); --fuaran-section-auto-padding: var(--fuaran-space-lg); --fuaran-aside-auto-rule-start: 1px solid var(--fuaran-surface-control-border);` (or pass the same values in a `Theme`'s `sectionAuto`).
 
+### Unreleased — `@fuaran-ui/renderer@0.32.0` and `@fuaran-ui/renderer-server@0.28.3` a narrow screen keeps the layout the author declared (Phase 3206)
+
+- **`@fuaran-ui/renderer` (rides the untagged `0.32.0`, breaking in appearance below 768px; additive in markup) and `@fuaran-ui/renderer-server` (rides the untagged `0.28.3`, additive in markup).** `css/fuaran.css` and `css/fuaran-mechanics.css` are regenerated from the canonical sheet. What a host sees:
+  - **A wrapping row stays a row.** Below 640px a row that does not wrap still becomes a column; a wrapping row (`.fuaran-stack-wrap`) takes the lines it needs.
+  - **A narrow screen only ever reduces columns.** A grid or masonry from a count above two becomes two below 768px and one below 640px; a count of two stays two until 640px; a grid or masonry of one stays one (it was widened to two between 641 and 768px).
+  - **A declared template is left as written at every width**, and where its tracks are wider than the screen (`200px 1fr 200px` on a phone) the grid scrolls inside itself (`overflow-x: auto`, below 768px only), so the page never overflows sideways.
+  - **Both renderers state the fact the rules need, beside the layout class:** `fuaran-layout-grid-declared` (a `templateColumns` was declared, even one the emission grammar refused), `fuaran-layout-grid-single` (a grid from `cols: 1`), `fuaran-layout-masonry-single` (a masonry of one). Identical inline and under `strictCsp`, on a headed box's body and an unheaded box, and the same as every other host emits. A count above one adds nothing.
+  - **Specificity is unchanged**: each exclusion sits in `:where()`, so a host override that worked before still works. Above 768px nothing changes.
+  - **The stylesheet's vocabulary fingerprint moves** `fv1:a1bf6735327dd490` → `fv1:129a4068acc1c210`, as the class vocabulary gained the three classes.
+  - **To keep the old collapse** for one tree, override in the host's own `@media` rule: `flex-direction: column` on a wrapping row, or `grid-template-columns: 1fr !important` on `.fuaran-layout-grid-declared`.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.

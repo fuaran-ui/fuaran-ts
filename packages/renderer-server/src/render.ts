@@ -189,9 +189,11 @@ import {
   badgeVariantClass,
   boxRoleTagAndClass,
   buttonVariantClass,
+  gridFact,
   gridPrintBreakClasses,
   gridRowInteractiveClass,
   headingVariantClass,
+  masonryFact,
   imageAspectClass,
   motionVar,
   nodeClassName,
@@ -617,7 +619,9 @@ const renderLayout = (
           cspDeclarations.grid(templateColumns, g.gap),
           gridStyle,
         );
-        layoutClass = 'fuaran-layout-grid';
+        // Phase 3206 — the narrow-screen fact rides the layout class, so it is the
+        // same inline and under a strict content policy.
+        layoutClass = `fuaran-layout-grid${gridFact(g.templateColumns !== undefined, g.cols)}`;
         siteClass = grid.classSuffix;
         styleAttrs = grid.styleAttrs;
         refusalAttrs = cssRefusalAttrs as Attr[];
@@ -632,7 +636,7 @@ const renderLayout = (
           cspDeclarations.masonry(m.cols, m.gap),
           masonryStyle,
         );
-        layoutClass = 'fuaran-layout-masonry';
+        layoutClass = `fuaran-layout-masonry${masonryFact(m.cols)}`;
         siteClass = masonry.classSuffix;
         styleAttrs = masonry.styleAttrs;
       } else {

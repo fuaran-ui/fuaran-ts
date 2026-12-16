@@ -12,7 +12,7 @@ import { useEffect, useRef } from 'react';
 import type { LayoutKind, Node, TabHeader } from '@fuaran-ui/schema';
 
 import { renderText, tryResolve } from '../bindings.js';
-import { boxRoleTagAndClass, printBreakClasses } from '../classNames.js';
+import { boxRoleTagAndClass, gridFact, masonryFact, printBreakClasses } from '../classNames.js';
 import type { RenderContext } from '../context.js';
 import { runAction, writeBackTo } from '../context.js';
 import { renderChildren, renderNode } from './core.js';
@@ -238,14 +238,16 @@ export const renderLayout = <TMsg,>(
         );
         const gridStyle: CSSProperties = { gridTemplateColumns: templateColumns };
         if (g.gap !== undefined) gridStyle.gap = `${g.gap}px`;
-        layoutClass = 'fuaran-layout-grid';
+        // Phase 3206 — the narrow-screen rules cannot read the template, so the
+        // grid states whether it was declared, or comes from a count of one.
+        layoutClass = `fuaran-layout-grid${gridFact(g.templateColumns !== undefined, g.cols)}`;
         layoutStyle = gridStyle;
         refusalAttrs = cssRefusalAttrs;
       } else if (spec.layout.kind === 'Masonry') {
         const m = spec.layout;
         const masonryStyle: CSSProperties = { columnCount: m.cols };
         if (m.gap !== undefined) masonryStyle.gap = `${m.gap}px`;
-        layoutClass = 'fuaran-layout-masonry';
+        layoutClass = `fuaran-layout-masonry${masonryFact(m.cols)}`;
         layoutStyle = masonryStyle;
       } else {
         const f = spec.layout;
