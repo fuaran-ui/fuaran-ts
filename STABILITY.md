@@ -3390,6 +3390,7 @@ corpus commit that adds the vectors. No bundled fixture changes: `chart-lowering
   - **Segmented controls** take their track from `--fuaran-tone-subdued-bg` and their dividers from `--fuaran-surface-rule` when the host sets no `--fuaran-segmented-*` value, so they read in a dark theme.
   - **Controls draw in the page's typeface** (`font-family: inherit`, zero specificity: a host rule naming a family wins).
   - **A code block's Copy button sits above the code**, at the inline end, instead of over its first line.
+  - **`@fuaran-ui/client` and `@fuaran-ui/react` (`0.13.4` → `0.13.5`, release-consistency patch, no source change).** Both peer-depend on `@fuaran-ui/renderer` through `workspace:^`; the published `^0.31.4` range excludes `0.32.0`, so each advances and the next pack writes `^0.32.0`.
   - **To restore the old frame**, set on `:root`: `--fuaran-section-auto-border-width: var(--fuaran-border-width); --fuaran-section-auto-border-color: var(--fuaran-surface-control-border); --fuaran-section-auto-rule-top: 0px solid transparent; --fuaran-section-auto-radius: var(--fuaran-radius-sm); --fuaran-section-auto-padding: var(--fuaran-space-lg); --fuaran-aside-auto-rule-start: 1px solid var(--fuaran-surface-control-border);` (or pass the same values in a `Theme`'s `sectionAuto`).
 
 ## Re-confirmation gate before public exposure
