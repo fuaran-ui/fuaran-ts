@@ -41,7 +41,7 @@ describe('Theme 191-variable :root bijection', () => {
     expect(cssText).toContain('--fuaran-surface-bg: #ffffff;');
     expect(cssText).toContain('--fuaran-accent-on-solid: #ffffff;');
     expect(cssText).toContain(
-      '--fuaran-aside-auto-rule-start: 1px solid var(--fuaran-surface-control-border);',
+      '--fuaran-aside-auto-rule-start: 1px solid var(--fuaran-surface-rule);',
     );
   });
 });

@@ -3381,6 +3381,17 @@ corpus commit that adds the vectors. No bundled fixture changes: `chart-lowering
 
 - **`@fuaran-ui/renderer` (`0.31.6` → `0.31.7`, patch fix: the shipped stylesheets).** `css/fuaran.css` and `css/fuaran-mechanics.css` are regenerated from the canonical sheet. A form stretched a writable `Rating` across its row, and the layer of click targets with it, so a click on the fifth star of five chose one and a half. `.fuaran-rating` is now its click layer's containing block and is sized to its stars (a rating in a form no longer fills the row), and in a form the layer stops short of the control's `--fuaran-space-sm` padding. No markup or class changes. A host that worked round this with its own rules on the control can drop them; one that gives a form's rating a different inline padding sets the same `inset-inline` on `.fuaran-rating-hits`.
 
+### Unreleased — `@fuaran-ui/renderer@0.32.0` a style is painted once, and the reference look adds no frame (Phase 3205)
+
+- **`@fuaran-ui/renderer` (`0.31.7` → `0.32.0`, breaking in appearance: the shipped stylesheets and `defaultTheme`).** `css/fuaran.css` and `css/fuaran-mechanics.css` are regenerated from the canonical sheet; no markup, class or exported type changes. What a host sees:
+  - **One painter per kind.** A button or badge with a declared appearance draws it on the control only; its wrapper no longer draws a second, full-width frame or fill. A badge now draws Plain, Outline and Solid itself (Subtle is its pill, as before).
+  - **No automatic frame.** The default separation is `Rules`: an undeclared Section draws a hairline above itself with no box, and an undeclared Aside a hairline beside itself. `defaultTheme.sectionAuto` and the `:root` `--fuaran-section-auto-*` / `--fuaran-aside-auto-rule-start` values move together (the `:root` bijection holds). A Section or Aside with a declared appearance, or on a Region, Sunken, Chrome or Overlay surface, gets no automatic treatment at all, where before the automatic frame was drawn inside the declared one.
+  - **A box on a Region surface pads its content** (the rule never matched before).
+  - **Segmented controls** take their track from `--fuaran-tone-subdued-bg` and their dividers from `--fuaran-surface-rule` when the host sets no `--fuaran-segmented-*` value, so they read in a dark theme.
+  - **Controls draw in the page's typeface** (`font-family: inherit`, zero specificity: a host rule naming a family wins).
+  - **A code block's Copy button sits above the code**, at the inline end, instead of over its first line.
+  - **To restore the old frame**, set on `:root`: `--fuaran-section-auto-border-width: var(--fuaran-border-width); --fuaran-section-auto-border-color: var(--fuaran-surface-control-border); --fuaran-section-auto-rule-top: 0px solid transparent; --fuaran-section-auto-radius: var(--fuaran-radius-sm); --fuaran-section-auto-padding: var(--fuaran-space-lg); --fuaran-aside-auto-rule-start: 1px solid var(--fuaran-surface-control-border);` (or pass the same values in a `Theme`'s `sectionAuto`).
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.
