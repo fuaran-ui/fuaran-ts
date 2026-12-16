@@ -3401,6 +3401,7 @@ corpus commit that adds the vectors. No bundled fixture changes: `chart-lowering
   - **A declared template is left as written at every width**, and where its tracks are wider than the screen (`200px 1fr 200px` on a phone) the grid scrolls inside itself (`overflow-x: auto`, below 768px only), so the page never overflows sideways.
   - **Both renderers state the fact the rules need, beside the layout class:** `fuaran-layout-grid-declared` (a `templateColumns` was declared, even one the emission grammar refused), `fuaran-layout-grid-single` (a grid from `cols: 1`), `fuaran-layout-masonry-single` (a masonry of one). Identical inline and under `strictCsp`, on a headed box's body and an unheaded box, and the same as every other host emits. A count above one adds nothing.
   - **Specificity is unchanged**: each exclusion sits in `:where()`, so a host override that worked before still works. Above 768px nothing changes.
+  - **The stylesheet's vocabulary fingerprint moves** `fv1:a1bf6735327dd490` → `fv1:129a4068acc1c210`, as the class vocabulary gained the three classes.
   - **To keep the old collapse** for one tree, override in the host's own `@media` rule: `flex-direction: column` on a wrapping row, or `grid-template-columns: 1fr !important` on `.fuaran-layout-grid-declared`.
 
 ## Re-confirmation gate before public exposure
