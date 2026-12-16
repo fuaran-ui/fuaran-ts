@@ -292,6 +292,21 @@ export const gridPrintBreakClasses = (keepRowsTogether: boolean, repeatHeader: b
   (repeatHeader ? ' fuaran-grid-repeat-header' : '');
 
 /**
+ * The fact a layout grid states beside `fuaran-layout-grid` for the narrow-screen
+ * rules, which cannot read its template (inline, or a generated class under a
+ * strict content policy): ` fuaran-layout-grid-declared` when its
+ * `templateColumns` was declared (the author's answer, left as written at every
+ * width), else ` fuaran-layout-grid-single` for a count of one (never widened),
+ * else nothing. The F# reference renderer's `Css.gridFact`.
+ */
+export const gridFact = (declared: boolean, cols: number): string =>
+  declared ? ' fuaran-layout-grid-declared' : cols === 1 ? ' fuaran-layout-grid-single' : '';
+
+/** ` fuaran-layout-masonry-single` for a masonry of one column, never widened, else nothing. */
+export const masonryFact = (cols: number): string =>
+  cols === 1 ? ' fuaran-layout-masonry-single' : '';
+
+/**
  * Phase 1701 - the row-action affordance marker on a data-bound grid row.
  *
  * The reference stylesheet's pointer rule keys on THIS class rather than on
