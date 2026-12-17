@@ -9,7 +9,7 @@
 //   • a Custom-node escape hatch (src/customRenderers.tsx)
 //   • typed-Theme application (light / dark) via the `theme` prop
 
-import { useMemo, useReducer, useState, type ReactElement } from 'react';
+import { useMemo, useReducer, useState, type CSSProperties, type ReactElement } from 'react';
 
 import { FuaranRenderer, type BindingSources, type FuaranRuntime } from '@fuaran-ui/renderer';
 import type { Node } from '@fuaran-ui/schema';
@@ -77,7 +77,21 @@ export function App(): ReactElement {
       </header>
 
       <div className="demo-layout">
-        <main className="demo-stage">
+        <main
+          className="demo-stage"
+          style={
+            model.dark
+              ? ({
+                  // The page frame is not part of the tree: give it the theme's ground and ink.
+                  background: theme.surfaces.surfaceBg,
+                  padding: '0 1rem',
+                  color: theme.surfaces.surfaceInk,
+                  // Tab text has a stylesheet variable but no Theme token; point it at muted ink.
+                  '--fuaran-tab-text-color': theme.surfaces.surfaceMutedInk,
+                } as CSSProperties)
+              : undefined
+          }
+        >
           {override !== null ? (
             <>
               <div className="demo-banner">
