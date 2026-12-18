@@ -438,8 +438,8 @@ export const defaultTheme: Theme = {
   surfaces: {
     surfaceBg: '#ffffff',
     surfaceInk: '#1f2937',
-    surfaceSecondaryInk: '#6b7280',
-    surfaceMutedInk: '#6b7280',
+    surfaceSecondaryInk: '#636b79',
+    surfaceMutedInk: '#636b79',
     surfaceRule: '#e5e7eb',
     surfaceControlBorder: '#d1d5db',
     focusRingColor: '#93c5fd',
@@ -449,7 +449,7 @@ export const defaultTheme: Theme = {
   },
   tones: {
     default: mkToneStop('#ffffff', '#1f2937', '#e5e7eb', '#e5e7eb', '#1f2937', '#ffffff'),
-    subdued: mkToneStop('#f3f4f6', '#6b7280', '#d1d5db', '#d1d5db', '#6b7280', '#ffffff'),
+    subdued: mkToneStop('#f3f4f6', '#636b79', '#d1d5db', '#d1d5db', '#6b7280', '#ffffff'),
     brand: mkToneStop('#eff6ff', '#1d4ed8', '#93c5fd', '#93c5fd', '#1d4ed8', '#ffffff'),
     success: mkToneStop('#ecfdf5', '#047857', '#6ee7b7', '#6ee7b7', '#047857', '#ffffff'),
     warning: mkToneStop('#fffbeb', '#b45309', '#fcd34d', '#fcd34d', '#b45309', '#ffffff'),
