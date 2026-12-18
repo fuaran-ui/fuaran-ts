@@ -216,11 +216,13 @@ const presentRuns = (n: number, present: (i: number) => boolean): (readonly [num
   return runs;
 };
 
-const lowerSeries = (
+// Stage 1 (the reference's `seriesData`) — the rows read into series, the stacking
+// rule, the annotation members and the value extent.
+const seriesData = (
   spec: ChartLowerSpec,
   sourceRows: readonly ChartRow[],
-  style?: ChartLowerStyle,
-): DrawingSpec => {
+  style: ChartLowerStyle | undefined,
+) => {
   // Phase 2654 (D39) — a declared order is applied BEFORE layout, so every stage
   // below reads the rows in it and nothing else needs to know.
   const rows = sortedRows(spec, sourceRows);
@@ -373,6 +375,38 @@ const lowerSeries = (
   ];
   const values = allValuesRaw.length > 0 ? allValuesRaw : [0.0];
   const [dataMin, dataMax] = extentOf(values);
+  return {
+    rows,
+    axisUnitMode,
+    minUnitExponent,
+    categories,
+    n,
+    withheld,
+    series,
+    m,
+    stacked,
+    cumsFor,
+    isPie,
+    annotationsDeclared,
+    referenceLines,
+    rangeBandsDeclared,
+    valueBands,
+    intervals,
+    sizeField,
+    sizes,
+    pathField,
+    pathKeys,
+    referenceLinesX,
+    dataMin,
+    dataMax,
+  };
+};
+type SeriesData = ReturnType<typeof seriesData>;
+
+// Stage 2 (`valueAxis`) — the nice value domain, its ticks, the display unit and
+// the tick text and tooltips that format a value.
+const valueAxis = (spec: ChartLowerSpec, data: SeriesData) => {
+  const { axisUnitMode, minUnitExponent, dataMin, dataMax } = data;
   // Bars + lines share a zero-anchored domain — deterministic + honest for
   // bars. Stacked domains come from the cumulative partial sums, so the axis
   // covers the stack totals, never a single series' range.
@@ -465,7 +499,25 @@ const lowerSeries = (
       `${seriesField}${TIP_SEPARATOR}${categoryKey}${TIP_SEPARATOR}${tipValueText(lo)}${INTERVAL_DASH}${tipValueText(hi)}`,
       style,
     );
+  return {
+    niceLo,
+    niceHi,
+    ticks,
+    yDisplayUnit,
+    yTickText,
+    datumTip,
+    seriesTip,
+    datumTipWith,
+    intervalTip,
+  };
+};
+type ValueAxis = ReturnType<typeof valueAxis>;
 
+// Stage 3 (`categoryAxis`) — scatter and temporal detection, the x annotation
+// positions, and the continuous x domain with its ticks.
+const categoryAxis = (spec: ChartLowerSpec, data: SeriesData) => {
+  const { rows, categories, isPie, annotationsDeclared, rangeBandsDeclared, referenceLinesX } =
+    data;
   // ── Linear x-scale (Phase 636 — the Scatter arm's numeric x axis) ──
   // Scatter reads the x-field NUMERICALLY and plots on a linear x-domain (the
   // first non-band x-scale arm). The domain is NOT zero-anchored — a scatter's
@@ -639,7 +691,27 @@ const lowerSeries = (
     temporalStep !== undefined
       ? temporalLabel(temporalStep, Math.trunc(v))
       : formatValue(undefined, 1.0, false, xStep, v);
+  return {
+    isScatter,
+    isTemporal,
+    eventMarkers,
+    xBands,
+    isContinuousX,
+    xValues,
+    xNiceLo,
+    xNiceHi,
+    xTicks,
+    xTickText,
+  };
+};
+type CategoryAxis = ReturnType<typeof categoryAxis>;
 
+// Stage 4 (`frame`) — text metrics, the axis titles, the top and left margins and
+// the pie's shares (layout input, so they are decided before the margins).
+const frame = (spec: ChartLowerSpec, data: SeriesData, vAxis: ValueAxis, xAxis: CategoryAxis) => {
+  const { series, m, isPie } = data;
+  const { ticks, yTickText } = vAxis;
+  const { isTemporal } = xAxis;
   const tickSize = TICK_FONT_SIZE;
   const titleSize = 18.0;
 
@@ -749,7 +821,28 @@ const lowerSeries = (
   const pieRefused =
     isPie && (m !== 1 || pieValues.some((v) => v !== undefined && v < 0.0) || pieTotal <= 0.0);
   const pieFractions = isPie && !pieRefused ? pieValues.map((v) => (v ?? 0.0) / pieTotal) : [];
+  return {
+    tickSize,
+    titleSize,
+    lineHeight,
+    widestOf,
+    xTitle,
+    yTitle,
+    subtitleBand,
+    marginTop,
+    yTickLabelText,
+    PLOT_X0,
+    pieValues,
+    pieRefused,
+    pieFractions,
+  };
+};
+type Frame = ReturnType<typeof frame>;
 
+// Stage 5 (`legendLayout`) — the legend's entries, placement and measured band.
+const legendLayout = (spec: ChartLowerSpec, data: SeriesData, frm: Frame) => {
+  const { categories, withheld, m, isPie } = data;
+  const { tickSize, lineHeight, widestOf, PLOT_X0, pieValues, pieFractions } = frm;
   // The legend's rows in draw order — `[colour, label]`. TWO sources, ONE shape:
   // the cartesian arms legend their SERIES and only when there is more than one
   // (with a single series the title already names it — the pre-880 rule), while
@@ -861,7 +954,33 @@ const lowerSeries = (
   // everything the bottom margin's autosize already accounts for, so the two
   // never contend. The exact mirror of `subtitleBand` at the top.
   const legendBandH = legendPos === 'Bottom' ? r2(lineHeight + AXIS_LABEL_PADDING) : 0.0;
+  return {
+    legendRows,
+    legendEntries,
+    bandEntryWidth,
+    legendPos,
+    legendTexts,
+    legendColumnW,
+    legendBandH,
+  };
+};
+type LegendLayout = ReturnType<typeof legendLayout>;
 
+// Stage 6 (`plotArea`) — the plot rectangle, the category label tilt and the
+// scales.
+const plotArea = (
+  spec: ChartLowerSpec,
+  data: SeriesData,
+  vAxis: ValueAxis,
+  xAxis: CategoryAxis,
+  frm: Frame,
+  legendBox: LegendLayout,
+) => {
+  const { categories, n } = data;
+  const { niceLo, niceHi } = vAxis;
+  const { isScatter, isTemporal, xNiceLo, xNiceHi, xTicks, xTickText } = xAxis;
+  const { tickSize, lineHeight, widestOf, marginTop, PLOT_X0 } = frm;
+  const { legendColumnW, legendBandH } = legendBox;
   // Phase 880 — a `Right` legend takes its column off the PLOT, not off the
   // right margin: the margin stays the clearance between the legend's widest
   // label and the canvas edge, exactly as it was the clearance to the plot
@@ -999,7 +1118,53 @@ const lowerSeries = (
   const xScaleRaw = (v: number): number => PLOT_X0 + ((v - xNiceLo) / (xNiceHi - xNiceLo)) * PLOT_W;
 
   const xScale = (v: number): number => r2(xScaleRaw(v));
+  return {
+    PLOT_X1,
+    PLOT_W,
+    bandW,
+    centreX,
+    boundaryX,
+    tiltDegrees,
+    xLabelTexts,
+    PLOT_Y0,
+    PLOT_Y1,
+    PLOT_H,
+    yScale,
+    xScaleRaw,
+    xScale,
+  };
+};
+type PlotArea = ReturnType<typeof plotArea>;
 
+// Stage 7 (`axisChrome`) — gridlines, axes, the zero line, tick marks, tick and
+// category labels and the axis titles.
+const axisChrome = (
+  spec: ChartLowerSpec,
+  data: SeriesData,
+  vAxis: ValueAxis,
+  xAxis: CategoryAxis,
+  frm: Frame,
+  legendBox: LegendLayout,
+  plot: PlotArea,
+) => {
+  const { n } = data;
+  const { niceLo, niceHi, ticks, yDisplayUnit } = vAxis;
+  const { isScatter, isTemporal, isContinuousX, xTicks, xTickText } = xAxis;
+  const { tickSize, xTitle, yTitle, yTickLabelText, PLOT_X0 } = frm;
+  const { legendBandH } = legendBox;
+  const {
+    PLOT_X1,
+    PLOT_W,
+    centreX,
+    boundaryX,
+    tiltDegrees,
+    xLabelTexts,
+    PLOT_Y0,
+    PLOT_Y1,
+    PLOT_H,
+    yScale,
+    xScale,
+  } = plot;
   // ── Chrome (assembled in painter's order below) ──
   const axisStyle = styleStrokeInk(AXIS_OPACITY, 1.0);
   const gridStyle = styleStrokeInk(GRID_OPACITY, 1.0);
@@ -1200,7 +1365,47 @@ const lowerSeries = (
       ),
     );
   }
+  return {
+    gridlines,
+    xGridlines,
+    axes,
+    zeroLine,
+    tickMarks,
+    yTickLabels,
+    xLabels,
+    boundText,
+    axisTitles,
+  };
+};
+type AxisChrome = ReturnType<typeof axisChrome>;
 
+// Stage 8 (`seriesMarks`) — the bar slot geometry and every kind's series shapes.
+const seriesMarks = (
+  spec: ChartLowerSpec,
+  data: SeriesData,
+  vAxis: ValueAxis,
+  xAxis: CategoryAxis,
+  frm: Frame,
+  plot: PlotArea,
+) => {
+  const {
+    rows,
+    categories,
+    n,
+    withheld,
+    series,
+    m,
+    stacked,
+    cumsFor,
+    intervals,
+    sizeField,
+    sizes,
+    pathKeys,
+  } = data;
+  const { datumTip, seriesTip, datumTipWith, intervalTip } = vAxis;
+  const { isTemporal, xValues } = xAxis;
+  const { PLOT_X0 } = frm;
+  const { bandW, centreX, yScale, xScaleRaw, xScale } = plot;
   // ── Where a datum sits along x (Phase 882) ─────────────────────────────────
   //
   // ONE pair of expressions the series geometry reads, and the band-vs-value
@@ -1598,181 +1803,20 @@ const lowerSeries = (
       (i) => formatNum(xValues[i]!),
     );
   }
+  return { xCentre, stackedBarW, stackedBarX, groupedSubW, groupedBarW, groupedBarX, seriesShapes };
+};
+type SeriesMarks = ReturnType<typeof seriesMarks>;
 
-  // ── Data labels (Phase 881) — the values, written selectively ───────────────
-  //
-  // Two states and no third: `Off` (the default, and what an absent field means)
-  // and `Ends`. There is deliberately NO all-points mode — a number on every
-  // interior point is the clutter this vocabulary exists to prevent, so the API
-  // cannot express it. `Ends` names the placements that read on their own:
-  //
-  //   * BARS label the CAP — above a positive cap, below a negative one, the two
-  //     exact mirrors about the cap.
-  //   * A GROUPED bar labels every bar. A STACKED bar labels the TOTAL at the
-  //     stack cap and nothing else: an interior segment's value is unreadable
-  //     against the segment above it, and the legend plus the hover readout
-  //     already serve it.
-  //   * LINES and AREA EDGES label the LAST point of each series, right of the
-  //     endpoint and nudged up off the line.
-  //   * SCATTER gets nothing in v1 (recorded decision): a scatter's x IS a value
-  //     axis, so its last ROW carries no meaning its first does not, and
-  //     labelling by row order would present an accident of the feed as a
-  //     reading of the chart.
-  //   * PIE is unchanged — its legend already carries `name (NN%)`.
-  //
-  // Every value goes through `yTickText`, so a label and a tick agree by
-  // construction. NO LABEL EVER MOVES A MARGIN: the plot rectangle is decided
-  // long before this point, so a label either fits the room the picture already
-  // has or it is SUPPRESSED — never clipped, never overlapped, never relocated
-  // inside the bar.
-  const dataLabelsOn = spec.dataLabels === 'Ends';
-  const dataLabelLine = textLineHeight(DATA_LABEL_FONT_SIZE, TEXT_LINE_HEIGHT_FACTOR);
-  // Label-role ink at the chrome opacity — NEVER the series colour: a value is a
-  // reading of the mark, not a second copy of its identity.
-  const dataLabelStyleFor = (anchor: TextAnchor): DrawStyle =>
-    textStyle(LABEL_OPACITY, anchor, DATA_LABEL_FONT_SIZE, 'Normal');
-  const dataLabelShapes: Shape[] = [];
-
-  // ── The rooms a label is measured against (Phase 3194, D82) ──
-  //
-  //   1. THE TOP BAND. Above a positive cap and above an end label the room runs
-  //      to the CEILING: the lowest bottom edge of what the frame draws above the
-  //      plot (title, subtitle, a top legend row, the display-unit slot; a text's
-  //      bottom edge is its baseline), capped at the plot's top edge, plus the
-  //      padding. The room below a negative cap is unchanged.
-  //   2. THE END LABEL'S SIDE, one decision per chart (`pushEndpointLabels`).
-  //   3. ONE WIDTH DECISION for a grouped bar's caps (the dispatch below).
-  //
-  // And a data label never overlaps an annotation label: one whose box, grown by
-  // the padding, meets an admitted annotation label's box is suppressed.
-  const topBandEdges: number[] = [];
-  if (spec.title !== undefined) topBandEdges.push(22.0);
-  if (spec.subtitle !== undefined) topBandEdges.push(SUBTITLE_BASELINE_Y);
-  if (legendPos === 'Top')
-    topBandEdges.push(Math.max(34.0 + subtitleBand + 10.0, 43.0 + subtitleBand));
-  if (yDisplayUnit.label !== '' && spec.subtitle === undefined) topBandEdges.push(PLOT_Y0 - 12.0);
-  const topBandBottom = topBandEdges.reduce((acc, e) => Math.max(acc, e), 0.0);
-  const ceiling = r2(Math.min(topBandBottom, PLOT_Y0) + DATA_LABEL_PADDING);
-
+// Stage 9 (`annotationMarks`) — reference lines, range bands, event markers and
+// the annotation labels, whose boxes the data labels then yield to.
+const annotationMarks = (data: SeriesData, xAxis: CategoryAxis, frm: Frame, plot: PlotArea) => {
+  const { referenceLines, valueBands, referenceLinesX } = data;
+  const { isTemporal, eventMarkers, xBands } = xAxis;
+  const { PLOT_X0 } = frm;
+  const { PLOT_X1, centreX, boundaryX, PLOT_Y0, PLOT_Y1, yScale, xScale } = plot;
   /** `[x0, y0, x1, y1]` of every admitted annotation label, filled by the
    * annotation pass below, which runs before the data labels are placed. */
   const annotationLabelBoxes: [number, number, number, number][] = [];
-
-  /** Whether a label's box, grown by the padding, meets an annotation label's. */
-  const meetsAnnotation = (
-    anchor: TextAnchor,
-    x: number,
-    baseline: number,
-    text: string,
-  ): boolean => {
-    const w = textWidth(DATA_LABEL_FONT_SIZE, text);
-    const x0 = anchor === 'Middle' ? x - w / 2.0 : anchor === 'End' ? x - w : x;
-    const pad = DATA_LABEL_PADDING;
-    const bx0 = x0 - pad;
-    const bx1 = x0 + w + pad;
-    const by0 = baseline - dataLabelLine - pad;
-    const by1 = baseline + pad;
-    return annotationLabelBoxes.some(
-      ([ax0, ay0, ax1, ay1]) => bx0 < ax1 && ax0 < bx1 && by0 < ay1 && ay0 < by1,
-    );
-  };
-
-  /** The single fit gate: `fitsBox` against the room the placement actually has,
-   * and no annotation label met. */
-  const pushDataLabel = (
-    anchor: TextAnchor,
-    x: number,
-    baseline: number,
-    maxWidth: number,
-    maxHeight: number,
-    text: string,
-  ): boolean => {
-    const lx = r2(x);
-    const lb = r2(baseline);
-    if (!textFitsBox(DATA_LABEL_FONT_SIZE, TEXT_LINE_HEIGHT_FACTOR, maxWidth, maxHeight, text))
-      return false;
-    if (meetsAnnotation(anchor, lx, lb, text)) return false;
-    dataLabelShapes.push(label(lx, lb, literal(text), dataLabelStyleFor(anchor)));
-    return true;
-  };
-
-  /** A value at a bar's cap, centred on `cx`. `pitch` is the distance to the NEXT
-   * label's centre — the neighbouring bar's slot — so the budget is what
-   * separates two labels rather than what fits one bar. */
-  const pushCapLabel = (cx: number, pitch: number, v: number): void => {
-    const capY = yScale(v);
-    const maxWidth = Math.max(0.0, pitch - 2.0 * DATA_LABEL_PADDING);
-    if (v < 0.0) {
-      pushDataLabel(
-        'Middle',
-        cx,
-        capY + DATA_LABEL_OFFSET_Y + DATA_LABEL_FONT_SIZE,
-        maxWidth,
-        PLOT_Y1 - capY - DATA_LABEL_OFFSET_Y - DATA_LABEL_PADDING,
-        yTickText(v),
-      );
-    } else {
-      pushDataLabel(
-        'Middle',
-        cx,
-        capY - DATA_LABEL_OFFSET_Y,
-        maxWidth,
-        capY - DATA_LABEL_OFFSET_Y - ceiling,
-        yTickText(v),
-      );
-    }
-  };
-
-  /** The series-endpoint labels, in series order. Two gates, the second the
-   * vertical analogue of the cap labels' pitch: every endpoint label shares one
-   * x, so the thing they collide with is each other. A label is admitted only
-   * when its line clears every ALREADY-ADMITTED one — series order decides who
-   * yields, which makes the outcome deterministic. */
-  const pushEndpointLabels = (valueAt: (j: number) => number | undefined): void => {
-    if (n === 0) return;
-    const px = xCentre(n - 1);
-    // Phase 2809 — a series whose LAST value is missing or withheld has no
-    // endpoint to label: a number there would belong to no mark.
-    const values: number[] = [];
-    for (let j = 0; j < m; j++) {
-      const v = valueAt(j);
-      if (v !== undefined) values.push(v);
-    }
-    const admitInOrder = (admit: (baseline: number, text: string) => boolean): void => {
-      const admitted: number[] = [];
-      for (const v of values) {
-        const baseline = yScale(v) - DATA_LABEL_END_NUDGE_Y;
-        const separated = admitted.every(
-          (b) => Math.abs(b - baseline) >= dataLabelLine + DATA_LABEL_PADDING,
-        );
-        if (separated && admit(baseline, yTickText(v))) admitted.push(baseline);
-      }
-    };
-    // Rule 2 — THE SIDE, one decision per chart, on the widest label the vertical
-    // gates (separation, the height to the ceiling) admit: right of the last point
-    // where it fits, as before, else every label LEFT of it, end-anchored, the
-    // mirror of the right-hand placement. On a date axis the last point IS the
-    // plot's right edge, so nothing fits to its right.
-    let widest = 0.0;
-    admitInOrder((baseline, text) => {
-      if (dataLabelLine > baseline - ceiling) return false;
-      widest = Math.max(widest, textWidth(DATA_LABEL_FONT_SIZE, text));
-      return true;
-    });
-    // The budget on the right runs to the PLOT's right edge, not the canvas's:
-    // beyond it lies the legend column, and running into it is the collision the
-    // gate refuses. On the left it runs to the plot's left edge.
-    const rightX = px + DATA_LABEL_END_OFFSET_X;
-    const rightRoom = Math.max(0.0, PLOT_X1 - rightX - DATA_LABEL_PADDING);
-    const leftX = px - DATA_LABEL_END_OFFSET_X;
-    const [anchor, labelX, maxWidth]: [TextAnchor, number, number] =
-      widest <= rightRoom
-        ? ['Start', rightX, rightRoom]
-        : ['End', leftX, Math.max(0.0, leftX - PLOT_X0 - DATA_LABEL_PADDING)];
-    admitInOrder((baseline, text) =>
-      pushDataLabel(anchor, labelX, baseline, maxWidth, baseline - ceiling, text),
-    );
-  };
 
   // ── Annotations (Phase 1490 — §4l) — the marks, then the labels ────────────
   //
@@ -2048,6 +2092,205 @@ const lowerSeries = (
       );
     }),
   ];
+  return {
+    annotationLabelBoxes,
+    referenceLineShapes,
+    rangeBandShapes,
+    eventMarkerShapes,
+    annotationLabelShapes,
+  };
+};
+type AnnotationMarks = ReturnType<typeof annotationMarks>;
+
+// Stage 10 (`dataLabels`) — the values written at the bar caps and line ends, each
+// measured against the room the frame left and the annotation labels' boxes.
+const dataLabels = (
+  spec: ChartLowerSpec,
+  data: SeriesData,
+  vAxis: ValueAxis,
+  frm: Frame,
+  legendBox: LegendLayout,
+  plot: PlotArea,
+  marks: SeriesMarks,
+  annotations: AnnotationMarks,
+) => {
+  const { n, series, m, stacked, cumsFor } = data;
+  const { yDisplayUnit, yTickText } = vAxis;
+  const { subtitleBand, PLOT_X0 } = frm;
+  const { legendPos } = legendBox;
+  const { PLOT_X1, bandW, PLOT_Y0, PLOT_Y1, yScale } = plot;
+  const { xCentre, stackedBarW, stackedBarX, groupedSubW, groupedBarW, groupedBarX } = marks;
+  const { annotationLabelBoxes } = annotations;
+  // ── Data labels (Phase 881) — the values, written selectively ───────────────
+  //
+  // Two states and no third: `Off` (the default, and what an absent field means)
+  // and `Ends`. There is deliberately NO all-points mode — a number on every
+  // interior point is the clutter this vocabulary exists to prevent, so the API
+  // cannot express it. `Ends` names the placements that read on their own:
+  //
+  //   * BARS label the CAP — above a positive cap, below a negative one, the two
+  //     exact mirrors about the cap.
+  //   * A GROUPED bar labels every bar. A STACKED bar labels the TOTAL at the
+  //     stack cap and nothing else: an interior segment's value is unreadable
+  //     against the segment above it, and the legend plus the hover readout
+  //     already serve it.
+  //   * LINES and AREA EDGES label the LAST point of each series, right of the
+  //     endpoint and nudged up off the line.
+  //   * SCATTER gets nothing in v1 (recorded decision): a scatter's x IS a value
+  //     axis, so its last ROW carries no meaning its first does not, and
+  //     labelling by row order would present an accident of the feed as a
+  //     reading of the chart.
+  //   * PIE is unchanged — its legend already carries `name (NN%)`.
+  //
+  // Every value goes through `yTickText`, so a label and a tick agree by
+  // construction. NO LABEL EVER MOVES A MARGIN: the plot rectangle is decided
+  // long before this point, so a label either fits the room the picture already
+  // has or it is SUPPRESSED — never clipped, never overlapped, never relocated
+  // inside the bar.
+  const dataLabelsOn = spec.dataLabels === 'Ends';
+  const dataLabelLine = textLineHeight(DATA_LABEL_FONT_SIZE, TEXT_LINE_HEIGHT_FACTOR);
+  // Label-role ink at the chrome opacity — NEVER the series colour: a value is a
+  // reading of the mark, not a second copy of its identity.
+  const dataLabelStyleFor = (anchor: TextAnchor): DrawStyle =>
+    textStyle(LABEL_OPACITY, anchor, DATA_LABEL_FONT_SIZE, 'Normal');
+  const dataLabelShapes: Shape[] = [];
+
+  // ── The rooms a label is measured against (Phase 3194, D82) ──
+  //
+  //   1. THE TOP BAND. Above a positive cap and above an end label the room runs
+  //      to the CEILING: the lowest bottom edge of what the frame draws above the
+  //      plot (title, subtitle, a top legend row, the display-unit slot; a text's
+  //      bottom edge is its baseline), capped at the plot's top edge, plus the
+  //      padding. The room below a negative cap is unchanged.
+  //   2. THE END LABEL'S SIDE, one decision per chart (`pushEndpointLabels`).
+  //   3. ONE WIDTH DECISION for a grouped bar's caps (the dispatch below).
+  //
+  // And a data label never overlaps an annotation label: one whose box, grown by
+  // the padding, meets an admitted annotation label's box is suppressed.
+  const topBandEdges: number[] = [];
+  if (spec.title !== undefined) topBandEdges.push(22.0);
+  if (spec.subtitle !== undefined) topBandEdges.push(SUBTITLE_BASELINE_Y);
+  if (legendPos === 'Top')
+    topBandEdges.push(Math.max(34.0 + subtitleBand + 10.0, 43.0 + subtitleBand));
+  if (yDisplayUnit.label !== '' && spec.subtitle === undefined) topBandEdges.push(PLOT_Y0 - 12.0);
+  const topBandBottom = topBandEdges.reduce((acc, e) => Math.max(acc, e), 0.0);
+  const ceiling = r2(Math.min(topBandBottom, PLOT_Y0) + DATA_LABEL_PADDING);
+
+  /** Whether a label's box, grown by the padding, meets an annotation label's. */
+  const meetsAnnotation = (
+    anchor: TextAnchor,
+    x: number,
+    baseline: number,
+    text: string,
+  ): boolean => {
+    const w = textWidth(DATA_LABEL_FONT_SIZE, text);
+    const x0 = anchor === 'Middle' ? x - w / 2.0 : anchor === 'End' ? x - w : x;
+    const pad = DATA_LABEL_PADDING;
+    const bx0 = x0 - pad;
+    const bx1 = x0 + w + pad;
+    const by0 = baseline - dataLabelLine - pad;
+    const by1 = baseline + pad;
+    return annotationLabelBoxes.some(
+      ([ax0, ay0, ax1, ay1]) => bx0 < ax1 && ax0 < bx1 && by0 < ay1 && ay0 < by1,
+    );
+  };
+
+  /** The single fit gate: `fitsBox` against the room the placement actually has,
+   * and no annotation label met. */
+  const pushDataLabel = (
+    anchor: TextAnchor,
+    x: number,
+    baseline: number,
+    maxWidth: number,
+    maxHeight: number,
+    text: string,
+  ): boolean => {
+    const lx = r2(x);
+    const lb = r2(baseline);
+    if (!textFitsBox(DATA_LABEL_FONT_SIZE, TEXT_LINE_HEIGHT_FACTOR, maxWidth, maxHeight, text))
+      return false;
+    if (meetsAnnotation(anchor, lx, lb, text)) return false;
+    dataLabelShapes.push(label(lx, lb, literal(text), dataLabelStyleFor(anchor)));
+    return true;
+  };
+
+  /** A value at a bar's cap, centred on `cx`. `pitch` is the distance to the NEXT
+   * label's centre — the neighbouring bar's slot — so the budget is what
+   * separates two labels rather than what fits one bar. */
+  const pushCapLabel = (cx: number, pitch: number, v: number): void => {
+    const capY = yScale(v);
+    const maxWidth = Math.max(0.0, pitch - 2.0 * DATA_LABEL_PADDING);
+    if (v < 0.0) {
+      pushDataLabel(
+        'Middle',
+        cx,
+        capY + DATA_LABEL_OFFSET_Y + DATA_LABEL_FONT_SIZE,
+        maxWidth,
+        PLOT_Y1 - capY - DATA_LABEL_OFFSET_Y - DATA_LABEL_PADDING,
+        yTickText(v),
+      );
+    } else {
+      pushDataLabel(
+        'Middle',
+        cx,
+        capY - DATA_LABEL_OFFSET_Y,
+        maxWidth,
+        capY - DATA_LABEL_OFFSET_Y - ceiling,
+        yTickText(v),
+      );
+    }
+  };
+
+  /** The series-endpoint labels, in series order. Two gates, the second the
+   * vertical analogue of the cap labels' pitch: every endpoint label shares one
+   * x, so the thing they collide with is each other. A label is admitted only
+   * when its line clears every ALREADY-ADMITTED one — series order decides who
+   * yields, which makes the outcome deterministic. */
+  const pushEndpointLabels = (valueAt: (j: number) => number | undefined): void => {
+    if (n === 0) return;
+    const px = xCentre(n - 1);
+    // Phase 2809 — a series whose LAST value is missing or withheld has no
+    // endpoint to label: a number there would belong to no mark.
+    const values: number[] = [];
+    for (let j = 0; j < m; j++) {
+      const v = valueAt(j);
+      if (v !== undefined) values.push(v);
+    }
+    const admitInOrder = (admit: (baseline: number, text: string) => boolean): void => {
+      const admitted: number[] = [];
+      for (const v of values) {
+        const baseline = yScale(v) - DATA_LABEL_END_NUDGE_Y;
+        const separated = admitted.every(
+          (b) => Math.abs(b - baseline) >= dataLabelLine + DATA_LABEL_PADDING,
+        );
+        if (separated && admit(baseline, yTickText(v))) admitted.push(baseline);
+      }
+    };
+    // Rule 2 — THE SIDE, one decision per chart, on the widest label the vertical
+    // gates (separation, the height to the ceiling) admit: right of the last point
+    // where it fits, as before, else every label LEFT of it, end-anchored, the
+    // mirror of the right-hand placement. On a date axis the last point IS the
+    // plot's right edge, so nothing fits to its right.
+    let widest = 0.0;
+    admitInOrder((baseline, text) => {
+      if (dataLabelLine > baseline - ceiling) return false;
+      widest = Math.max(widest, textWidth(DATA_LABEL_FONT_SIZE, text));
+      return true;
+    });
+    // The budget on the right runs to the PLOT's right edge, not the canvas's:
+    // beyond it lies the legend column, and running into it is the collision the
+    // gate refuses. On the left it runs to the plot's left edge.
+    const rightX = px + DATA_LABEL_END_OFFSET_X;
+    const rightRoom = Math.max(0.0, PLOT_X1 - rightX - DATA_LABEL_PADDING);
+    const leftX = px - DATA_LABEL_END_OFFSET_X;
+    const [anchor, labelX, maxWidth]: [TextAnchor, number, number] =
+      widest <= rightRoom
+        ? ['Start', rightX, rightRoom]
+        : ['End', leftX, Math.max(0.0, leftX - PLOT_X0 - DATA_LABEL_PADDING)];
+    admitInOrder((baseline, text) =>
+      pushDataLabel(anchor, labelX, baseline, maxWidth, baseline - ceiling, text),
+    );
+  };
 
   // Phase 3194 — the data labels are placed once the annotation labels are known,
   // so they can yield to them; they are still DRAWN in their own slot.
@@ -2086,7 +2329,23 @@ const lowerSeries = (
       pushEndpointLabels((j) => series[j]![n - 1]);
     }
   }
+  return { dataLabelShapes };
+};
+type DataLabels = ReturnType<typeof dataLabels>;
 
+// Stage 11 (`legendAndTitles`) — the legend shapes and the title and subtitle.
+const legendAndTitles = (
+  spec: ChartLowerSpec,
+  frm: Frame,
+  legendBox: LegendLayout,
+  plot: PlotArea,
+  chrome: AxisChrome,
+) => {
+  const { tickSize, titleSize, subtitleBand, PLOT_X0 } = frm;
+  const { legendRows, legendEntries, bandEntryWidth, legendPos, legendTexts, legendBandH } =
+    legendBox;
+  const { PLOT_X1, PLOT_W, PLOT_Y0 } = plot;
+  const { boundText } = chrome;
   // ── Legend (Phase 880) — one entry list, four placements ──
   //
   // COLUMN (`Right`, the shipped default): one row per entry, the plot already
@@ -2171,7 +2430,22 @@ const lowerSeries = (
           ),
         ]
       : [];
+  return { legend, titleShapes, subtitleShapes };
+};
+type LegendAndTitles = ReturnType<typeof legendAndTitles>;
 
+// Stage 12 (`pieMarks`) — the wedges, deferred: only the Pie arm calls them.
+const pieMarks = (
+  spec: ChartLowerSpec,
+  data: SeriesData,
+  vAxis: ValueAxis,
+  frm: Frame,
+  plot: PlotArea,
+) => {
+  const { categories, n } = data;
+  const { datumTip } = vAxis;
+  const { PLOT_X0, pieValues, pieRefused, pieFractions } = frm;
+  const { PLOT_X1, PLOT_Y0, PLOT_Y1 } = plot;
   // ── Pie (Phase 638) — the polar arm: no cartesian chrome ──
   //
   // Bounded v1: exactly ONE series (multi-series pie is a grounded-validation
@@ -2273,6 +2547,243 @@ const lowerSeries = (
 
     return segs;
   };
+  return { pieShapes };
+};
+type PieMarks = ReturnType<typeof pieMarks>;
+
+// Stage 13 (`accessibleSummaryOf`) — the accessible description.
+const accessibleSummaryOf = (
+  spec: ChartLowerSpec,
+  data: SeriesData,
+  vAxis: ValueAxis,
+  xAxis: CategoryAxis,
+  frm: Frame,
+): string | undefined => {
+  const {
+    categories,
+    n,
+    withheld,
+    series,
+    m,
+    stacked,
+    referenceLines,
+    valueBands,
+    sizeField,
+    pathField,
+    referenceLinesX,
+  } = data;
+  const { yDisplayUnit, yTickText } = vAxis;
+  const { isTemporal, eventMarkers, xBands, isContinuousX, xNiceLo, xNiceHi, xTickText } = xAxis;
+  const { pieRefused } = frm;
+  // ── The accessible summary (Phase 921) ───────────────────────────────────
+  //
+  // The grammar is stated at the section head above and normatively in §4i;
+  // this is its four data clauses in order, followed since Phase 1494 by one
+  // clause per annotation member. A REFUSED PIE announces nothing, for the
+  // reason Phase 880 gave when it stopped emitting the refused pie's legend: a
+  // claim about data the drawing declined to show.
+  if (pieRefused) return undefined;
+
+  const namedSeries = spec.yFields
+    .slice(0, SUMMARY_MAX_SERIES_NAMED)
+    .map((f) => clampText(SUMMARY_MAX_NAME_CHARS, f))
+    .join(', ');
+
+  const seriesClause =
+    m === 0
+      ? 'no series'
+      : m > SUMMARY_MAX_SERIES_NAMED
+        ? `${m} series: ${namedSeries}, and ${m - SUMMARY_MAX_SERIES_NAMED} more`
+        : `${m} series: ${namedSeries}`;
+
+  // The extent clause follows the X AXIS's own kind, not the chart's: a band
+  // axis states its first and last category, a continuous axis its domain
+  // endpoints through that axis's own tick formatter.
+  const extentClause = isContinuousX
+    ? n === 0
+      ? 'no points'
+      : `${n === 1 ? '1 point: ' : `${n} points: `}${xTickText(xNiceLo)} to ${xTickText(xNiceHi)}`
+    : n === 0
+      ? 'no categories'
+      : n === 1
+        ? `1 category: ${clampText(SUMMARY_MAX_NAME_CHARS, categories[0]!)}`
+        : `${n} categories: ${clampText(SUMMARY_MAX_NAME_CHARS, categories[0]!)} to ${clampText(
+            SUMMARY_MAX_NAME_CHARS,
+            categories[n - 1]!,
+          )}`;
+
+  // The peak is the largest SINGLE DATUM — never a stacked total, because the
+  // clause names one series at one category and a total belongs to neither.
+  // Ties resolve to the earliest category then the earliest series (a strict
+  // `>` scanned category-major), which is the axis's own reading order. The
+  // number takes the value axis's rendering (the Phase-876 formatter at the
+  // axis's step precision, plus the axis's display unit in its own words);
+  // the category is the datum's OWN label, verbatim, even on a temporal axis.
+  //
+  // The unit suffix is hoisted out of that clause (Phase 1494) because the
+  // annotation clauses below print numbers on the same axis and must say the
+  // same thing about their magnitude.
+  const unitSuffix = yDisplayUnit.label === '' ? '' : ` ${yDisplayUnit.label}`;
+
+  const clauses = [summaryKindWords(spec.kind, stacked), seriesClause, extentClause];
+
+  // Phase 2809 — over PRESENT values only: a missing or withheld value is no
+  // datum, and a chart with none has no peak clause.
+  let best: readonly [number, number, number] | undefined;
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < m; j++) {
+      const v = series[j]![i];
+      if (v !== undefined && (best === undefined || v > best[2])) best = [i, j, v] as const;
+    }
+  }
+  if (best !== undefined) {
+    const [bi, bj, bv] = best;
+    clauses.push(
+      `Peak ${clampText(SUMMARY_MAX_NAME_CHARS, spec.yFields[bj]!)} at ${clampText(
+        SUMMARY_MAX_NAME_CHARS,
+        categories[bi]!,
+      )}, ${yTickText(bv)}${unitSuffix}`,
+    );
+  }
+
+  // Phase 2809 (D38) — the withheld clause: every series value of a withheld
+  // row, counted. A chart with nothing withheld gains no clause.
+  clauses.push(...withheldClause(withheld.filter((w) => w).length * m));
+
+  // ── The annotation clauses (Phase 1494 — §4i, extended) ──
+  //
+  // One clause per MEMBER, appended after the four data clauses, in the
+  // `ChartAnnotation` declaration order: reference lines, event markers,
+  // range bands. After, because clauses 1–4 describe the DATA and an
+  // annotation is the author's mark ON that data — and because appending is
+  // what keeps every chart WITHOUT annotations byte-identical to its
+  // pre-1494 golden.
+  //
+  // WHAT IS ANNOUNCED IS WHAT WAS DRAWN. These read the RESOLVED lists, so a
+  // member the lowering dropped (non-finite, ungrounded key, mismatched axis
+  // form, or any member at all on the polar arm) is announced by nobody —
+  // §4i's refused-pie rule at the level of one annotation. And a marker whose
+  // label the fit gate SUPPRESSED is still announced: suppression is a
+  // decision about ink, not about meaning, and the summary is where
+  // suppressed meaning goes.
+  const annotationLabelWords = (lbl: TextSource | undefined): string =>
+    lbl !== undefined && lbl.kind === 'Literal' && lbl.value !== ''
+      ? ` (${clampText(SUMMARY_MAX_NAME_CHARS, lbl.value)})`
+      : '';
+
+  const annotationClause = (noun: string, plural: string, items: readonly string[]): string[] => {
+    if (items.length === 0) return [];
+    const k = items.length;
+    const head = k === 1 ? `1 ${noun}: ` : `${k} ${plural}: `;
+    const named = items.slice(0, SUMMARY_MAX_ANNOTATIONS_NAMED).join(', ');
+    return [
+      k > SUMMARY_MAX_ANNOTATIONS_NAMED
+        ? `${head}${named}, and ${k - SUMMARY_MAX_ANNOTATIONS_NAMED} more`
+        : `${head}${named}`,
+    ];
+  };
+
+  // A resolved x address in the ADDRESS'S OWN VOCABULARY — a category key on
+  // a band axis, the axis's own Phase-882 tick label on a temporal one. Never
+  // the authored ISO string: clause 3 has already stated how this axis writes
+  // a date, and a summary that wrote it two ways would disagree with the
+  // picture about one of them.
+  const xAddressWords = (i: number): string =>
+    isTemporal
+      ? xTickText(i)
+      : i >= 0 && i < categories.length
+        ? clampText(SUMMARY_MAX_NAME_CHARS, categories[i]!)
+        : '';
+
+  clauses.push(
+    ...annotationClause(
+      'reference line',
+      'reference lines',
+      referenceLines.map(([v, lbl]) => `${yTickText(v)}${unitSuffix}${annotationLabelWords(lbl)}`),
+    ),
+    ...annotationClause(
+      'event',
+      'events',
+      eventMarkers.map(([at, lbl]) => `${xAddressWords(at)}${annotationLabelWords(lbl)}`),
+    ),
+    // The two band arms rejoined on the per-case ordinal they were numbered
+    // with, so the clause cannot disagree with the mark ids about which band
+    // is which. A VALUE PAIR STATES ITS UNIT ONCE, after the second number:
+    // the pair is one measurement in one unit.
+    ...annotationClause(
+      'band',
+      'bands',
+      [
+        ...valueBands.map(
+          ([i, lo, hi, lbl]) =>
+            [i, `${yTickText(lo)} to ${yTickText(hi)}${unitSuffix}`, lbl] as const,
+        ),
+        ...xBands.map(
+          ([i, a, b, lbl]) => [i, `${xAddressWords(a)} to ${xAddressWords(b)}`, lbl] as const,
+        ),
+      ]
+        .sort((p, q) => p[0] - q[0])
+        .map(([, address, lbl]) => `${address}${annotationLabelWords(lbl)}`),
+    ),
+    // Phase 2654 — the x reference lines, in the x axis's own words.
+    ...annotationClause(
+      'x reference line',
+      'x reference lines',
+      referenceLinesX.map(([v, lbl]) => `${xTickText(v)}${annotationLabelWords(lbl)}`),
+    ),
+  );
+
+  // Phase 2654 (D39) — each channel read names its column.
+  const named = (f: string): string => clampText(SUMMARY_MAX_NAME_CHARS, f);
+  if (spec.interval !== undefined && intervalApplies(spec))
+    clauses.push(`Interval ${named(spec.interval.low)} to ${named(spec.interval.high)}`);
+  if (sizeField !== undefined) clauses.push(`Sized by ${named(sizeField)}`);
+  if (pathField !== undefined) clauses.push(`Path in ${named(pathField)} order`);
+  const sort = sortApplies(spec);
+  if (sort !== undefined)
+    clauses.push(
+      `Sorted by ${named(sort.field)}, ${sort.direction === 'asc' ? 'ascending' : 'descending'}`,
+    );
+
+  return clampText(SUMMARY_MAX_CHARS, `${clauses.join(SUMMARY_CLAUSE_SEPARATOR)}.`);
+};
+
+// ─── The staged lowering (Phase 2800) ─────────────────────────────────────────
+//
+// `lowerSeries` composes the stages above in the reference host's order (its
+// `lowerRows`): series data, value axis, category axis, frame, legend layout,
+// plot area, axis chrome, series marks, annotations, data labels, legend and
+// titles, pie marks, then the painter's-order assembly and the accessible
+// summary. Each stage is a pure function of the spec, the rows, the style and
+// the records of the stages before it; its body is the original statements,
+// moved, and its record is exactly what a later stage reads. Every stage runs
+// for every kind, in the order the single function ran them, so the drawing is
+// byte-identical to the unstaged lowering.
+const lowerSeries = (
+  spec: ChartLowerSpec,
+  sourceRows: readonly ChartRow[],
+  style?: ChartLowerStyle,
+): DrawingSpec => {
+  const data = seriesData(spec, sourceRows, style);
+  const vAxis = valueAxis(spec, data);
+  const xAxis = categoryAxis(spec, data);
+  const frm = frame(spec, data, vAxis, xAxis);
+  const legendBox = legendLayout(spec, data, frm);
+  const plot = plotArea(spec, data, vAxis, xAxis, frm, legendBox);
+  const chrome = axisChrome(spec, data, vAxis, xAxis, frm, legendBox, plot);
+  const marks = seriesMarks(spec, data, vAxis, xAxis, frm, plot);
+  const annotations = annotationMarks(data, xAxis, frm, plot);
+  const labels = dataLabels(spec, data, vAxis, frm, legendBox, plot, marks, annotations);
+  const titles = legendAndTitles(spec, frm, legendBox, plot, chrome);
+  const pie = pieMarks(spec, data, vAxis, frm, plot);
+  const { gridlines, xGridlines, axes, zeroLine, tickMarks, yTickLabels, xLabels, axisTitles } =
+    chrome;
+  const { seriesShapes } = marks;
+  const { referenceLineShapes, rangeBandShapes, eventMarkerShapes, annotationLabelShapes } =
+    annotations;
+  const { dataLabelShapes } = labels;
+  const { legend, titleShapes, subtitleShapes } = titles;
+  const { pieShapes } = pie;
 
   // Pie is polar — no axes/gridlines/tick chrome; every other arm assembles
   // the shared cartesian chrome in painter's order: gridlines (h then v), the
@@ -2320,182 +2831,7 @@ const lowerSeries = (
           // charts that are busiest.
           ...annotationLabelShapes,
         ];
-
-  // ── The accessible summary (Phase 921) ───────────────────────────────────
-  //
-  // The grammar is stated at the section head above and normatively in §4i;
-  // this is its four data clauses in order, followed since Phase 1494 by one
-  // clause per annotation member. A REFUSED PIE announces nothing, for the
-  // reason Phase 880 gave when it stopped emitting the refused pie's legend: a
-  // claim about data the drawing declined to show.
-  const accessibleSummary = ((): string | undefined => {
-    if (pieRefused) return undefined;
-
-    const namedSeries = spec.yFields
-      .slice(0, SUMMARY_MAX_SERIES_NAMED)
-      .map((f) => clampText(SUMMARY_MAX_NAME_CHARS, f))
-      .join(', ');
-
-    const seriesClause =
-      m === 0
-        ? 'no series'
-        : m > SUMMARY_MAX_SERIES_NAMED
-          ? `${m} series: ${namedSeries}, and ${m - SUMMARY_MAX_SERIES_NAMED} more`
-          : `${m} series: ${namedSeries}`;
-
-    // The extent clause follows the X AXIS's own kind, not the chart's: a band
-    // axis states its first and last category, a continuous axis its domain
-    // endpoints through that axis's own tick formatter.
-    const extentClause = isContinuousX
-      ? n === 0
-        ? 'no points'
-        : `${n === 1 ? '1 point: ' : `${n} points: `}${xTickText(xNiceLo)} to ${xTickText(xNiceHi)}`
-      : n === 0
-        ? 'no categories'
-        : n === 1
-          ? `1 category: ${clampText(SUMMARY_MAX_NAME_CHARS, categories[0]!)}`
-          : `${n} categories: ${clampText(SUMMARY_MAX_NAME_CHARS, categories[0]!)} to ${clampText(
-              SUMMARY_MAX_NAME_CHARS,
-              categories[n - 1]!,
-            )}`;
-
-    // The peak is the largest SINGLE DATUM — never a stacked total, because the
-    // clause names one series at one category and a total belongs to neither.
-    // Ties resolve to the earliest category then the earliest series (a strict
-    // `>` scanned category-major), which is the axis's own reading order. The
-    // number takes the value axis's rendering (the Phase-876 formatter at the
-    // axis's step precision, plus the axis's display unit in its own words);
-    // the category is the datum's OWN label, verbatim, even on a temporal axis.
-    //
-    // The unit suffix is hoisted out of that clause (Phase 1494) because the
-    // annotation clauses below print numbers on the same axis and must say the
-    // same thing about their magnitude.
-    const unitSuffix = yDisplayUnit.label === '' ? '' : ` ${yDisplayUnit.label}`;
-
-    const clauses = [summaryKindWords(spec.kind, stacked), seriesClause, extentClause];
-
-    // Phase 2809 — over PRESENT values only: a missing or withheld value is no
-    // datum, and a chart with none has no peak clause.
-    let best: readonly [number, number, number] | undefined;
-    for (let i = 0; i < n; i++) {
-      for (let j = 0; j < m; j++) {
-        const v = series[j]![i];
-        if (v !== undefined && (best === undefined || v > best[2])) best = [i, j, v] as const;
-      }
-    }
-    if (best !== undefined) {
-      const [bi, bj, bv] = best;
-      clauses.push(
-        `Peak ${clampText(SUMMARY_MAX_NAME_CHARS, spec.yFields[bj]!)} at ${clampText(
-          SUMMARY_MAX_NAME_CHARS,
-          categories[bi]!,
-        )}, ${yTickText(bv)}${unitSuffix}`,
-      );
-    }
-
-    // Phase 2809 (D38) — the withheld clause: every series value of a withheld
-    // row, counted. A chart with nothing withheld gains no clause.
-    clauses.push(...withheldClause(withheld.filter((w) => w).length * m));
-
-    // ── The annotation clauses (Phase 1494 — §4i, extended) ──
-    //
-    // One clause per MEMBER, appended after the four data clauses, in the
-    // `ChartAnnotation` declaration order: reference lines, event markers,
-    // range bands. After, because clauses 1–4 describe the DATA and an
-    // annotation is the author's mark ON that data — and because appending is
-    // what keeps every chart WITHOUT annotations byte-identical to its
-    // pre-1494 golden.
-    //
-    // WHAT IS ANNOUNCED IS WHAT WAS DRAWN. These read the RESOLVED lists, so a
-    // member the lowering dropped (non-finite, ungrounded key, mismatched axis
-    // form, or any member at all on the polar arm) is announced by nobody —
-    // §4i's refused-pie rule at the level of one annotation. And a marker whose
-    // label the fit gate SUPPRESSED is still announced: suppression is a
-    // decision about ink, not about meaning, and the summary is where
-    // suppressed meaning goes.
-    const annotationLabelWords = (lbl: TextSource | undefined): string =>
-      lbl !== undefined && lbl.kind === 'Literal' && lbl.value !== ''
-        ? ` (${clampText(SUMMARY_MAX_NAME_CHARS, lbl.value)})`
-        : '';
-
-    const annotationClause = (noun: string, plural: string, items: readonly string[]): string[] => {
-      if (items.length === 0) return [];
-      const k = items.length;
-      const head = k === 1 ? `1 ${noun}: ` : `${k} ${plural}: `;
-      const named = items.slice(0, SUMMARY_MAX_ANNOTATIONS_NAMED).join(', ');
-      return [
-        k > SUMMARY_MAX_ANNOTATIONS_NAMED
-          ? `${head}${named}, and ${k - SUMMARY_MAX_ANNOTATIONS_NAMED} more`
-          : `${head}${named}`,
-      ];
-    };
-
-    // A resolved x address in the ADDRESS'S OWN VOCABULARY — a category key on
-    // a band axis, the axis's own Phase-882 tick label on a temporal one. Never
-    // the authored ISO string: clause 3 has already stated how this axis writes
-    // a date, and a summary that wrote it two ways would disagree with the
-    // picture about one of them.
-    const xAddressWords = (i: number): string =>
-      isTemporal
-        ? xTickText(i)
-        : i >= 0 && i < categories.length
-          ? clampText(SUMMARY_MAX_NAME_CHARS, categories[i]!)
-          : '';
-
-    clauses.push(
-      ...annotationClause(
-        'reference line',
-        'reference lines',
-        referenceLines.map(
-          ([v, lbl]) => `${yTickText(v)}${unitSuffix}${annotationLabelWords(lbl)}`,
-        ),
-      ),
-      ...annotationClause(
-        'event',
-        'events',
-        eventMarkers.map(([at, lbl]) => `${xAddressWords(at)}${annotationLabelWords(lbl)}`),
-      ),
-      // The two band arms rejoined on the per-case ordinal they were numbered
-      // with, so the clause cannot disagree with the mark ids about which band
-      // is which. A VALUE PAIR STATES ITS UNIT ONCE, after the second number:
-      // the pair is one measurement in one unit.
-      ...annotationClause(
-        'band',
-        'bands',
-        [
-          ...valueBands.map(
-            ([i, lo, hi, lbl]) =>
-              [i, `${yTickText(lo)} to ${yTickText(hi)}${unitSuffix}`, lbl] as const,
-          ),
-          ...xBands.map(
-            ([i, a, b, lbl]) => [i, `${xAddressWords(a)} to ${xAddressWords(b)}`, lbl] as const,
-          ),
-        ]
-          .sort((p, q) => p[0] - q[0])
-          .map(([, address, lbl]) => `${address}${annotationLabelWords(lbl)}`),
-      ),
-      // Phase 2654 — the x reference lines, in the x axis's own words.
-      ...annotationClause(
-        'x reference line',
-        'x reference lines',
-        referenceLinesX.map(([v, lbl]) => `${xTickText(v)}${annotationLabelWords(lbl)}`),
-      ),
-    );
-
-    // Phase 2654 (D39) — each channel read names its column.
-    const named = (f: string): string => clampText(SUMMARY_MAX_NAME_CHARS, f);
-    if (spec.interval !== undefined && intervalApplies(spec))
-      clauses.push(`Interval ${named(spec.interval.low)} to ${named(spec.interval.high)}`);
-    if (sizeField !== undefined) clauses.push(`Sized by ${named(sizeField)}`);
-    if (pathField !== undefined) clauses.push(`Path in ${named(pathField)} order`);
-    const sort = sortApplies(spec);
-    if (sort !== undefined)
-      clauses.push(
-        `Sorted by ${named(sort.field)}, ${sort.direction === 'asc' ? 'ascending' : 'descending'}`,
-      );
-
-    return clampText(SUMMARY_MAX_CHARS, `${clauses.join(SUMMARY_CLAUSE_SEPARATOR)}.`);
-  })();
+  const accessibleSummary = accessibleSummaryOf(spec, data, vAxis, xAxis, frm);
 
   const drawing: DrawingSpec = {
     viewBox: { minX: 0.0, minY: 0.0, width: W, height: H },
