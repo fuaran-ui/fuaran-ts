@@ -3366,6 +3366,14 @@ baseline leaves 35 px above the cap). The test and the renderer's sources are un
 corpus commit that adds the vectors. No bundled fixture changes: `chart-lowering/` is not a bundled family, so only
 `corpus/snapshot.json` moves.
 
+### Unreleased — `@fuaran-ui/charts` 0.17.2 — the chart lowering is restructured into stages (Phase 2800)
+
+A patch with **no surface change**: no export, signature or type moves. The single series lowering in
+`src/lower.ts` is restructured into stage functions at the reference host's boundaries (series data, value axis,
+category axis, frame, legend layout, plot area, axis chrome, series marks, annotations, data labels, legend and
+titles, the pie, and the accessible summary), composed in that order. The lowered output is byte-identical: no
+`chart-lowering/*` golden moves.
+
 ### Unreleased — `@fuaran-ui/renderer@0.31.5` and `@fuaran-ui/renderer-server@0.28.2` inline-document `Embed` under Trusted Types, and State-bound text over non-strings (Phase 3179 follow-up)
 
 - **`@fuaran-ui/renderer` (`0.31.4` → `0.31.5`, patch fix).** An `Embed` carrying `srcDoc` emitted it as a React prop, and React stringifies an attribute value before `setAttribute`, so under `require-trusted-types-for 'script'; trusted-types fuaran-renderer` the browser refused it inside React's commit and the whole mounted tree unmounted; a minted `TrustedHTML` passed as the prop is refused the same way. On the client the frame now takes no `srcDoc` prop: a ref assigns the value minted through the `fuaran-renderer` policy to the frame's `srcdoc` property, once per document (an unchanged document is not re-assigned, so the frame does not reload), and removes the attribute on cleanup. A server render (`renderToString` / `renderToStaticMarkup`) still emits the `srcdoc` attribute, so server markup and hydration are unchanged; `sandbox=""` and `sanitizeEmbedSrcDoc` are unchanged. Pinned by `test/embedSrcDocTrustedTypes.test.tsx`, which emulates the enforcement at that sink, and by the sink scan in `test/trustedTypes.test.ts`, which now covers the `srcdoc` property assignment and refuses a client `srcDoc` prop.
