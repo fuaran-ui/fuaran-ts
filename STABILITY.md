@@ -3404,6 +3404,15 @@ corpus commit that adds the vectors. No bundled fixture changes: `chart-lowering
   - **The stylesheet's vocabulary fingerprint moves** `fv1:a1bf6735327dd490` → `fv1:129a4068acc1c210`, as the class vocabulary gained the three classes.
   - **To keep the old collapse** for one tree, override in the host's own `@media` rule: `flex-direction: column` on a wrapping row, or `grid-template-columns: 1fr !important` on `.fuaran-layout-grid-declared`.
 
+### Unreleased — `@fuaran-ui/renderer@0.32.1` text in a light Solid section reads, and the subdued pair reaches 4.5:1 (Phase 3220)
+
+- **`@fuaran-ui/renderer` (`0.32.0` → `0.32.1`, patch fix: the shipped stylesheet and `defaultTheme`).** `css/fuaran.css` is regenerated from the canonical sheet; no markup, class or exported type changes. What a host sees:
+  - **A Solid Section or Aside is a surface of its own.** Inside one, the neutral inks (`--fuaran-tone-default-fg`, `--fuaran-tone-subdued-fg`, the three `--fuaran-surface-*-ink`) take the wrapper's on-solid ink and the neutral fills (`--fuaran-tone-default-bg`, `--fuaran-tone-subdued-bg`, `--fuaran-surface-bg`) go clear. In the light look, Markdown, a card heading, a nested outlined button and a nested metric read 1:1 against the fill before; they now take the on-solid ink. A nested node with a tone of its own keeps its pair.
+  - **The light subdued ink moves from `#6b7280` to `#636b79`**, and with it `--fuaran-surface-secondary-ink` and `--fuaran-surface-muted-ink`, in `:root`, every fallback and `defaultTheme` (`tones.subdued.fg`, `surfaces.surfaceSecondaryInk`, `surfaces.surfaceMutedInk`): the subdued pair reads 4.88:1, up from 4.39:1. The subdued solid fill and the disabled ink stay `#6b7280`; dark is unchanged; the `:root` bijection holds.
+  - **A code block's code takes the theme's monospace stack** (`var(--fuaran-font-mono, …)`), as do the custom-kind placeholder's property and defect lines, instead of the browser's generic `monospace`.
+  - **A callout draws a declared appearance once**, on the callout box: Plain drops the tint, Outline draws a 1px tone frame with the start stripe kept, Solid fills the box. Its wrapper no longer draws a second frame.
+  - **The four `.fuaran-card` weight and emphasis selectors are removed**; no renderer emits the class `fuaran-card`, so they matched nothing.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.
