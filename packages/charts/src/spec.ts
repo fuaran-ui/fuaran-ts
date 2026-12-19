@@ -149,6 +149,15 @@ export interface ChartLowerSpec {
   readonly sortBy?: { readonly field: string; readonly direction: 'asc' | 'desc' };
   readonly pathField?: string;
   /**
+   * Phase 2843 (D86) — the layout members. `orientation: 'Horizontal'` lays a
+   * `Bar`'s categories down the left with its bars extending right (absent means
+   * `'Vertical'`); `facetField` draws one panel per distinct value of the column
+   * under shared scales (Bar, Line, Area, Scatter). A member the kind does not
+   * read is NEUTRALISED.
+   */
+  readonly orientation?: 'Vertical' | 'Horizontal';
+  readonly facetField?: string;
+  /**
    * Phase 2976 — the column order the rows' SOURCE states: the schema names of
    * the table the rows were read off (WIRE_FORMAT §3.6.29). Never an authored
    * member of the chart — a renderer fills it from the resolved schema, and it is
@@ -261,6 +270,27 @@ export const sortApplies = (spec: ChartLowerSpec): ChartLowerSpec['sortBy'] =>
     : spec.kind === 'Bar' || spec.kind === 'Line' || spec.kind === 'Area' || spec.kind === 'Pie'
       ? spec.sortBy
       : undefined;
+
+/** Phase 2843 (D86) — whether a HORIZONTAL frame is drawn: a `Bar` declaring
+ * `'Horizontal'` over a category axis. A temporal Bar is drawn vertical. */
+export const horizontalApplies = (spec: ChartLowerSpec): boolean =>
+  spec.kind === 'Bar' && spec.orientation === 'Horizontal' && spec.xScale !== 'Temporal';
+
+/** Phase 2843 (D86) — the facet column, where the kind draws a facet grid. */
+export const facetApplies = (spec: ChartLowerSpec): string | undefined =>
+  spec.kind === 'Bar' || spec.kind === 'Line' || spec.kind === 'Area' || spec.kind === 'Scatter'
+    ? spec.facetField
+    : undefined;
+
+/** Phase 2843 (D86) — the facet keys: each row's facet cell read as a category,
+ * distinct, in first-appearance order. */
+export const facetKeysOf = (field: string, rows: readonly ChartRow[]): string[] => [
+  ...new Set(rows.map((r) => stringOf(r, field))),
+];
+
+/** Phase 2843 (D86) — the most facet panels one chart draws: the reference host's
+ * `ChartLimits.defaults.MaxFacets`. A chart past it is refused, never truncated. */
+export const MAX_FACETS = 12;
 
 /** Phase 2654 (D39) — the rows in the declared `sortBy` order: by the row's
  * PRESENT numeric value in the sort column; rows whose key is missing, and every

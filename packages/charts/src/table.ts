@@ -40,7 +40,10 @@ import { formatValue } from './numberFormat.js';
 import { literal } from './shapes.js';
 import type { ChartLowerSpec, ChartRow } from './spec.js';
 import {
+  MAX_FACETS,
   WITHHELD_WORD,
+  facetApplies,
+  facetKeysOf,
   intervalApplies,
   isWithheldRow,
   presentValueOf,
@@ -138,8 +141,15 @@ const seriesTable = (spec: ChartLowerSpec, admitted: readonly ChartRow[]): Chart
       ? []
       : [[pathField, (r) => tableCell(undefined, false, presentValueOf(r, pathField))]];
 
+  // Phase 2843 (D86) — a faceted chart's facet column follows the x column: it
+  // says which panel each row was drawn in.
+  const facetField = facetApplies(spec);
+  const facet: Column[] =
+    facetField === undefined ? [] : [[facetField, (r) => stringOf(r, facetField)]];
+
   const columns: Column[] = [
     [spec.xField, (r) => stringOf(r, spec.xField)],
+    ...facet,
     ...series,
     ...interval,
     ...size,
@@ -189,5 +199,8 @@ export const tableModel = (spec: ChartLowerSpec, rows: readonly ChartRow[]): Cha
   if (spec.kind === 'Heatmap') return heatmapTable(spec, rows);
   const fields = seriesFieldsOf(spec, rows);
   if (fields.length > MAX_DERIVED_SERIES) return null;
+  // Phase 2843 (D86) — a chart past the facet cap is drawn as the refusal.
+  const facetField = facetApplies(spec);
+  if (facetField !== undefined && facetKeysOf(facetField, rows).length > MAX_FACETS) return null;
   return seriesTable({ ...spec, yFields: fields }, rows);
 };

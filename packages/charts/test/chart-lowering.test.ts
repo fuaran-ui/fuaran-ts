@@ -99,6 +99,10 @@ interface ChartInput {
   readonly sizeField?: string;
   readonly sortBy?: { readonly field: string; readonly direction: 'asc' | 'desc' };
   readonly pathField?: string;
+  // Phase 2843 — the layout members, WIRE fields; omitted when absent (so every
+  // pre-2843 input AND golden is byte-unchanged).
+  readonly orientation?: 'Vertical' | 'Horizontal';
+  readonly facetField?: string;
   readonly data: readonly ChartRow[];
 }
 
@@ -263,6 +267,9 @@ const specAndRows = (
     ...(inp.sizeField !== undefined ? { sizeField: inp.sizeField } : {}),
     ...(inp.sortBy !== undefined ? { sortBy: inp.sortBy } : {}),
     ...(inp.pathField !== undefined ? { pathField: inp.pathField } : {}),
+    // Phase 2843 — same omitted-when-absent posture; real wire fields.
+    ...(inp.orientation !== undefined ? { orientation: inp.orientation } : {}),
+    ...(inp.facetField !== undefined ? { facetField: inp.facetField } : {}),
     // Phase 2976 — the rows' stated column order, omitted when absent.
     ...(inp.columns !== undefined ? { columns: inp.columns } : {}),
   },
@@ -293,6 +300,8 @@ const KNOWN_INPUT_MEMBERS: ReadonlySet<string> = new Set([
   'sizeField',
   'sortBy',
   'pathField',
+  'orientation',
+  'facetField',
   'columns',
   'data',
 ]);
@@ -713,6 +722,71 @@ describe('chart lowering — mark channels (Phase 2654)', () => {
     const json = encodeNode(lowerNode('c', spec, rows, style));
     expect(json).not.toContain('11 – 19');
     expect(json).toContain('effect · E · 6 – 13');
+  });
+});
+
+// Phase 2843 — the layout members (`chart-lowering/layout/`, WIRE_FORMAT §3.6.43,
+// D86): a horizontal Bar and the facet grid. A subfamily for the channels'
+// reason: the top-level enumeration above does not reach it.
+describe('chart lowering — layout members (Phase 2843)', () => {
+  const dir = join(CHART_LOWERING_DIR, 'layout');
+  const names = existsSync(dir)
+    ? readdirSync(dir)
+        .filter((f) => f.endsWith('.input.json'))
+        .map((f) => f.slice(0, -'.input.json'.length))
+        .sort()
+    : [];
+
+  it.runIf(existsSync(CHART_LOWERING_DIR))('the subfamily is present', () => {
+    expect(names.length).toBeGreaterThan(0);
+  });
+
+  it.each(names)('%s — TS lowering is byte-identical to the golden', (name) => {
+    const expected = readFileSync(join(dir, `${name}.expected.json`), 'utf8');
+    const { spec, rows, style } = specAndRows(readInput(name, dir));
+    expect(encodeNode(lowerNode(`chart-${name}`, spec, rows, style))).toBe(expected);
+  });
+
+  it('a neutralised layout member lowers byte-identically to its absence', () => {
+    for (const name of names.filter((n) => n.endsWith('-neutralised'))) {
+      const { spec, rows, style } = specAndRows(readInput(name, dir));
+      const { orientation: _orientation, facetField: _facetField, ...bare } = spec;
+      expect(encodeNode(lowerNode('c', spec, rows, style))).toBe(
+        encodeNode(lowerNode('c', bare, rows, style)),
+      );
+    }
+  });
+
+  it('a horizontal Bar drops an event marker and a range band (FUARAN207)', () => {
+    if (!names.includes('bar-horizontal-grouped')) return;
+    const { spec, rows, style } = specAndRows(readInput('bar-horizontal-grouped', dir));
+    const marked: ChartLowerSpec = {
+      ...spec,
+      annotations: [
+        { kind: 'EventMarker', at: { kind: 'Category', key: 'South' } },
+        { kind: 'RangeBand', range: { kind: 'ValueRange', from: 10, to: 20 } },
+      ],
+    };
+    expect(encodeNode(lowerNode('c', marked, rows, style))).toBe(
+      encodeNode(lowerNode('c', { ...spec, annotations: [] }, rows, style)),
+    );
+  });
+
+  it('a faceted chart past the cap is refused, never truncated', () => {
+    if (!names.includes('scatter-facets-refused')) return;
+    const { spec, rows, style } = specAndRows(readInput('scatter-facets-refused', dir));
+    expect(encodeNode(lowerNode('c', spec, rows, style))).toContain(
+      'Chart not rendered: 13 facets exceeds the limit of 12.',
+    );
+    expect(tableModel(spec, rows)).toBeNull();
+  });
+
+  it("a panel's marks carry their facet key, and the table names each row's panel", () => {
+    if (!names.includes('bar-facets')) return;
+    const { spec, rows, style } = specAndRows(readInput('bar-facets', dir));
+    const json = encodeNode(lowerNode('c', spec, rows, style));
+    expect(json).toContain('"markId":"online|South|Q1"');
+    expect(tableModel(spec, rows)?.columns).toEqual(['quarter', 'region', 'online', 'store']);
   });
 });
 

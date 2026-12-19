@@ -110,6 +110,11 @@ export const chartLowerSpecOf = <TMsg>(
       ? { sortBy: { field: spec.sortBy.field, direction: spec.sortBy.direction } }
       : {}),
     ...(spec.pathField !== undefined ? { pathField: spec.pathField } : {}),
+    // Phase 2843 — the layout members, carried as declared: the lowering reads
+    // each only on the kinds that admit it. The orientation crosses only off its
+    // default, as the wire omits it there.
+    ...(spec.orientation === 'Horizontal' ? { orientation: spec.orientation } : {}),
+    ...(spec.facetField !== undefined ? { facetField: spec.facetField } : {}),
     // Phase 2976 — not a `ChartSpec` field: the column order the rows' source
     // states, read off the schema they were read from (WIRE_FORMAT §3.6.29). It
     // crosses only where the chart derives its series and a schema was read, so a
