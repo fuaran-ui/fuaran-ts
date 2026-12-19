@@ -25,7 +25,9 @@ import { build } from 'tsup';
 import { summarise } from './surfaces.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
+// `pnpm bench -- --samples 10` forwards the separator itself; it carries no argument.
 const { values: args } = parseArgs({
+  args: process.argv.slice(2).filter((a) => a !== '--'),
   options: {
     samples: { type: 'string', default: '30' },
     surfaces: { type: 'string', default: '' },

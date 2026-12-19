@@ -32,7 +32,9 @@ import {
   written,
 } from '../../renderer/bench/surfaces.mjs';
 
+// `pnpm bench -- --samples 10` forwards the separator itself; it carries no argument.
 const { values: args } = parseArgs({
+  args: process.argv.slice(2).filter((a) => a !== '--'),
   options: {
     samples: { type: 'string', default: '30' },
     surfaces: { type: 'string', default: '' },
