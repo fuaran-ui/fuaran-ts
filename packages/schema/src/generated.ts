@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = '1b7b15be5e13c2b421ef05730d90ba8b3fbbb3f0347fe479cf74ca057917f23b';
+export const IDL_SHA256 = '7c4f93c600746b2f2ad9be3053d141d6fdf08f2b19d0cb49fe998cfe9a39ac0a';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -80,6 +80,7 @@ const T_record_ChartInterval = {
   name: 'ChartInterval',
 } as const satisfies IdlType;
 const T_record_ChartSort = { $type: 'record', name: 'ChartSort' } as const satisfies IdlType;
+const T_enum_Orientation = { $type: 'enum', name: 'Orientation' } as const satisfies IdlType;
 const T_int = { $type: 'int' } as const satisfies IdlType;
 const T_list_int = { $type: 'list', of: T_int } as const satisfies IdlType;
 const T_json = { $type: 'json' } as const satisfies IdlType;
@@ -97,7 +98,6 @@ const T_union_Binding_int = {
   args: [T_int],
 } as const satisfies IdlType;
 const T_record_StaticRows = { $type: 'record', name: 'StaticRows' } as const satisfies IdlType;
-const T_enum_Orientation = { $type: 'enum', name: 'Orientation' } as const satisfies IdlType;
 const T_record_DrawingHandle = {
   $type: 'record',
   name: 'DrawingHandle',
@@ -735,6 +735,13 @@ export const KIND_FIELDS = {
     { name: 'sizeField', opt: 'optional', type: T_str },
     { name: 'sortBy', opt: 'optional', type: T_record_ChartSort },
     { name: 'pathField', opt: 'optional', type: T_str },
+    {
+      name: 'orientation',
+      opt: 'omitDefault',
+      type: T_enum_Orientation,
+      dflt: { $type: 'enum', case: 'Vertical' },
+    },
+    { name: 'facetField', opt: 'optional', type: T_str },
     { name: 'onPointClick', opt: 'optional', type: T_fn },
   ],
   CodeBlock: [

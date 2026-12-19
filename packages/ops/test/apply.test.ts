@@ -490,6 +490,7 @@ describe('apply engine — nested paths (Phase 364)', () => {
           xField: 'month',
           yFields: ['revenue', 'cost'],
           stacked: false,
+          orientation: 'Vertical',
         },
       },
     },

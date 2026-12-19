@@ -123,6 +123,10 @@ import {
 import { lowerHeatmap } from './heatmap.js';
 import type { ChartLowerSpec, ChartLowerStyle, ChartRow } from './spec.js';
 import {
+  MAX_FACETS,
+  facetApplies,
+  facetKeysOf,
+  horizontalApplies,
   INTERVAL_BAND_OPACITY,
   INTERVAL_CAP_WIDTH,
   INTERVAL_DASH,
@@ -152,6 +156,29 @@ import {
   withheldClause,
 } from './summary.js';
 
+// ─── The canvas (Phase 2843) ──────────────────────────────────────────────────
+
+/** Phase 2843 (D86) — the canvas a chart is laid out on and its title's metrics:
+ * the reference host's `ChartStyle` fields a facet panel overrides. Every chart
+ * but a facet panel is laid out on {@link DEFAULT_CANVAS}. */
+interface Canvas {
+  readonly width: number;
+  readonly height: number;
+  readonly marginTop: number;
+  readonly titleBaselineY: number;
+  readonly titleSize: number;
+  readonly titleCentred: boolean;
+}
+
+const DEFAULT_CANVAS: Canvas = {
+  width: W,
+  height: H,
+  marginTop: MARGIN_TOP,
+  titleBaselineY: 22.0,
+  titleSize: 18.0,
+  titleCentred: false,
+};
+
 // ─── The lowering ─────────────────────────────────────────────────────────────
 
 /**
@@ -174,11 +201,32 @@ export const lower = (
   style?: ChartLowerStyle,
 ): DrawingSpec => {
   if (spec.kind === 'Heatmap') return lowerHeatmap(spec, rows);
-  if (spec.yFields.length > 0) return lowerSeries(spec, rows, style);
+  if (spec.yFields.length > 0) return lowerAdmitted(spec, rows, style);
   const fields = derivedSeriesFields(spec.xField, rows, spec.columns);
   return fields.length > MAX_DERIVED_SERIES
-    ? refusalDrawing(spec, fields.length, MAX_DERIVED_SERIES)
-    : lowerSeries({ ...spec, yFields: fields }, rows, style);
+    ? refusalDrawing(
+        spec,
+        `Chart not rendered: ${fields.length} series exceeds the limit of ${MAX_DERIVED_SERIES}.`,
+      )
+    : lowerAdmitted({ ...spec, yFields: fields }, rows, style);
+};
+
+/** Phase 2843 (D86) — an admitted series chart: past the facet cap it is the
+ * refusal drawing, never truncated; faceted it is the grid; else one chart. */
+const lowerAdmitted = (
+  spec: ChartLowerSpec,
+  rows: readonly ChartRow[],
+  style: ChartLowerStyle | undefined,
+): DrawingSpec => {
+  const field = facetApplies(spec);
+  if (field === undefined) return lowerSeries(spec, rows, style, undefined, layoutClausesOf(spec));
+  const count = facetKeysOf(field, rows).length;
+  return count > MAX_FACETS
+    ? refusalDrawing(
+        spec,
+        `Chart not rendered: ${count} facets exceeds the limit of ${MAX_FACETS}.`,
+      )
+    : lowerFaceted(spec, field, rows, style);
 };
 
 /**
@@ -190,13 +238,13 @@ export const MAX_DERIVED_SERIES = 32;
 
 /** The drawing a refused lowering produces: the canvas, no shapes, and the
  * refusal as the accessible description — the reference host's refusal drawing. */
-const refusalDrawing = (spec: ChartLowerSpec, series: number, limit: number): DrawingSpec => ({
+const refusalDrawing = (spec: ChartLowerSpec, reason: string): DrawingSpec => ({
   viewBox: { minX: 0.0, minY: 0.0, width: W, height: H },
   shapes: [],
   style: {},
   handles: [],
   ...(spec.title !== undefined ? { title: spec.title } : {}),
-  description: literal(`Chart not rendered: ${series} series exceeds the limit of ${limit}.`),
+  description: literal(reason),
 });
 
 /** Phase 2809 — the maximal runs of consecutive indices `0 .. n-1` for which
@@ -708,12 +756,18 @@ type CategoryAxis = ReturnType<typeof categoryAxis>;
 
 // Stage 4 (`frame`) — text metrics, the axis titles, the top and left margins and
 // the pie's shares (layout input, so they are decided before the margins).
-const frame = (spec: ChartLowerSpec, data: SeriesData, vAxis: ValueAxis, xAxis: CategoryAxis) => {
+const frame = (
+  spec: ChartLowerSpec,
+  data: SeriesData,
+  vAxis: ValueAxis,
+  xAxis: CategoryAxis,
+  canvas: Canvas = DEFAULT_CANVAS,
+) => {
   const { series, m, isPie } = data;
   const { ticks, yTickText } = vAxis;
   const { isTemporal } = xAxis;
   const tickSize = TICK_FONT_SIZE;
-  const titleSize = 18.0;
+  const titleSize = canvas.titleSize;
 
   // ── Text-metric layout (Phase 879) ─────────────────────────────────────────
   //
@@ -772,12 +826,12 @@ const frame = (spec: ChartLowerSpec, data: SeriesData, vAxis: ValueAxis, xAxis: 
   // without a subtitle keeps the pre-878 layout byte-for-byte.
   const subtitleBand =
     spec.subtitle !== undefined ? textLineHeight(SUBTITLE_FONT_SIZE, TEXT_LINE_HEIGHT_FACTOR) : 0.0;
-  const marginTop = r2(MARGIN_TOP + subtitleBand);
+  const marginTop = r2(canvas.marginTop + subtitleBand);
 
   // ── Left margin ──
   // The truncation budget is derived from the CEILING — a constant — so the
   // truncation that feeds the margin never depends on the margin it decides.
-  const leftCeiling = MARGIN_LEFT_MAX_SHARE * W;
+  const leftCeiling = MARGIN_LEFT_MAX_SHARE * canvas.width;
   // Phase 878 — the rotated y title occupies one LINE of the left margin,
   // outboard of the tick column. Only its line height (plus the padding beside
   // it) is reserved: the title is rotated, so its LENGTH runs vertically and is
@@ -822,6 +876,7 @@ const frame = (spec: ChartLowerSpec, data: SeriesData, vAxis: ValueAxis, xAxis: 
     isPie && (m !== 1 || pieValues.some((v) => v !== undefined && v < 0.0) || pieTotal <= 0.0);
   const pieFractions = isPie && !pieRefused ? pieValues.map((v) => (v ?? 0.0) / pieTotal) : [];
   return {
+    canvas,
     tickSize,
     titleSize,
     lineHeight,
@@ -842,7 +897,7 @@ type Frame = ReturnType<typeof frame>;
 // Stage 5 (`legendLayout`) — the legend's entries, placement and measured band.
 const legendLayout = (spec: ChartLowerSpec, data: SeriesData, frm: Frame) => {
   const { categories, withheld, m, isPie } = data;
-  const { tickSize, lineHeight, widestOf, PLOT_X0, pieValues, pieFractions } = frm;
+  const { canvas, tickSize, lineHeight, widestOf, PLOT_X0, pieValues, pieFractions } = frm;
   // The legend's rows in draw order — `[colour, label]`. TWO sources, ONE shape:
   // the cartesian arms legend their SERIES and only when there is more than one
   // (with a single series the title already names it — the pre-880 rule), while
@@ -906,7 +961,7 @@ const legendLayout = (spec: ChartLowerSpec, data: SeriesData, frm: Frame) => {
    * by construction. So the term is not circular, and it is the PLOT's width
    * rather than canvas-minus-declared-margins: the band packs from `PLOT_X0`, the
    * AUTOSIZED left margin, not from `MARGIN_LEFT`. */
-  const bandAvailableW = W - MARGIN_RIGHT - PLOT_X0;
+  const bandAvailableW = canvas.width - MARGIN_RIGHT - PLOT_X0;
 
   /** **The BAND overflow rule (operator decision, 2026-08-18).** An explicit
    * `Top` or `Bottom` legend whose entries do not pack into one band row FALLS
@@ -941,7 +996,7 @@ const legendLayout = (spec: ChartLowerSpec, data: SeriesData, frm: Frame) => {
   // fixing anything — a band that cannot pack falls back to the column above.
   const legendNameBudget = Math.max(
     0.0,
-    LEGEND_COLUMN_MAX_SHARE * W - LEGEND_LABEL_OFFSET_X - LEGEND_COLUMN_GAP,
+    LEGEND_COLUMN_MAX_SHARE * canvas.width - LEGEND_LABEL_OFFSET_X - LEGEND_COLUMN_GAP,
   );
   const legendTexts = legendEntries.map(([, t]) =>
     legendPos === 'Right' ? truncateToWidth(tickSize, legendNameBudget, t) : t,
@@ -979,13 +1034,13 @@ const plotArea = (
   const { categories, n } = data;
   const { niceLo, niceHi } = vAxis;
   const { isScatter, isTemporal, xNiceLo, xNiceHi, xTicks, xTickText } = xAxis;
-  const { tickSize, lineHeight, widestOf, marginTop, PLOT_X0 } = frm;
+  const { canvas, tickSize, lineHeight, widestOf, marginTop, PLOT_X0 } = frm;
   const { legendColumnW, legendBandH } = legendBox;
   // Phase 880 — a `Right` legend takes its column off the PLOT, not off the
   // right margin: the margin stays the clearance between the legend's widest
   // label and the canvas edge, exactly as it was the clearance to the plot
   // before. Every other placement leaves `legendColumnW = 0`.
-  const PLOT_X1 = W - MARGIN_RIGHT - legendColumnW;
+  const PLOT_X1 = canvas.width - MARGIN_RIGHT - legendColumnW;
   const PLOT_W = PLOT_X1 - PLOT_X0;
 
   const bandW = n > 0 ? PLOT_W / n : PLOT_W;
@@ -1076,7 +1131,7 @@ const plotArea = (
   // its BASELINE, so the glyphs above it need reserving separately), and that
   // offset. Same ceiling-then-truncate posture as the left margin.
   const sinTilt = Math.sin(tiltDegrees * DEG_TO_RAD);
-  const bottomCeiling = MARGIN_BOTTOM_MAX_SHARE * H;
+  const bottomCeiling = MARGIN_BOTTOM_MAX_SHARE * canvas.height;
   const dropCeiling = Math.max(
     0.0,
     bottomCeiling -
@@ -1106,7 +1161,7 @@ const plotArea = (
   );
 
   const PLOT_Y0 = marginTop;
-  const PLOT_Y1 = H - marginBottom;
+  const PLOT_Y1 = canvas.height - marginBottom;
   const PLOT_H = PLOT_Y1 - PLOT_Y0;
 
   const yScale = (v: number): number => r2(PLOT_Y1 - ((v - niceLo) / (niceHi - niceLo)) * PLOT_H);
@@ -1150,7 +1205,7 @@ const axisChrome = (
   const { n } = data;
   const { niceLo, niceHi, ticks, yDisplayUnit } = vAxis;
   const { isScatter, isTemporal, isContinuousX, xTicks, xTickText } = xAxis;
-  const { tickSize, xTitle, yTitle, yTickLabelText, PLOT_X0 } = frm;
+  const { canvas, tickSize, xTitle, yTitle, yTickLabelText, PLOT_X0 } = frm;
   const { legendBandH } = legendBox;
   const {
     PLOT_X1,
@@ -1336,7 +1391,7 @@ const axisChrome = (
         // Phase 880 — the x title rides ABOVE a `Bottom` legend band, keeping
         // its own inset from whatever is beneath it. `legendBandH` is 0 on
         // every other arm.
-        r2(H - legendBandH - AXIS_TITLE_BOTTOM_OFFSET),
+        r2(canvas.height - legendBandH - AXIS_TITLE_BOTTOM_OFFSET),
         boundText(tickSize, PLOT_W, xTitle),
         textStyle(undefined, 'Middle', tickSize, 'Normal'),
       ),
@@ -2116,7 +2171,7 @@ const dataLabels = (
 ) => {
   const { n, series, m, stacked, cumsFor } = data;
   const { yDisplayUnit, yTickText } = vAxis;
-  const { subtitleBand, PLOT_X0 } = frm;
+  const { canvas, subtitleBand, PLOT_X0 } = frm;
   const { legendPos } = legendBox;
   const { PLOT_X1, bandW, PLOT_Y0, PLOT_Y1, yScale } = plot;
   const { xCentre, stackedBarW, stackedBarX, groupedSubW, groupedBarW, groupedBarX } = marks;
@@ -2168,7 +2223,7 @@ const dataLabels = (
   // And a data label never overlaps an annotation label: one whose box, grown by
   // the padding, meets an admitted annotation label's box is suppressed.
   const topBandEdges: number[] = [];
-  if (spec.title !== undefined) topBandEdges.push(22.0);
+  if (spec.title !== undefined) topBandEdges.push(canvas.titleBaselineY);
   if (spec.subtitle !== undefined) topBandEdges.push(SUBTITLE_BASELINE_Y);
   if (legendPos === 'Top')
     topBandEdges.push(Math.max(34.0 + subtitleBand + 10.0, 43.0 + subtitleBand));
@@ -2341,7 +2396,7 @@ const legendAndTitles = (
   plot: PlotArea,
   chrome: AxisChrome,
 ) => {
-  const { tickSize, titleSize, subtitleBand, PLOT_X0 } = frm;
+  const { canvas, tickSize, titleSize, subtitleBand, PLOT_X0 } = frm;
   const { legendRows, legendEntries, bandEntryWidth, legendPos, legendTexts, legendBandH } =
     legendBox;
   const { PLOT_X1, PLOT_W, PLOT_Y0 } = plot;
@@ -2385,7 +2440,7 @@ const legendAndTitles = (
     // line the subtitle took; `subtitleBand` is 0 without one. The BOTTOM band
     // mirrors from the canvas bottom off the band the margin already reserved,
     // so it needs no constants of its own.
-    const rowTop = legendPos === 'Bottom' ? H - legendBandH : 34.0 + subtitleBand;
+    const rowTop = legendPos === 'Bottom' ? canvas.height - legendBandH : 34.0 + subtitleBand;
     const baselineY =
       legendPos === 'Bottom' ? rowTop + LEGEND_LABEL_BASELINE_DY : 43.0 + subtitleBand;
     let lx = PLOT_X0;
@@ -2410,7 +2465,21 @@ const legendAndTitles = (
   // ── Visible title (a Label — bigger + emphasised) ──
   const titleShapes: Shape[] =
     spec.title !== undefined
-      ? [label(r2(PLOT_X0), 22.0, spec.title, textStyle(undefined, 'Start', titleSize, 'Loud'))]
+      ? [
+          canvas.titleCentred
+            ? label(
+                r2((PLOT_X0 + PLOT_X1) / 2.0),
+                canvas.titleBaselineY,
+                spec.title,
+                textStyle(undefined, 'Middle', titleSize, 'Loud'),
+              )
+            : label(
+                r2(PLOT_X0),
+                canvas.titleBaselineY,
+                spec.title,
+                textStyle(undefined, 'Start', titleSize, 'Loud'),
+              ),
+        ]
       : [];
 
   // ── Subtitle (Phase 878) — the muted line under the title ──
@@ -2558,6 +2627,7 @@ const accessibleSummaryOf = (
   vAxis: ValueAxis,
   xAxis: CategoryAxis,
   frm: Frame,
+  layoutClauses: readonly string[],
 ): string | undefined => {
   const {
     categories,
@@ -2745,6 +2815,9 @@ const accessibleSummaryOf = (
       `Sorted by ${named(sort.field)}, ${sort.direction === 'asc' ? 'ascending' : 'descending'}`,
     );
 
+  // Phase 2843 (D86) — the layout members' clauses.
+  clauses.push(...layoutClauses);
+
   return clampText(SUMMARY_MAX_CHARS, `${clauses.join(SUMMARY_CLAUSE_SEPARATOR)}.`);
 };
 
@@ -2759,15 +2832,40 @@ const accessibleSummaryOf = (
 // moved, and its record is exactly what a later stage reads. Every stage runs
 // for every kind, in the order the single function ran them, so the drawing is
 // byte-identical to the unstaged lowering.
+//
+// Phase 2843 (D86) — under a facet grid's SHARED scales a panel takes the whole
+// chart's value domain and, on a continuous x, its x domain and ticks; on its own
+// canvas. A horizontal Bar is drawn by `lowerHorizontalBar` from the same first
+// four stages.
 const lowerSeries = (
-  spec: ChartLowerSpec,
+  specIn: ChartLowerSpec,
   sourceRows: readonly ChartRow[],
-  style?: ChartLowerStyle,
+  style: ChartLowerStyle | undefined,
+  shared: SharedScales | undefined,
+  layoutClauses: readonly string[],
+  canvas: Canvas = DEFAULT_CANVAS,
 ): DrawingSpec => {
-  const data = seriesData(spec, sourceRows, style);
+  const spec = layoutSpec(specIn);
+  const ownData = seriesData(spec, sourceRows, style);
+  const data =
+    shared === undefined
+      ? ownData
+      : { ...ownData, dataMin: shared.dataMin, dataMax: shared.dataMax };
   const vAxis = valueAxis(spec, data);
-  const xAxis = categoryAxis(spec, data);
-  const frm = frame(spec, data, vAxis, xAxis);
+  const ownXAxis = categoryAxis(spec, data);
+  const xAxis =
+    shared !== undefined && ownXAxis.isContinuousX
+      ? {
+          ...ownXAxis,
+          xNiceLo: shared.xAxis.xNiceLo,
+          xNiceHi: shared.xAxis.xNiceHi,
+          xTicks: shared.xAxis.xTicks,
+          xTickText: shared.xAxis.xTickText,
+        }
+      : ownXAxis;
+  const frm = frame(spec, data, vAxis, xAxis, canvas);
+  if (horizontalApplies(spec))
+    return lowerHorizontalBar(spec, data, vAxis, xAxis, frm, layoutClauses);
   const legendBox = legendLayout(spec, data, frm);
   const plot = plotArea(spec, data, vAxis, xAxis, frm, legendBox);
   const chrome = axisChrome(spec, data, vAxis, xAxis, frm, legendBox, plot);
@@ -2831,10 +2929,10 @@ const lowerSeries = (
           // charts that are busiest.
           ...annotationLabelShapes,
         ];
-  const accessibleSummary = accessibleSummaryOf(spec, data, vAxis, xAxis, frm);
+  const accessibleSummary = accessibleSummaryOf(spec, data, vAxis, xAxis, frm, layoutClauses);
 
   const drawing: DrawingSpec = {
-    viewBox: { minX: 0.0, minY: 0.0, width: W, height: H },
+    viewBox: { minX: 0.0, minY: 0.0, width: canvas.width, height: canvas.height },
     shapes,
     style: {},
     handles: [],
@@ -2842,6 +2940,485 @@ const lowerSeries = (
     ...(accessibleSummary !== undefined ? { description: literal(accessibleSummary) } : {}),
   };
   return drawing;
+};
+
+// ─── The layout members (Phase 2843, D86) ────────────────────────────────────
+//
+// WIRE_FORMAT §3.6.43, the reference host's own construction. A HORIZONTAL Bar
+// is the vertical Bar's marks drawn in a transposed plot and mirrored across the
+// diagonal (`transpose` swaps coordinates and computes none), with its text laid
+// out afresh. A FACETED chart is one panel per distinct facet value, in a grid,
+// every panel this lowering under the whole chart's scales.
+
+/** The facet grid's shared scales: the whole chart's value domain and x axis. */
+interface SharedScales {
+  readonly dataMin: number;
+  readonly dataMax: number;
+  readonly xAxis: CategoryAxis;
+}
+
+/** The summary clauses the layout members add. */
+const layoutClausesOf = (spec: ChartLowerSpec, facets?: number): string[] => {
+  const clauses: string[] = [];
+  if (horizontalApplies(spec)) clauses.push('Bars drawn horizontally');
+  const field = facetApplies(spec);
+  if (field !== undefined && facets !== undefined)
+    clauses.push(`In ${facets} panels by ${clampText(SUMMARY_MAX_NAME_CHARS, field)}`);
+  return clauses;
+};
+
+/** What a horizontal Bar does not draw (FUARAN207) is dropped before any stage. */
+const layoutSpec = (spec: ChartLowerSpec): ChartLowerSpec =>
+  horizontalApplies(spec) && spec.annotations !== undefined
+    ? {
+        ...spec,
+        annotations: spec.annotations.filter(
+          (a) => a.kind !== 'EventMarker' && a.kind !== 'RangeBand',
+        ),
+      }
+    : spec;
+
+const swapPoint = (p: DrawPoint): DrawPoint => ({ x: p.y, y: p.x });
+
+const mapCurve = (cs: readonly CurveCommand[], f: (p: DrawPoint) => DrawPoint): CurveCommand[] =>
+  cs.map((c: CurveCommand): CurveCommand => {
+    switch (c.kind) {
+      case 'MoveTo':
+        return { kind: 'MoveTo', to: f(c.to) };
+      case 'LineTo':
+        return { kind: 'LineTo', to: f(c.to) };
+      case 'CubicTo':
+        return { kind: 'CubicTo', control1: f(c.control1), control2: f(c.control2), to: f(c.to) };
+      case 'QuadraticTo':
+        return { kind: 'QuadraticTo', control: f(c.control), to: f(c.to) };
+      case 'Close':
+        return c;
+    }
+  });
+
+/** A shape mirrored across the diagonal: x and y swap, and a rectangle's width
+ * and height, an ellipse's radii, with them. */
+const transpose = (shape: Shape): Shape => {
+  switch (shape.kind) {
+    case 'Group':
+      return { ...shape, children: shape.children.map(transpose) };
+    case 'Rectangle':
+      return { ...shape, x: shape.y, y: shape.x, width: shape.height, height: shape.width };
+    case 'Line':
+      return { ...shape, x1: shape.y1, y1: shape.x1, x2: shape.y2, y2: shape.x2 };
+    case 'Polyline':
+    case 'Polygon':
+      return { ...shape, points: shape.points.map(swapPoint) };
+    case 'Curve':
+      return { ...shape, commands: mapCurve(shape.commands, swapPoint) };
+    case 'Circle':
+      return { ...shape, cx: shape.cy, cy: shape.cx };
+    case 'Ellipse':
+      return { ...shape, cx: shape.cy, cy: shape.cx, rx: shape.ry, ry: shape.rx };
+    case 'Label':
+      return { ...shape, x: shape.y, y: shape.x };
+  }
+};
+
+/** A panel's shape moved to its cell, its mark id given the panel's facet key
+ * after its first part (`series|facet|category`). */
+const placeInPanel = (facet: string, dx: number, dy: number, shape: Shape): Shape => {
+  const pt = (p: DrawPoint): DrawPoint => ({ x: r2(p.x + dx), y: r2(p.y + dy) });
+  const id = shape.style.markId;
+  const style: DrawStyle =
+    id !== undefined && id.includes('|')
+      ? {
+          ...shape.style,
+          markId: `${id.slice(0, id.indexOf('|'))}|${facet}${id.slice(id.indexOf('|'))}`,
+        }
+      : shape.style;
+  switch (shape.kind) {
+    case 'Group':
+      return {
+        ...shape,
+        children: shape.children.map((c) => placeInPanel(facet, dx, dy, c)),
+        style,
+      };
+    case 'Rectangle':
+      return { ...shape, x: r2(shape.x + dx), y: r2(shape.y + dy), style };
+    case 'Line':
+      return {
+        ...shape,
+        x1: r2(shape.x1 + dx),
+        y1: r2(shape.y1 + dy),
+        x2: r2(shape.x2 + dx),
+        y2: r2(shape.y2 + dy),
+        style,
+      };
+    case 'Polyline':
+    case 'Polygon':
+      return { ...shape, points: shape.points.map(pt), style };
+    case 'Curve':
+      return { ...shape, commands: mapCurve(shape.commands, pt), style };
+    case 'Circle':
+    case 'Ellipse':
+      return { ...shape, cx: r2(shape.cx + dx), cy: r2(shape.cy + dy), style };
+    case 'Label':
+      return { ...shape, x: r2(shape.x + dx), y: r2(shape.y + dy), style };
+  }
+};
+
+/** A horizontal Bar from the stages it shares with the vertical one. */
+const lowerHorizontalBar = (
+  spec: ChartLowerSpec,
+  data: SeriesData,
+  vAxis: ValueAxis,
+  xAxis: CategoryAxis,
+  frmIn: Frame,
+  layoutClauses: readonly string[],
+): DrawingSpec => {
+  const { n, m, series, categories, cumsFor } = data;
+  const { niceLo, niceHi, ticks, yDisplayUnit, yTickText } = vAxis;
+  const { canvas, tickSize, lineHeight, widestOf, xTitle, yTitle } = frmIn;
+
+  // The LEFT margin holds the category labels and the category axis's title, on
+  // the rule the vertical frame applies to its value tick labels.
+  const leftCeiling = MARGIN_LEFT_MAX_SHARE * canvas.width;
+  const categoryTitleBand = xTitle !== undefined ? lineHeight + AXIS_LABEL_PADDING : 0.0;
+  const labelBudget = Math.max(
+    0.0,
+    leftCeiling - TICK_LABEL_GAP - AXIS_LABEL_PADDING - categoryTitleBand,
+  );
+  const categoryTexts = categories.map((c) => truncateToWidth(tickSize, labelBudget, c));
+  const requiredLeft =
+    TICK_LABEL_GAP + widestOf(categoryTexts) + AXIS_LABEL_PADDING + categoryTitleBand;
+  const plotX0 = r2(Math.max(MARGIN_LEFT, Math.min(leftCeiling, requiredLeft)));
+  const frm: Frame = { ...frmIn, PLOT_X0: plotX0 };
+  const legendBox = legendLayout(spec, data, frm);
+  const { legendColumnW, legendBandH } = legendBox;
+  const plotX1 = canvas.width - MARGIN_RIGHT - legendColumnW;
+  const plotW = plotX1 - plotX0;
+
+  // The BOTTOM margin holds the value tick labels and the value axis's title.
+  const requiredBottom =
+    CATEGORY_LABEL_OFFSET_Y + AXIS_LABEL_PADDING + lineHeight + AXIS_TITLE_BOTTOM_OFFSET;
+  const marginBottom = r2(
+    legendBandH +
+      Math.max(MARGIN_BOTTOM, Math.min(MARGIN_BOTTOM_MAX_SHARE * canvas.height, requiredBottom)),
+  );
+  const plotY0 = frm.marginTop;
+  const plotY1 = canvas.height - marginBottom;
+  const plotH = plotY1 - plotY0;
+  const bandH = n > 0 ? plotH / n : plotH;
+  const centreY = (i: number): number => r2(plotY0 + bandH * (i + 0.5));
+  const boundaryY = (i: number): number => r2(plotY0 + bandH * i);
+  const valueXRaw = (v: number): number => plotX0 + ((v - niceLo) / (niceHi - niceLo)) * plotW;
+  const valueX = (v: number): number => r2(valueXRaw(v));
+
+  // The real plot: the category axis down the left and the value scale across.
+  const plot: PlotArea = {
+    PLOT_X1: plotX1,
+    PLOT_W: plotW,
+    bandW: bandH,
+    centreX: centreY,
+    boundaryX: boundaryY,
+    tiltDegrees: 0.0,
+    xLabelTexts: categoryTexts,
+    PLOT_Y0: plotY0,
+    PLOT_Y1: plotY1,
+    PLOT_H: plotH,
+    yScale: valueX,
+    xScaleRaw: valueXRaw,
+    xScale: valueX,
+  };
+
+  // The marks, in the transposed plot: the stage lays its slots out from
+  // `PLOT_X0`, which here is the plot's top edge.
+  const marks = seriesMarks(spec, data, vAxis, xAxis, { ...frm, PLOT_X0: plotY0 }, plot);
+
+  const axisStyle = styleStrokeInk(AXIS_OPACITY, 1.0);
+  const gridStyle = styleStrokeInk(GRID_OPACITY, 1.0);
+  const labelStyle = (anchor: TextAnchor): DrawStyle =>
+    textStyle(LABEL_OPACITY, anchor, tickSize, 'Normal');
+  const titleStyle = (anchor: TextAnchor): DrawStyle =>
+    textStyle(undefined, anchor, tickSize, 'Normal');
+  const boundText = (fontSize: number, extent: number, t: TextSource): TextSource =>
+    t.kind === 'Literal' ? literal(truncateToWidth(fontSize, extent, t.value)) : t;
+
+  const gridlines: Shape[] = ticks.map((t) =>
+    line(valueX(t), r2(plotY0), valueX(t), r2(plotY1), gridStyle),
+  );
+  const zeroLine: Shape[] =
+    niceLo < 0.0 && niceHi > 0.0
+      ? [line(valueX(0.0), r2(plotY0), valueX(0.0), r2(plotY1), axisStyle)]
+      : [];
+  const axes: Shape[] = [
+    line(r2(plotX0), r2(plotY0), r2(plotX0), r2(plotY1), axisStyle),
+    line(r2(plotX0), r2(plotY1), r2(plotX1), r2(plotY1), axisStyle),
+  ];
+  const tickMarks: Shape[] =
+    TICK_MARK_LENGTH <= 0.0
+      ? []
+      : [
+          ...ticks.map((t) =>
+            line(valueX(t), r2(plotY1), valueX(t), r2(plotY1 + TICK_MARK_LENGTH), axisStyle),
+          ),
+          ...(n === 0
+            ? []
+            : Array.from({ length: n + 1 }, (_, i) =>
+                line(
+                  r2(plotX0 - TICK_MARK_LENGTH),
+                  boundaryY(i),
+                  r2(plotX0),
+                  boundaryY(i),
+                  axisStyle,
+                ),
+              )),
+        ];
+  const valueTickLabels: Shape[] = ticks.map((t) =>
+    label(
+      valueX(t),
+      r2(plotY1 + CATEGORY_LABEL_OFFSET_Y),
+      literal(yTickText(t)),
+      labelStyle('Middle'),
+    ),
+  );
+  const categoryLabels: Shape[] = categoryTexts.map((c, i) =>
+    label(r2(plotX0 - TICK_LABEL_GAP), r2(centreY(i) + 4.0), literal(c), labelStyle('End')),
+  );
+  const axisTitles: Shape[] = [];
+  if (yTitle !== undefined)
+    axisTitles.push(
+      label(
+        r2((plotX0 + plotX1) / 2.0),
+        r2(canvas.height - legendBandH - AXIS_TITLE_BOTTOM_OFFSET),
+        boundText(tickSize, plotW, yTitle),
+        titleStyle('Middle'),
+      ),
+    );
+  if (xTitle !== undefined)
+    axisTitles.push(
+      label(
+        r2(Y_AXIS_TITLE_OFFSET_X),
+        r2((plotY0 + plotY1) / 2.0),
+        boundText(tickSize, plotH, xTitle),
+        { ...titleStyle('Middle'), rotation: r2(-Y_AXIS_TITLE_DEGREES) },
+      ),
+    );
+  if (yDisplayUnit.label !== '' && spec.subtitle === undefined)
+    axisTitles.push(
+      label(r2(8.0), r2(plotY0 - 12.0), literal(yDisplayUnit.label), titleStyle('Start')),
+    );
+  const chrome: AxisChrome = {
+    gridlines,
+    xGridlines: [],
+    axes,
+    zeroLine,
+    tickMarks,
+    yTickLabels: valueTickLabels,
+    xLabels: categoryLabels,
+    boundText,
+    axisTitles,
+  };
+
+  // A reference line addresses the value axis, which runs across: it is drawn
+  // and labelled as an x reference line is, keeping its own mark identity.
+  const annotations = annotationMarks(
+    { ...data, referenceLines: [], referenceLinesX: data.referenceLines, valueBands: [] },
+    { ...xAxis, eventMarkers: [], xBands: [] },
+    frm,
+    plot,
+  );
+  const referenceLineShapes = annotations.referenceLineShapes.map(
+    (sh: Shape): Shape =>
+      sh.kind === 'Line' && sh.style.markId !== undefined
+        ? {
+            ...sh,
+            style: {
+              ...sh.style,
+              markId: sh.style.markId.replace('annotation|referencex|', 'annotation|reference|'),
+            },
+          }
+        : sh,
+  );
+
+  // The values sit beyond each bar's end, inside the bar's own thickness. Beyond
+  // a positive end the room runs to whatever the frame draws right of the plot
+  // (D82 rule 1 turned); beyond a negative end to the plot's left edge.
+  const dataLabelShapes: Shape[] = [];
+  if (spec.dataLabels === 'Ends') {
+    const size = DATA_LABEL_FONT_SIZE;
+    const lineH = textLineHeight(size, TEXT_LINE_HEIGHT_FACTOR);
+    const pad = DATA_LABEL_PADDING;
+    const push = (v: number, cy: number, thickness: number): void => {
+      const text = yTickText(v);
+      const w = textWidth(size, text);
+      const ex = valueX(v);
+      const negative = v < 0.0;
+      const x = negative ? r2(ex - DATA_LABEL_OFFSET_Y) : r2(ex + DATA_LABEL_OFFSET_Y);
+      const room = negative
+        ? ex - DATA_LABEL_OFFSET_Y - plotX0 - pad
+        : canvas.width - legendColumnW - ex - DATA_LABEL_OFFSET_Y - pad;
+      const baseline = r2(cy + 4.0);
+      const x0 = negative ? x - w : x;
+      const meets = annotations.annotationLabelBoxes.some(
+        ([bx0, by0, bx1, by1]) =>
+          x0 - pad < bx1 &&
+          bx0 < x0 + w + pad &&
+          baseline - lineH - pad < by1 &&
+          by0 < baseline + pad,
+      );
+      if (
+        textFitsBox(
+          size,
+          TEXT_LINE_HEIGHT_FACTOR,
+          Math.max(0.0, room),
+          thickness - 2.0 * pad,
+          text,
+        ) &&
+        !meets
+      )
+        dataLabelShapes.push(
+          label(
+            x,
+            baseline,
+            literal(text),
+            textStyle(LABEL_OPACITY, negative ? 'End' : 'Start', size, 'Normal'),
+          ),
+        );
+    };
+    if (data.stacked) {
+      for (let i = 0; i < n; i++)
+        if (series.some((s) => s[i] !== undefined))
+          push(cumsFor(i)[m]!, marks.stackedBarX(i) + marks.stackedBarW / 2.0, bandH);
+    } else {
+      for (let j = 0; j < m; j++)
+        for (let i = 0; i < n; i++) {
+          const v = series[j]![i];
+          if (v !== undefined)
+            push(v, marks.groupedBarX(i, j) + marks.groupedBarW / 2.0, marks.groupedSubW);
+        }
+    }
+  }
+
+  const titles = legendAndTitles(spec, frm, legendBox, plot, chrome);
+  const accessibleSummary = accessibleSummaryOf(spec, data, vAxis, xAxis, frm, layoutClauses);
+  return {
+    viewBox: { minX: 0.0, minY: 0.0, width: canvas.width, height: canvas.height },
+    shapes: [
+      ...gridlines,
+      ...zeroLine,
+      ...axes,
+      ...tickMarks,
+      ...valueTickLabels,
+      ...categoryLabels,
+      ...axisTitles,
+      ...marks.seriesShapes.map(transpose),
+      ...dataLabelShapes,
+      ...referenceLineShapes,
+      ...titles.legend,
+      ...titles.titleShapes,
+      ...titles.subtitleShapes,
+      ...annotations.annotationLabelShapes,
+    ],
+    style: {},
+    handles: [],
+    ...(spec.title !== undefined ? { title: spec.title } : {}),
+    ...(accessibleSummary !== undefined ? { description: literal(accessibleSummary) } : {}),
+  };
+};
+
+/** The facet grid. */
+const lowerFaceted = (
+  specIn: ChartLowerSpec,
+  field: string,
+  sourceRows: readonly ChartRow[],
+  style: ChartLowerStyle | undefined,
+): DrawingSpec => {
+  const spec = layoutSpec(specIn);
+  const rows = sortedRows(spec, sourceRows);
+  const keys = facetKeysOf(field, rows);
+  const count = keys.length;
+  const clauses = layoutClausesOf(spec, count);
+  if (count === 0) return lowerSeries(spec, rows, style, undefined, clauses);
+
+  // The whole chart's stages: the shared scales, the legend and the titles.
+  const data = seriesData(spec, rows, style);
+  const vAxis = valueAxis(spec, data);
+  const xAxis = categoryAxis(spec, data);
+  const frm = frame(spec, data, vAxis, xAxis);
+  const legendBox = legendLayout(spec, data, frm);
+  const plot = plotArea(spec, data, vAxis, xAxis, frm, legendBox);
+  const titles = legendAndTitles(
+    spec,
+    frm,
+    legendBox,
+    plot,
+    axisChrome(spec, data, vAxis, xAxis, frm, legendBox, plot),
+  );
+  const shared: SharedScales = { dataMin: data.dataMin, dataMax: data.dataMax, xAxis };
+
+  // The grid: the smallest square number of columns that holds the panels.
+  let columns = 0;
+  while (columns * columns < count) columns++;
+  const gridRows = Math.ceil(count / columns);
+  const headed =
+    spec.title !== undefined || spec.subtitle !== undefined || legendBox.legendPos === 'Top';
+  const gridY0 = headed ? r2(frm.subtitleBand + 43.0 + AXIS_LABEL_PADDING) : 0.0;
+  const cellW = r2((W - legendBox.legendColumnW) / columns);
+  const cellH = r2((H - legendBox.legendBandH - gridY0) / gridRows);
+  const panelTitleBaseline = r2(TICK_FONT_SIZE + AXIS_LABEL_PADDING);
+  const panelCanvas: Canvas = {
+    width: cellW,
+    height: cellH,
+    marginTop: r2(panelTitleBaseline + TICK_LABEL_GAP),
+    titleBaselineY: panelTitleBaseline,
+    titleSize: TICK_FONT_SIZE,
+    titleCentred: true,
+  };
+
+  // On a category axis each panel holds every category of the chart in its
+  // order: its own first row for the category, or a row holding the category
+  // alone, which draws the gap a missing value draws.
+  const categoryRows: (readonly [string, ChartRow])[] | undefined = xAxis.isContinuousX
+    ? undefined
+    : (() => {
+        const seen = new Set<string>();
+        const out: (readonly [string, ChartRow])[] = [];
+        for (const r of rows) {
+          const x = stringOf(r, spec.xField);
+          if (!seen.has(x)) {
+            seen.add(x);
+            out.push([x, r] as const);
+          }
+        }
+        return out;
+      })();
+  const panelRows = (key: string): ChartRow[] => {
+    const own = rows.filter((r) => stringOf(r, field) === key);
+    if (categoryRows === undefined) return own;
+    return categoryRows.map(([x, first]) => {
+      const found = own.find((r) => stringOf(r, spec.xField) === x);
+      if (found !== undefined) return found;
+      return Object.prototype.hasOwnProperty.call(first, spec.xField)
+        ? { [spec.xField]: first[spec.xField] }
+        : {};
+    });
+  };
+
+  const panels: Shape[] = keys.flatMap((key, i) => {
+    const { subtitle: _subtitle, sortBy: _sortBy, facetField: _facetField, ...kept } = spec;
+    const panelSpec: ChartLowerSpec = { ...kept, title: literal(key), legendPosition: 'None' };
+    const panel = lowerSeries(panelSpec, panelRows(key), style, shared, [], panelCanvas);
+    const dx = r2((i % columns) * cellW);
+    const dy = r2(gridY0 + Math.floor(i / columns) * cellH);
+    return panel.shapes.map((sh) => placeInPanel(key, dx, dy, sh));
+  });
+
+  const accessibleSummary = accessibleSummaryOf(spec, data, vAxis, xAxis, frm, clauses);
+  return {
+    viewBox: { minX: 0.0, minY: 0.0, width: W, height: H },
+    shapes: [...panels, ...titles.legend, ...titles.titleShapes, ...titles.subtitleShapes],
+    style: {},
+    handles: [],
+    ...(spec.title !== undefined ? { title: spec.title } : {}),
+    ...(accessibleSummary !== undefined ? { description: literal(accessibleSummary) } : {}),
+  };
 };
 
 /** Lower + wrap the `Drawing` kind in a node envelope (id + kind). */

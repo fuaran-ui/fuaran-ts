@@ -38,6 +38,7 @@ const chartNode = (
         yFields: ['revenue'],
         title: { kind: 'Literal', value: 'Revenue by quarter' },
         stacked: false,
+        orientation: 'Vertical',
       },
     },
   },
@@ -149,6 +150,8 @@ const BRIDGE_DISPOSITIONS: Record<keyof ChartSpec<never>, BridgeDisposition> = {
   sizeField: 'threaded',
   sortBy: 'threaded',
   pathField: 'threaded',
+  orientation: 'threaded',
+  facetField: 'threaded',
 };
 
 const currencyRows = [
@@ -167,6 +170,7 @@ const baseSpec: ChartSpec<never> = {
   xField: 'quarter',
   yFields: ['revenue', 'cost'],
   stacked: false,
+  orientation: 'Vertical',
 };
 
 const nodeOf = (spec: ChartSpec<never>): Node<never> => ({
@@ -277,6 +281,9 @@ const fieldCases: ReadonlyArray<
     { kind: 'Scatter', xField: 'revenue', yFields: ['cost'], pathField: 'revenue' },
     'revenue',
   ],
+  // Phase 2843 — the layout members.
+  ['orientation', { orientation: 'Horizontal' }, 'Horizontal'],
+  ['facetField', { facetField: 'quarter' }, 'quarter'],
 ];
 
 describe('the node → lowering bridge threads every declared chart field', () => {
@@ -378,6 +385,7 @@ describe('the threaded fields reach the drawing with their declared meaning', ()
       xField: 'day',
       yFields: ['sessions'],
       stacked: false,
+      orientation: 'Vertical',
     };
     // A temporal axis draws its own calendar tick format; a category band axis
     // labels itself with the raw ISO cell strings.
