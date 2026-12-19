@@ -14,6 +14,9 @@ export default defineConfig({
     // consumer's bundler leaves them out of a page that never sets `debug`.
     'src/debug.ts',
     'src/relay.ts',
+    // Phase 3221 — the declared narrow-screen column rules, React-free, so a
+    // page that only explains the collapse does not load the renderer.
+    'src/narrowColumnRules.ts',
   ],
   format: ['esm', 'cjs'],
   dts: true,
