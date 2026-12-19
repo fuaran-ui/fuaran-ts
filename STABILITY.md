@@ -3421,6 +3421,42 @@ titles, the pie, and the accessible summary), composed in that order. The lowere
   - **A callout draws a declared appearance once**, on the callout box: Plain drops the tint, Outline draws a 1px tone frame with the start stripe kept, Solid fills the box. Its wrapper no longer draws a second frame.
   - **The four `.fuaran-card` weight and emphasis selectors are removed**; no renderer emits the class `fuaran-card`, so they matched nothing.
 
+### Unreleased — `@fuaran-ui/schema` 0.31.0, `@fuaran-ui/charts` 0.18.0 and `@fuaran-ui/conformance` 0.30.11 — a horizontal Bar and facets under shared scales (Phase 2843, D86)
+
+- **`@fuaran-ui/schema` (`0.30.1` → `0.31.0`, minor: breaking for a TypeScript literal author).** The structural layer
+  is regenerated from `idl.json`. `ChartSpec` gains `orientation` (the existing `Orientation`; an omit-default member
+  that defaults to `Vertical` and is omitted there on the wire) and `facetField` (optional). As an omit-default member,
+  `orientation` is REQUIRED in the full `ChartSpec<TMsg>` type, the way `stacked` is: a literal that builds a full
+  spec must now state `orientation: 'Vertical'`. A spec authored through `withDefaults` is unaffected. Every
+  pre-2843 wire tree decodes and encodes byte-identically.
+- **`@fuaran-ui/charts` (`0.17.2` → `0.18.0`, additive).** `ChartLowerSpec` gains `orientation?` and `facetField?`. New
+  exports: `horizontalApplies`, `facetApplies`, `facetKeysOf` and `MAX_FACETS` (12). The lowering follows
+  `WIRE_FORMAT.md` §3.6.43, as the reference host does:
+  - A `Bar` declaring `Horizontal` on a category axis draws its categories down the left and its values along the
+    bottom, so a ranked bar list reads top to bottom. Its event markers and range bands are not drawn (`FUARAN207`).
+  - A `facetField` on a Bar, Line, Area or Scatter draws one panel per distinct value, in a near-square grid, under
+    the whole chart's value scale and, on a continuous x, its x scale. A chart with more than 12 panels is drawn as
+    the refusal and offers no table, never a truncated grid. A panel's mark ids carry its facet key after their first
+    part (`series|facet|category`).
+  - The table model gains the facet column after the x column.
+  - The summary gains `Bars drawn horizontally` and `In k panels by <field>`.
+  - On a kind that does not read it, each member is neutralised.
+    `packages/charts/test/chart-lowering.test.ts` certifies the eleven `chart-lowering/layout/` vectors byte for byte
+    against the F# reference. No earlier golden moves.
+- **`@fuaran-ui/conformance` (`0.30.10` → `0.30.11`, patch).** The bundled corpus snapshot and `corpus/schema.json`
+  are re-synced to the corpus commit that adds the vectors and the two members. The capability manifest declares
+  `Kind.Chart.orientation` and `Kind.Chart.facetField`.
+- **`@fuaran-ui/ops` (`0.35.1` → `0.35.2`), release-consistency patch, no source change.** Its codec reads and writes
+  both members through the generic record codec over the regenerated IDL. Its round-trip arbitrary now draws them.
+- **Release-consistency patches, no source change:** `@fuaran-ui/ai-tools` 0.14.6, `@fuaran-ui/client` 0.13.6,
+  `@fuaran-ui/mcp` 0.14.9, `@fuaran-ui/op-stream` 0.12.5, `@fuaran-ui/react` 0.13.6, `@fuaran-ui/renderer-server`
+  0.28.4, `@fuaran-ui/theme-manifest` 0.13.5 and `@fuaran-ui/ui` 0.30.2. Each depends on `@fuaran-ui/schema` (and
+  `renderer-server` on `@fuaran-ui/charts`) through `workspace:^`. The ranges the tag published exclude the new
+  minors, so the next pack writes the new ranges. The starter template pins `@fuaran-ui/schema` `^0.31.0` and
+  `@fuaran-ui/ui` `^0.30.2`.
+- `@fuaran-ui/renderer`'s bridge threads both members. The orientation crosses only off its default. This rides the
+  untagged `0.32.1`.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.
