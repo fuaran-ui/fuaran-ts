@@ -66,6 +66,11 @@
       "import": "./dist/relay.js",
       "require": "./dist/relay.cjs"
     },
+    "./narrow-column-rules": {
+      "types": "./dist/narrowColumnRules.d.ts",
+      "import": "./dist/narrowColumnRules.js",
+      "require": "./dist/narrowColumnRules.cjs"
+    },
     "./css": "./css/fuaran.css",
     "./css/mechanics": "./css/fuaran-mechanics.css",
     "./css/fuaran-mechanics.css": "./css/fuaran-mechanics.css"

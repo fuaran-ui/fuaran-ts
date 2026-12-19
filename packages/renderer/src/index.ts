@@ -331,6 +331,7 @@ export {
 export { deterministicCorrelationId } from './render/core.js';
 // Phase 3221 — the reference stylesheet's narrow-screen column rules, declared
 // as data, so a page that explains the collapse need not match selector text.
+// Also at the React-free `@fuaran-ui/renderer/narrow-column-rules` subpath.
 export {
   narrowColumnRules,
   type NarrowColumnLayout,

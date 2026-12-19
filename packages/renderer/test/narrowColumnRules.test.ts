@@ -26,7 +26,8 @@ import { describe, expect, it } from 'vitest';
 
 import { narrowColumnRules, type NarrowColumnRule } from '../src/index.js';
 
-const cssDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'css');
+const packageDir = join(dirname(fileURLToPath(import.meta.url)), '..');
+const cssDir = join(packageDir, 'css');
 const sheets = ['fuaran.css', 'fuaran-mechanics.css'] as const;
 
 interface SheetDeclaration {
@@ -150,6 +151,18 @@ describe('narrowColumnRules (Phase 3221)', () => {
       });
     });
   }
+
+  it('is published React-free at the narrow-column-rules subpath, the same rows as the root', async () => {
+    const pkg = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8'));
+    expect(pkg.exports['./narrow-column-rules'].import).toBe('./dist/narrowColumnRules.js');
+    expect(readFileSync(join(packageDir, 'tsup.config.ts'), 'utf8')).toContain(
+      "'src/narrowColumnRules.ts'",
+    );
+    const source = readFileSync(join(packageDir, 'src', 'narrowColumnRules.ts'), 'utf8');
+    expect(source).not.toMatch(/^\s*import\s/m);
+    const subpath = await import('../src/narrowColumnRules.js');
+    expect(subpath.narrowColumnRules).toBe(narrowColumnRules);
+  });
 
   it("agrees with each row's own value and condition", () => {
     for (const row of narrowColumnRules) {
