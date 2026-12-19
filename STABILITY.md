@@ -3421,6 +3421,11 @@ titles, the pie, and the accessible summary), composed in that order. The lowere
   - **A callout draws a declared appearance once**, on the callout box: Plain drops the tint, Outline draws a 1px tone frame with the start stripe kept, Solid fills the box. Its wrapper no longer draws a second frame.
   - **The four `.fuaran-card` weight and emphasis selectors are removed**; no renderer emits the class `fuaran-card`, so they matched nothing.
 
+### Unreleased — `@fuaran-ui/renderer@0.33.0` the narrow-screen column rules, declared as data (Phase 3221)
+
+- **`@fuaran-ui/renderer` (`0.32.1` → `0.33.0`, additive: a new export).** `narrowColumnRules` (with the types `NarrowColumnRule` and `NarrowColumnLayout`) states, in stylesheet order, the four rules by which the packaged sheets reduce a column count below 768px and 640px: for each, the layout (`grid` or `masonry`), the media condition, its `maxWidth` in px, the property and value it sets (always `!important`), the columns it lays out, and `fromCount`, the smallest authored count it acts on. A grid whose `templateColumns` was declared is never reduced. A page that explains or previews the collapse reads these facts instead of matching the sheet's selectors, which are free to change. The rows are frozen. No stylesheet, markup, class or existing export changes. Pinned by `test/narrowColumnRules.test.ts`, which holds the declaration and both sheets together in both directions: every `!important` declaration under a `max-width` condition in either sheet is a row, every row is a rule in both sheets in the declared order, and each row's `fromCount` is what its selectors match over the classes every host emits.
+- **`@fuaran-ui/client`, `@fuaran-ui/react` (`0.13.5` → `0.13.6`) and `@fuaran-ui/renderer-server` (`0.28.3` → `0.28.4`), release-consistency patches, no source change.** Each peer-depends on `@fuaran-ui/renderer` through `workspace:^`; the published `^0.32.0` range excludes `0.33.0`, so each advances and the next pack writes `^0.33.0`. The `ts-starter` template's renderer pin moves to `^0.33.0` with it.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.
