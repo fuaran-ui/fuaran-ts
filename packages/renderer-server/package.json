@@ -39,7 +39,8 @@
     "build": "tsup",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
-    "lint": "tsc --noEmit -p tsconfig.test.json"
+    "lint": "tsc --noEmit -p tsconfig.test.json",
+    "bench": "node --expose-gc bench/ssr.bench.mjs"
   },
   "peerDependencies": {
     "@fuaran-ui/charts": "workspace:^",

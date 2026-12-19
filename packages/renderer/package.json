@@ -85,7 +85,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
     "lint": "tsc --noEmit -p tsconfig.test.json",
-    "build:standalone": "tsup --config tsup.standalone.config.ts"
+    "build:standalone": "tsup --config tsup.standalone.config.ts",
+    "bench": "node bench/render.bench.mjs"
   },
   "dependencies": {
     "katex": "^0.16.11"
@@ -111,6 +112,7 @@
     "@types/react-dom": "^19.0.0",
     "axe-core": "^4.10.2",
     "jsdom": "^25.0.1",
+    "playwright-core": "1.60.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "@fuaran-ui/telemetry": "workspace:*"
