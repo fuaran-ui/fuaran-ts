@@ -358,6 +358,29 @@ body {
   margin: var(--fuaran-space-xs, 4px) 0 0;
 }
 
+/* A chart drawn in both layouts shows the one that fits its container. 480px
+   is the chart lowering's one compact threshold: a container narrower than it
+   shows the compact drawing, a wider one the wide drawing, and a browser without
+   container queries the wide drawing, which is the fallback. A layout mechanic
+   rather than a look, so a replaced skin keeps it. */
+.fuaran-chart-layouts {
+  container: fuaran-chart / inline-size;
+}
+
+.fuaran-chart-layout-compact {
+  display: none;
+}
+
+@container fuaran-chart (width < 480px) {
+  .fuaran-chart-layout-wide {
+    display: none;
+  }
+
+  .fuaran-chart-layout-compact {
+    display: block;
+  }
+}
+
 .fuaran-refresh-host {
   position: relative;
 }

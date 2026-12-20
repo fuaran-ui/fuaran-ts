@@ -3462,6 +3462,17 @@ titles, the pie, and the accessible summary), composed in that order. The lowere
 - **`@fuaran-ui/renderer` (`0.32.1` → `0.33.0`, additive: a new export).** `narrowColumnRules` (with the types `NarrowColumnRule` and `NarrowColumnLayout`) states, in stylesheet order, the four rules by which the packaged sheets reduce a column count below 768px and 640px: for each, the layout (`grid` or `masonry`), the media condition, its `maxWidth` in px, the property and value it sets (always `!important`), the columns it lays out, and `fromCount`, the smallest authored count it acts on. A grid whose `templateColumns` was declared is never reduced. A page that explains or previews the collapse reads these facts instead of matching the sheet's selectors, which are free to change. The rows are frozen. Exported from the root and, React-free, from the new `@fuaran-ui/renderer/narrow-column-rules` subpath, so such a page does not load the renderer. No stylesheet, markup, class or existing export changes. Pinned by `test/narrowColumnRules.test.ts`, which holds the declaration and both sheets together in both directions: every `!important` declaration under a `max-width` condition in either sheet is a row, every row is a rule in both sheets in the declared order, and each row's `fromCount` is what its selectors match over the classes every host emits.
 - **`@fuaran-ui/client`, `@fuaran-ui/react` (`0.13.6`) and `@fuaran-ui/renderer-server` (`0.28.4`), release-consistency, no source change.** Each peer-depends on `@fuaran-ui/renderer` through `workspace:^`; the published `^0.32.0` range excludes `0.33.0`, so the next pack writes `^0.33.0`. Each rides the untagged patch Phase 2843 opened above; none advances again. The `ts-starter` template's renderer pin moves to `^0.33.0` with it. Renderer `0.33.0` also carries the chart bridge change Phase 2843 recorded as riding `0.32.1`.
 
+### Unreleased — `@fuaran-ui/renderer@0.33.1` the packaged stylesheet switches a chart's two layouts by its container's width (Phase 2777)
+
+- **`@fuaran-ui/renderer` (`0.33.0` → `0.33.1`, patch: the shipped stylesheets only).** `css/fuaran.css` and
+  `css/fuaran-mechanics.css` are regenerated from the canonical sheet, which gains three rules and a container query:
+  a `fuaran-chart-layouts` element is a named inline-size container, its `fuaran-chart-layout-compact` drawing is
+  hidden, and below 480px (`@container fuaran-chart (width < 480px)`) the `fuaran-chart-layout-wide` drawing is
+  hidden and the compact one shown. The reference host's server renderer emits that markup for a chart drawn in both
+  of its layouts (`fuaran-dotnet` D87); this tier emits none of the three classes yet, so no page rendered here
+  changes. The stylesheet's vocabulary fingerprint moves to `fv1:c57a89d90c543ff7`. No markup, class this tier emits
+  or exported type changes. Every sibling's `^0.33.0` range already admits it, so none advances.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.
