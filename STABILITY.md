@@ -3483,6 +3483,33 @@ titles, the pie, and the accessible summary), composed in that order. The lowere
   changes. The stylesheet's vocabulary fingerprint moves to `fv1:c57a89d90c543ff7`. No markup, class this tier emits
   or exported type changes. Every sibling's `^0.33.0` range already admits it, so none advances; the `ts-starter` template's renderer pin moves to `^0.33.1`, as the starter-pin check requires.
 
+### Unreleased — `@fuaran-ui/schema` 0.32.0 and `@fuaran-ui/renderer-server` 0.29.0 — get the data: a chart's values as a file, and a server page that can export (Phase 2768)
+
+- **`@fuaran-ui/schema` (`0.31.0` → `0.32.0`, minor: breaking for a TypeScript literal author).** The structural layer
+  is regenerated from `idl.json`. `ChartSpec` gains `exportable`, the grid's member (an omit-default `boolean`,
+  omitted at `false` on the wire). As an omit-default member it is REQUIRED in the full `ChartSpec<TMsg>` type, as
+  `stacked` and `orientation` are: a literal that builds a full spec must now state `exportable: false`. A spec
+  authored through `withDefaults` is unaffected. Every pre-2768 wire tree decodes and encodes byte-identically.
+- **`@fuaran-ui/renderer-server` (`0.28.4` → `0.29.0`, minor).** A grid (static or bound) or a lowered chart declaring
+  `exportable` is followed by a no-script export link: an anchor whose `href` is the CSV file as a percent-encoded
+  `data:text/csv;charset=utf-8,` URL and whose `download` is `<node id>.csv`, up to 262,144 UTF-8 bytes of file
+  (`WIRE_FORMAT.md` §3.6.45). It takes the place of the inert button an exportable static grid drew, with the same
+  class, accessible name and position. A chart exports its data table's columns and every plotted row in drawing
+  order, as canonical values; a grid the text the reader sees. `RenderToHtmlOptions.readerExport` (`'Allow'` by
+  default, or `'Refuse'`) lets a host refuse: no control and no inline data. The markup is the reference server
+  renderer's, byte for byte. The server's own copy of the row-field projection is gone; it reads the renderer's.
+- **`@fuaran-ui/renderer` rides the untagged `0.33.1`** (additive): the file serialiser `readerExport.ts`
+  (`chartRecords`, `gridRecords`, `canonicalCell`, `csvDocument`, `csvDataUrl`, `inlineHref`, `exportFilename`,
+  `exportLabel`, `exportOffered`, `INLINE_BYTE_LIMIT`, `utf8Length` and the grammar under them), the row-field
+  projection (`projectRowFieldValue`, `projectRowFieldString`), and an optional `sortedRows` on `ChartLowering`.
+  The client control is not drawn by this tier yet.
+- **`@fuaran-ui/charts` rides the untagged `0.18.1`** (additive): `sortedRows` is exported, the rows in drawing order.
+- The bundled corpus snapshot is re-synced and the capability manifest declares `Kind.Chart.exportable`.
+- **Release consistency not advanced here:** `@fuaran-ui/ai-tools`, `@fuaran-ui/client`, `@fuaran-ui/mcp`,
+  `@fuaran-ui/react` and `@fuaran-ui/theme-manifest` publish ranges on `@fuaran-ui/schema` `^0.31.0` (and `mcp` on
+  `@fuaran-ui/renderer-server` `^0.28.4`) that exclude the new minors, and the starter template pins
+  `@fuaran-ui/schema` `^0.31.0`; each needs its release-consistency step before the next tag.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.

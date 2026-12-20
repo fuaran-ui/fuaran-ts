@@ -34,7 +34,15 @@
 
 export { textFitsBox } from './textMetrics.js';
 export { type ChartAxisUnitMode } from './numberFormat.js';
-export { type ChartLowerSpec, type ChartLowerStyle, type ChartRow, isLowered } from './spec.js';
+export {
+  type ChartLowerSpec,
+  type ChartLowerStyle,
+  type ChartRow,
+  isLowered,
+  // Phase 2768 — the rows in drawing order, which a chart's export file is
+  // written in; one definition with the marks.
+  sortedRows,
+} from './spec.js';
 export { lower, lowerNode } from './lower.js';
 export { type ChartTable, TABLE_ROW_LIMIT, tableModel } from './table.js';
 export { lowerSparklineNode, tryLowerSparkline } from './sparkline.js';

@@ -78,7 +78,6 @@ import {
   cardVerdictMarker,
   controlValueDefaults,
   describeFromCard,
-  isDecimalCell,
 } from '@fuaran-ui/schema';
 
 import {
@@ -163,6 +162,18 @@ import {
   namespaceNode,
   type PresentedWindow,
   registeredCharts,
+  // Phase 2768 — the reader's copy of the data, and the row projection it reads.
+  type ExportRecords,
+  type ReaderExportPolicy,
+  chartRecords,
+  csvDocument,
+  exportFilename,
+  exportLabel,
+  exportOffered,
+  gridRecords,
+  inlineHref,
+  projectRowFieldString,
+  projectRowFieldValue,
   windowRowCount,
   windowRowIndex,
   decodeFieldDateRange,
@@ -290,6 +301,8 @@ interface ServerContext {
   readonly styles: StyleCollector;
   /** Phase 2804 — whether a lowered chart offers its data table; absent is `'Offer'`. */
   readonly chartTable?: ChartTablePolicy;
+  /** Phase 2768 — whether a declared `exportable` is honoured; absent is `'Allow'`. */
+  readonly readerExport?: ReaderExportPolicy;
 }
 
 /**
@@ -2928,7 +2941,7 @@ const renderVis = (
             gridPrintBreakClasses(vis.spec.keepRowsTogether, vis.spec.repeatHeader),
             vis.spec.columns,
             staticSelectedKey(ctx, nodeId, vis.spec.columns, vis.spec.rowKeyField),
-            vis.spec.exportable,
+            exportOffered(ctx.readerExport, vis.spec.exportable) ? nodeId : undefined,
           )
         : renderGrid(ctx, nodeId, state, vis.spec);
     case 'Chart':
@@ -2988,7 +3001,36 @@ const unresolvedGridReason = (
   return 'the source does not resolve on the server';
 };
 
+// Phase 2768 — a bound grid declaring `exportable`, under a policy that honours
+// it, is followed by its no-script link: the resolved rows in the effective sort
+// under the header row the field metadata fills, a host-paged source's one page
+// named as such.
 const renderGrid = (
+  ctx: ServerContext,
+  nodeId: string,
+  state: StateBehaviour<unknown>,
+  declared: Extract<VisKind<unknown>, { kind: 'Grid' }>['spec'],
+): string => {
+  const grid = renderGridBody(ctx, nodeId, state, declared);
+  if (!exportOffered(ctx.readerExport, declared.exportable)) return grid;
+  const { resolution, fields } = resolveRowsWithFields(ctx.sources, declared.source);
+  if (resolution.kind !== 'Resolved') return grid;
+  const spec = withColumnHeaders(fields, declared);
+  const sorted = sortRowsByDescriptor(
+    spec.columns,
+    effectiveSortDescriptor(spec.sortStateKey, spec.defaultSort, ctx.sources),
+    asArray<unknown>(resolution.value),
+  );
+  const hostPages = gridPage(ctx.sources, spec, sorted.length)?.hostPages ?? false;
+  return withExportLink(
+    nodeId,
+    exportLabel(hostPages, sorted.length),
+    gridRecords(ctx.sources.locale ?? '', spec.columns, sorted),
+    grid,
+  );
+};
+
+const renderGridBody = (
   ctx: ServerContext,
   nodeId: string,
   state: StateBehaviour<unknown>,
@@ -3282,38 +3324,9 @@ const sortRowsByDescriptor = (
   return keyed.map(([, r]) => r);
 };
 
-// Phase 425 — the row-field projection contract (parity-locked with the client
-// renderers): read a named property off a row object and coerce to CellValue.
-const projectRowFieldValue = (row: unknown, field: string): CellValue => {
-  if (row === null || typeof row !== 'object') return { kind: 'Empty' };
-  const v = (row as Record<string, unknown>)[field];
-  if (v === null || v === undefined) return { kind: 'Empty' };
-  // Phase 2006 — the typed path put an exact decimal there; a bare string stays Text, never guessed at.
-  if (isDecimalCell(v)) return { kind: 'Decimal', value: v.text };
-  if (typeof v === 'string') return { kind: 'Text', value: v };
-  if (typeof v === 'boolean') return { kind: 'Bool', value: v };
-  if (typeof v === 'number') return { kind: 'Numeric', value: v };
-  return { kind: 'Empty' };
-};
-
-// Phase 427 — the row-key floor (parity-locked with the client renderers).
-const projectRowFieldString = (row: unknown, field: string): string => {
-  const v = projectRowFieldValue(row, field);
-  switch (v.kind) {
-    case 'Text':
-      return v.value;
-    case 'Numeric':
-      return String(v.value);
-    case 'Bool':
-      return v.value ? 'true' : 'false';
-    case 'Date':
-      return v.value.toISOString();
-    case 'Decimal':
-      return v.value;
-    case 'Empty':
-      return '';
-  }
-};
+// Phase 425 / 427 — the row-field projection contract is the client renderer's
+// one copy (`projectRowFieldValue` / `projectRowFieldString`), which the export
+// file reads cells through too (Phase 2768).
 
 // Phase 750 — lower a `TonedPill` for one row (parity-locked with the client renderer's
 // `tonedPillOf` and F# `BindingResolver.tonedPillOf`): the named field's text IS the
@@ -3466,13 +3479,29 @@ const renderChart = (
     // client tier emits (`@fuaran-ui/renderer`'s `chartTable.ts`), and the
     // reference server renderer's byte for byte. `Off` never computes it.
     const table = chartTableOf(ctx.chartTable, charts.tableModel, lowerSpec, chartRows);
-    return table === null
-      ? el('div', [], svg)
-      : el(
-          'div',
-          [['class', CHART_TABLE_HOST_CLASS]],
-          chartTableHostInnerHtml(ctx.sources, nodeId, svg, table),
-        );
+    const drawing =
+      table === null
+        ? el('div', [], svg)
+        : el(
+            'div',
+            [['class', CHART_TABLE_HOST_CLASS]],
+            chartTableHostInnerHtml(ctx.sources, nodeId, svg, table),
+          );
+    // Phase 2768 — a declared `exportable`, under a policy that honours it, is
+    // the no-script link to the plotted values (canonical, in drawing order); a
+    // chart with no data table, or a charts module without the two functions,
+    // offers none.
+    if (
+      !exportOffered(ctx.readerExport, spec.exportable) ||
+      charts.tableModel === undefined ||
+      charts.sortedRows === undefined
+    )
+      return drawing;
+    const model = charts.tableModel(lowerSpec, chartRows);
+    const file = chartRecords(lowerSpec, model, charts.sortedRows(lowerSpec, chartRows));
+    return model === null || file === null
+      ? drawing
+      : withExportLink(nodeId, exportLabel(false, model.rowCount), file, drawing);
   }
 
   const rowCount = rows.length;
@@ -3556,9 +3585,9 @@ const renderTable = (
   // Phase 2474 — a selectable table's key position and the selection's key
   // (`staticSelectedKey`); the matching row is marked selected.
   selected: { readonly keyAt: number; readonly key: string } | undefined = undefined,
-  // Phase 2290 / 2384 R10 — an exportable static grid wraps its table with an
-  // inert Export CSV button.
-  exportable = false,
+  // Phase 2768 — an exportable static grid, under a policy that honours it, is
+  // followed by its no-script export link; this is the grid's node id then.
+  exportFrom: string | undefined = undefined,
 ): string => {
   const headerCells = spec.headers
     .map((h) => textEl('th', [['class', 'fuaran-table-header']], renderText(ctx.sources, h)))
@@ -3612,20 +3641,44 @@ const renderTable = (
     attrs.push(['data-fuaran-sort-direction', spec.defaultSort.direction]);
   }
   const table = el('table', attrs, head + body);
-  if (!exportable) return table;
-  const n = spec.rows.length;
-  const exportLabel = n === 1 ? 'Export 1 row as CSV' : `Export ${n} rows as CSV`;
-  const exportBtn = textEl(
-    'button',
+  if (exportFrom === undefined) return table;
+  return withExportLink(
+    exportFrom,
+    exportLabel(false, spec.rows.length),
+    [
+      spec.headers.map((h) => renderText(ctx.sources, h)),
+      spec.rows.map((row) => row.map((cell) => renderText(ctx.sources, cell))),
+    ],
+    table,
+  );
+};
+
+// Phase 2768 — the no-script export control: an anchor whose `href` is the file
+// itself (renderer-minted and percent-encoded, never an authored URL) and whose
+// `download` is the file name, in the place and under the name the client's
+// button takes. Above `INLINE_BYTE_LIMIT` bytes of file the markup is `inner`
+// alone. Byte-identical with the reference server renderer's
+// `GridExport.withInlineLink`.
+const withExportLink = (
+  nodeId: string,
+  label: string,
+  [headers, rows]: ExportRecords,
+  inner: string,
+): string => {
+  const href = inlineHref(csvDocument(headers, rows));
+  if (href === null) return inner;
+  const link = textEl(
+    'a',
     [
       ['class', 'fuaran-grid-export'],
-      ['type', 'button'],
-      ['aria-label', exportLabel],
-      ['title', exportLabel],
+      ['href', href],
+      ['download', exportFilename(nodeId)],
+      ['aria-label', label],
+      ['title', label],
     ],
     'Export CSV',
   );
-  return el('div', [['class', 'fuaran-grid-exportable']], table + exportBtn);
+  return el('div', [['class', 'fuaran-grid-exportable']], inner + link);
 };
 
 const renderMap = (
@@ -3840,6 +3893,15 @@ export interface RenderToHtmlOptions {
    * as before, for a host that supplies its own alternative.
    */
   readonly chartTable?: ChartTablePolicy;
+  /**
+   * Phase 2768 — whether a grid or chart declaring `exportable` gives the reader
+   * its data: a no-script link after it carrying the CSV file inline, up to
+   * `INLINE_BYTE_LIMIT` bytes.
+   *
+   * **Omitting it means `'Allow'`.** `'Refuse'` draws no control and writes no
+   * inline data, whatever the document declares.
+   */
+  readonly readerExport?: ReaderExportPolicy;
 }
 
 /**
@@ -3883,6 +3945,7 @@ export const renderToHtml = <TMsg>(tree: Node<TMsg>, options: RenderToHtmlOption
     csp: options.csp ?? permissiveCsp,
     styles: new StyleCollector(),
     ...(options.chartTable !== undefined ? { chartTable: options.chartTable } : {}),
+    ...(options.readerExport !== undefined ? { readerExport: options.readerExport } : {}),
   };
   const body = renderNode(ctx, node);
   // The collector filled during the walk, so the element can only be built

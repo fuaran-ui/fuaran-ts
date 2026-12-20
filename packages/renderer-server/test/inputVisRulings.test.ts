@@ -203,7 +203,9 @@ describe('Phase 2384 — R7 & R9 Filters (data-filter-name, data-filter-value, s
 });
 
 describe('Phase 2384 — R10, R11, R12 Visualisation markup', () => {
-  it('R10 — exportable static DataGrid serves fuaran-grid-exportable and inert Export CSV button', () => {
+  // Phase 2768 — the no-script link took the inert button's place: the same
+  // class, name and position, carrying the file inline.
+  it('R10 — exportable static DataGrid serves fuaran-grid-exportable and its no-script export link', () => {
     const gridNode: Node<never> = {
       id: nodeId('static-export'),
       kind: {
@@ -232,7 +234,7 @@ describe('Phase 2384 — R10, R11, R12 Visualisation markup', () => {
     const html = renderToHtml(gridNode);
     expect(html).toContain('<div class="fuaran-grid-exportable"><table class="fuaran-table">');
     expect(html).toContain(
-      '</table><button class="fuaran-grid-export" type="button" aria-label="Export 2 rows as CSV" title="Export 2 rows as CSV">Export CSV</button></div>',
+      '</table><a class="fuaran-grid-export" href="data:text/csv;charset=utf-8,%EF%BB%BFName%0D%0AAlice%0D%0ABob" download="static-export.csv" aria-label="Export 2 rows as CSV" title="Export 2 rows as CSV">Export CSV</a></div>',
     );
   });
 

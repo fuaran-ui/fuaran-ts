@@ -304,6 +304,30 @@ export {
   chartTableId,
   chartTableOf,
 } from './chartTable.js';
+// Phase 2768 — the reader's copy of a grid's or a chart's data: the file both
+// tiers write (the server renderer carries it inline in its no-script link) and
+// the row-field projection it reads cells through.
+export {
+  type ExportRecords,
+  INLINE_BYTE_LIMIT,
+  type ReaderExportPolicy,
+  WITHHELD_VALUE,
+  canonicalCell,
+  chartRecords,
+  csvDataUrl,
+  csvDocument,
+  escapeField,
+  exportFilename,
+  exportLabel,
+  exportOffered,
+  gridRecords,
+  inlineHref,
+  isPlainNumber,
+  neutraliseFormula,
+  serialise,
+  utf8Length,
+} from './readerExport.js';
+export { projectRowFieldString, projectRowFieldValue } from './rowCells.js';
 // Phase 1892 — the grid's row-window rule. Exported for the same reason: the
 // string server renderer slices a windowed grid from the seeded State through
 // the SAME functions, so the two surfaces cannot present different rows.

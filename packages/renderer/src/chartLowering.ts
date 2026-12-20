@@ -21,7 +21,13 @@
 //  The imports below are type-only and are erased from the built JavaScript.
 // ============================================================================
 
-import type { isLowered, lower, tableModel, tryLowerSparkline } from '@fuaran-ui/charts';
+import type {
+  isLowered,
+  lower,
+  sortedRows,
+  tableModel,
+  tryLowerSparkline,
+} from '@fuaran-ui/charts';
 
 /** The lowering functions the renderers call. The charts module satisfies it. */
 export interface ChartLowering {
@@ -31,6 +37,10 @@ export interface ChartLowering {
   /** Phase 2804 — a chart's data-table alternative. Optional, so a charts
    * module that predates it still registers: its charts offer no table. */
   readonly tableModel?: typeof tableModel;
+  /** Phase 2768 — the rows in drawing order, which a chart's export file is
+   * written in. Optional for the same reason: a charts module that predates it
+   * still registers, and its charts offer no export. */
+  readonly sortedRows?: typeof sortedRows;
 }
 
 let registered: ChartLowering | null = null;

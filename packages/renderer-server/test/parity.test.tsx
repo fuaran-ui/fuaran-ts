@@ -189,6 +189,22 @@ const DECLARED_TIER_DIVERGENCES: readonly {
   // Phase 2290 / 2384 R1 — the unwired-action cue on `Button` is a client-only
   // runtime decoration; SSR renders the button inert without `fuaran-button-unwired`.
   { token: 'fuaran-button-unwired', tier: 'client', why: 'Phase 2290 / 2384 R1' },
+  // Phase 2768 — an exportable bound grid's static floor carries its file in a
+  // no-script link (§3.6.45), the reference server renderer's markup byte for
+  // byte. This tier's CLIENT does not yet draw the grid's export control, which
+  // the reference client does: these two entries record that gap on the client,
+  // not a specified substitution, and they retire themselves the day the
+  // client draws the control (the class then appears on both tiers).
+  {
+    token: 'fuaran-grid-exportable',
+    tier: 'server',
+    why: 'WIRE_FORMAT.md §3.6.45 (client control pending)',
+  },
+  {
+    token: 'fuaran-grid-export',
+    tier: 'server',
+    why: 'WIRE_FORMAT.md §3.6.45 (client control pending)',
+  },
 ];
 
 const declaredFor = (tier: 'server' | 'client'): Set<string> =>
