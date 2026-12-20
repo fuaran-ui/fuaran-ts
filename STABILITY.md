@@ -3481,7 +3481,7 @@ titles, the pie, and the accessible summary), composed in that order. The lowere
   hidden and the compact one shown. The reference host's server renderer emits that markup for a chart drawn in both
   of its layouts (`fuaran-dotnet` D87); this tier emits none of the three classes yet, so no page rendered here
   changes. The stylesheet's vocabulary fingerprint moves to `fv1:c57a89d90c543ff7`. No markup, class this tier emits
-  or exported type changes. Every sibling's `^0.33.0` range already admits it, so none advances.
+  or exported type changes. Every sibling's `^0.33.0` range already admits it, so none advances; the `ts-starter` template's renderer pin moves to `^0.33.1`, as the starter-pin check requires.
 
 ## Re-confirmation gate before public exposure
 
