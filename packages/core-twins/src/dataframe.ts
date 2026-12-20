@@ -517,8 +517,20 @@ const quotientCell = (mode: DecimalRoundingMode, scale: number, a: Cell, b: Cell
   return dok(q === null ? NULL : { kind: 'Decimal', value: q });
 };
 
-/** Round half away from zero — host-independent (not banker's rounding). */
-const roundHalfAway = (x: number): number => (x >= 0 ? Math.floor(x + 0.5) : Math.ceil(x - 0.5));
+/**
+ * Round half away from zero — host-independent (not banker's rounding). The fraction is read
+ * EXACTLY, `x - floor x` (or `ceil x - x` below zero), and compared with one half, as the reference
+ * does (fuaran-core#623): `floor (x + 0.5)` rounded the sum first, so 0.49999999999999994 answered
+ * 1 and an odd whole float between 2^52 and 2^53 answered the next one up.
+ */
+const roundHalfAway = (x: number): number => {
+  if (x >= 0) {
+    const f = Math.floor(x);
+    return x - f >= 0.5 ? f + 1 : f + 0;
+  }
+  const c = Math.ceil(x);
+  return c - x >= 0.5 ? c - 1 : c;
+};
 
 // ─── Phase 2400: the power functions (the reference's D43) ───────────────────
 //
@@ -678,7 +690,10 @@ const applyScalar = (fn: string, args: readonly Cell[]): DR<Cell> => {
     case 'abs':
       return unary((c) =>
         c.kind === 'Int'
-          ? dok({ kind: 'Int', value: Math.abs(c.value) })
+          ? // fuaran-core#623: the magnitude of the least int32 is past the band, refused by name.
+            Math.abs(c.value) > 2147483647
+            ? derr(typeError('abs overflowed int32: ' + String(Math.abs(c.value))))
+            : dok({ kind: 'Int', value: Math.abs(c.value) })
           : c.kind === 'Float'
             ? dok({ kind: 'Float', value: Math.abs(c.value) })
             : c.kind === 'Decimal'
@@ -2632,9 +2647,15 @@ const evalWindow = (f: Frame, spec: WindowSpecLike): DR<Frame> => {
           const nums = window
             .map((c) => (c.kind === 'Decimal' ? decimalToFloat(c.value) : asNum(c)))
             .filter((n): n is number => n !== undefined);
-          return nums.length === 0
-            ? NULL
-            : { kind: 'Float', value: nums.reduce((a, x) => a + x, 0) / nums.length };
+          if (nums.length === 0) return NULL;
+          const sum = nums.reduce((a, x) => a + x, 0);
+          // fuaran-core#623: a window total that left the range while every value is finite is
+          // summed again at a quarter (exact for a normal value), divided, and scaled back by four.
+          const mean =
+            !Number.isFinite(sum) && !Number.isNaN(sum) && nums.every(Number.isFinite)
+              ? (nums.reduce((a, x) => a + x * 0.25, 0) / nums.length) * 4
+              : sum / nums.length;
+          return { kind: 'Float', value: mean };
         });
         break;
     }
