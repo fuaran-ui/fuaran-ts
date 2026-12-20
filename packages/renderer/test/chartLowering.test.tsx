@@ -39,6 +39,7 @@ const chartNode = (
         title: { kind: 'Literal', value: 'Revenue by quarter' },
         stacked: false,
         orientation: 'Vertical',
+        exportable: false,
       },
     },
   },
@@ -122,6 +123,9 @@ type BridgeDisposition =
 const BRIDGE_DISPOSITIONS: Record<keyof ChartSpec<never>, BridgeDisposition> = {
   source: 'not-a-lowering-input',
   onPointClick: 'not-a-lowering-input',
+  // Phase 2768 — the export declaration is the renderer's control, never the
+  // lowering's: the drawing is the same whether or not the reader may take it.
+  exportable: 'not-a-lowering-input',
   kind: 'threaded',
   xField: 'threaded',
   yFields: 'threaded',
@@ -171,6 +175,7 @@ const baseSpec: ChartSpec<never> = {
   yFields: ['revenue', 'cost'],
   stacked: false,
   orientation: 'Vertical',
+  exportable: false,
 };
 
 const nodeOf = (spec: ChartSpec<never>): Node<never> => ({
@@ -386,6 +391,7 @@ describe('the threaded fields reach the drawing with their declared meaning', ()
       yFields: ['sessions'],
       stacked: false,
       orientation: 'Vertical',
+      exportable: false,
     };
     // A temporal axis draws its own calendar tick format; a category band axis
     // labels itself with the raw ISO cell strings.

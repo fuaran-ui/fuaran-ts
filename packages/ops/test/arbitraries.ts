@@ -759,8 +759,9 @@ const visKindArb: fc.Arbitrary<VisKind<unknown>> = fc.oneof(
         stacked: boolArb,
         orientation: fc.constantFrom('Vertical', 'Horizontal'),
         facetField: nonEmptyStrArb,
+        exportable: boolArb,
       },
-      { requiredKeys: ['kind', 'xField', 'yFields', 'stacked', 'orientation'] },
+      { requiredKeys: ['kind', 'xField', 'yFields', 'stacked', 'orientation', 'exportable'] },
     )
     .map(
       (spec) =>

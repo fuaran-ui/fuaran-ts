@@ -51,6 +51,7 @@ const chartNode = (): Node<never> => ({
         yFields: ['revenue'],
         stacked: false,
         orientation: 'Vertical',
+        exportable: false,
       },
     },
   },

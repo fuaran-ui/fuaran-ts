@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = '7c4f93c600746b2f2ad9be3053d141d6fdf08f2b19d0cb49fe998cfe9a39ac0a';
+export const IDL_SHA256 = '0c215e544ca2db51bfcfaf9130105dcddc05121f27d8f033cf2c65d8191d8d58';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -742,6 +742,7 @@ export const KIND_FIELDS = {
       dflt: { $type: 'enum', case: 'Vertical' },
     },
     { name: 'facetField', opt: 'optional', type: T_str },
+    { name: 'exportable', opt: 'omitDefault', type: T_bool, dflt: { $type: 'bool', value: false } },
     { name: 'onPointClick', opt: 'optional', type: T_fn },
   ],
   CodeBlock: [
