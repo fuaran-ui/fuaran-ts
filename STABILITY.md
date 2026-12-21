@@ -3505,10 +3505,19 @@ titles, the pie, and the accessible summary), composed in that order. The lowere
   The client control is not drawn by this tier yet.
 - **`@fuaran-ui/charts` rides the untagged `0.18.1`** (additive): `sortedRows` is exported, the rows in drawing order.
 - The bundled corpus snapshot is re-synced and the capability manifest declares `Kind.Chart.exportable`.
-- **Release consistency not advanced here:** `@fuaran-ui/ai-tools`, `@fuaran-ui/client`, `@fuaran-ui/mcp`,
-  `@fuaran-ui/react` and `@fuaran-ui/theme-manifest` publish ranges on `@fuaran-ui/schema` `^0.31.0` (and `mcp` on
-  `@fuaran-ui/renderer-server` `^0.28.4`) that exclude the new minors, and the starter template pins
-  `@fuaran-ui/schema` `^0.31.0`; each needs its release-consistency step before the next tag.
+- **Release-consistency bumps beside it.** Five published packages carry ranges these two minors fall outside, and
+  `check-release-advances.mjs` names each. Each is a **patch**: nothing in the package changed, and its tarball
+  differs only in the regenerated `@fuaran-ui/*` ranges.
+
+  | Package                     | From → to        | Range it would have kept, excluding this set    |
+  | --------------------------- | ---------------- | ----------------------------------------------- |
+  | `@fuaran-ui/ai-tools`       | 0.14.6 → 0.14.7  | `schema` `^0.31.0`                              |
+  | `@fuaran-ui/client`         | 0.13.6 → 0.13.7  | `schema` `^0.31.0`                              |
+  | `@fuaran-ui/mcp`            | 0.14.9 → 0.14.10 | `schema` `^0.31.0`, `renderer-server` `^0.28.4` |
+  | `@fuaran-ui/react`          | 0.13.6 → 0.13.7  | `schema` `^0.31.0`                              |
+  | `@fuaran-ui/theme-manifest` | 0.13.5 → 0.13.6  | `schema` `^0.31.0`                              |
+
+  The `ts-starter` template's schema pin moves to `^0.32.0`, as the starter-pin check requires.
 
 ## Re-confirmation gate before public exposure
 
