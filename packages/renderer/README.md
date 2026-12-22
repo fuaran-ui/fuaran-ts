@@ -51,9 +51,10 @@ mark. It keeps the chart's accessible name, its data table, its clicks and its t
 <FuaranRenderer tree={tree} markSurface="SvgOnly" /> // never a canvas: this host styles the marks
 ```
 
-A canvas makes a large chart cheap, not legible. For a long ordered series, reduce the rows in the chart's pipeline
-first: `lttb` keeps the rows that carry a line's shape, and `envelopeBin` keeps the first, least, greatest and last row
-of each span, so no spike is lost. Past 10,000 rows a series is refused.
+A canvas makes a large chart cheap, not legible. For a long ordered series, reduce the rows before they reach the
+chart: the `lttb` rule keeps the rows that carry a line's shape, and `envelopeBin` keeps the first, least, greatest and
+last row of each span, so no spike is lost. Both are pipeline steps the wire declares and this package does not evaluate
+yet, so run them where the data is prepared. Past 10,000 rows a series is refused.
 
 A click on a mark runs the chart's `onPointClick` with the mark's row, or, for a chart without one, publishes the row
 through `runtime.setSelection` under the chart's node id.

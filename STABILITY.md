@@ -3577,8 +3577,9 @@ titles, the pie, and the accessible summary), composed in that order. The lowere
   - `ChartLowering` gains an optional `rowOfMarkId`; with a charts module that predates it, a click selects nothing.
 - **`@fuaran-ui/charts` rides the untagged `0.18.1`** (additive): `rowOfMarkId(spec, rows, markId)` answers the row a
   mark was drawn from, by the id in its `data-fuaran-mark`.
-- A canvas makes a large chart cheap, not legible. Reduce a long ordered series in the chart's own pipeline first, with
-  `lttb` to keep a line's shape or `envelopeBin` to keep every spike; past 10,000 rows the lowering refuses a series.
+- A canvas makes a large chart cheap, not legible. Reduce a long ordered series before it reaches the chart, by a
+  rule that keeps a line's shape (`lttb`) or every spike (`envelopeBin`); past 10,000 rows the lowering refuses a
+  series. Both are pipeline steps the wire declares and this tier does not evaluate yet, so reduce the rows upstream.
 
 ## Re-confirmation gate before public exposure
 
