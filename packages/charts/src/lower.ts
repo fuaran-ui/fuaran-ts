@@ -2433,7 +2433,6 @@ const dataLabels = (
   }
   return { dataLabelShapes };
 };
-type DataLabels = ReturnType<typeof dataLabels>;
 
 // Stage 11 (`legendAndTitles`) — the legend shapes and the title and subtitle.
 const legendAndTitles = (
@@ -2559,7 +2558,6 @@ const legendAndTitles = (
       : [];
   return { legend, titleShapes, subtitleShapes };
 };
-type LegendAndTitles = ReturnType<typeof legendAndTitles>;
 
 // Stage 12 (`pieMarks`) — the wedges, deferred: only the Pie arm calls them.
 const pieMarks = (
@@ -2676,7 +2674,6 @@ const pieMarks = (
   };
   return { pieShapes };
 };
-type PieMarks = ReturnType<typeof pieMarks>;
 
 // Stage 13 (`accessibleSummaryOf`) — the accessible description.
 const accessibleSummaryOf = (
