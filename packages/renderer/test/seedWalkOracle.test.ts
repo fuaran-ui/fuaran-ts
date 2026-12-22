@@ -103,6 +103,27 @@ const oracleSeeds = <TMsg>(tree: Node<TMsg>): Record<string, unknown> => {
   return seeds;
 };
 
+/**
+ * The seeds of the walk under test, with a range control's pair as the tuple its decoder
+ * holds: the walk seeds the object the control writes (Phase 3255), and the oracle holds it
+ * to account for WHICH bindings declare, not for how one declaration is spelt.
+ */
+const walkedSeeds = <TMsg>(tree: Node<TMsg>): Record<string, unknown> => {
+  const spelt = (v: unknown): unknown => {
+    for (const [first, last] of [
+      ['min', 'max'],
+      ['from', 'to'],
+    ] as const)
+      if (isPlainObject(v) && Object.keys(v).join() === `${first},${last}`)
+        return [v[first], v[last]];
+    return v;
+  };
+  return Object.assign(
+    Object.create(null) as Record<string, unknown>,
+    Object.fromEntries(Object.entries(collectStateSeeds(tree)).map(([k, v]) => [k, spelt(v)])),
+  );
+};
+
 // --- The fixtures -------------------------------------------------------------
 const nodesDir = join(wireCorpusRoot(), 'nodes');
 const corpusFiles = readdirSync(nodesDir)
@@ -239,7 +260,7 @@ describe('Phase 2074 — the narrowed seed walk yields the oracle walk’s seeds
 
   it.each(corpusFiles)('corpus node fixture %s', (file) => {
     const tree = decode(readFileSync(join(nodesDir, file), 'utf8'));
-    expect(collectStateSeeds(tree)).toEqual(oracleSeeds(tree));
+    expect(walkedSeeds(tree)).toEqual(oracleSeeds(tree));
   });
 
   it('every binding-beside-table-data fixture decodes (none is silently dropped)', () => {

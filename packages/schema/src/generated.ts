@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = 'af97b9d9519a07e9618694d2c6bc218008acef3662e645c2162751d9b7267248';
+export const IDL_SHA256 = '99e29b66b8f7da273ae8a3f6c454b92116c3be706ebf106cc1608622d1814bb6';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -1565,6 +1565,7 @@ export const RECORD_FIELDS = {
   TransformParam: [
     { name: 'from', opt: 'required', type: T_union_Binding_json },
     { name: 'name', opt: 'required', type: T_str },
+    { name: 'field', opt: 'optional', type: T_str },
   ],
   TreeItem: [
     {

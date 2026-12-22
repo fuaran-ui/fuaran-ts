@@ -471,11 +471,18 @@ export interface BindingContext {
 
 /**
  * One parameter of a `Binding.Transform` (Phase 424) — binds a `ColExpr.Param` `name` the pipeline
- * references to a scalar `from` binding source. Wire shape `{"from":<Binding>,"name":<string>}`.
+ * references to a scalar `from` binding source. Wire shape
+ * `{"field"?:<string>,"from":<Binding>,"name":<string>}`.
  */
 export interface TransformParam {
   readonly name: string;
   readonly from: Binding<unknown>;
+  /**
+   * Phase 3255 (D93) — the one member of the source's value this parameter takes, such as
+   * the `from` of a date range control's pair. A member's name, never a path. Absent takes
+   * the value itself; a value without the member leaves the parameter unset.
+   */
+  readonly field?: string;
 }
 
 export type Binding<T> =

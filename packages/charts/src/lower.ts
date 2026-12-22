@@ -18,7 +18,13 @@ import type {
   TextAnchor,
   TextSource,
 } from '@fuaran-ui/schema';
-import { chartNoWindow, chartOnlyLines, defaults, nodeId } from '@fuaran-ui/schema';
+import {
+  chartHasNumberAxis,
+  chartNoWindow,
+  chartOnlyLines,
+  defaults,
+  nodeId,
+} from '@fuaran-ui/schema';
 
 import {
   ANNOTATION_LABEL_FONT_SIZE,
@@ -869,7 +875,7 @@ const categoryAxis = (
   // first non-band x-scale arm). The domain is NOT zero-anchored — a scatter's
   // x range carries no baseline semantics (the y domain stays zero-anchored
   // with the other arms, deliberately: one shared y-domain rule).
-  const isNumericX = spec.kind === 'Scatter' || spec.kind === 'Histogram';
+  const isNumericX = chartHasNumberAxis(spec);
 
   // ── Temporal x-scale (Phase 882 — the SECOND non-band x-scale) ──
   //

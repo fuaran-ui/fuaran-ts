@@ -62,16 +62,82 @@ const both = <T>(
   return a === undefined || b === undefined ? undefined : [a, b];
 };
 
+/** One end of a pair a range control's slot holds: `undefined` where nobody has given it. */
+export type HeldEnds<T> = readonly [T | undefined, T | undefined];
+
+/**
+ * Phase 3255 (D93) — the ends a stored pair holds. A reader fills and empties a range
+ * control's two inputs one at a time, so either may be missing; a value that is no pair
+ * holds neither.
+ */
+const endsHeld =
+  <T>(first: string, last: string, decode: FieldDecoder<T>) =>
+  (stored: unknown): HeldEnds<T> => {
+    if (typeof stored !== 'object' || stored === null) return [undefined, undefined];
+    const held = stored as Readonly<Record<string, unknown>>;
+    const end = (member: string, k: number): T | undefined =>
+      Array.isArray(stored)
+        ? decode(stored[k])
+        : Object.hasOwn(held, member)
+          ? decode(held[member])
+          : undefined;
+    return [end(first, 0), end(last, 1)];
+  };
+
+/** The ends of a numeric pair (Range). */
+export const rangeHeld = endsHeld('min', 'max', (stored) => {
+  const v = decodeFieldNumber(stored);
+  return Number.isNaN(v) ? undefined : v;
+});
+
+/** The ends of a date pair (DateTimeRange); an empty text is no date. */
+export const dateRangeHeld = endsHeld(
+  'from',
+  'to',
+  (stored) => decodeFieldText(stored) || undefined,
+);
+
+const TIME = String.raw`\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?`;
+const SHOWN = {
+  Date: /^\d{4}-\d{2}-\d{2}$/,
+  Time: new RegExp(`^${TIME}$`),
+  DateTime: new RegExp(String.raw`^\d{4}-\d{2}-\d{2}T${TIME}$`),
+} as const;
+
+/** The ends of a date pair its control's inputs can show: an input is blank for text its
+ * `variant` does not take, such as an instant with a zone, or a day in a time control. */
+export const dateRangeShown = (
+  variant: keyof typeof SHOWN,
+  [from, to]: HeldEnds<string>,
+): HeldEnds<string> => {
+  const shown = (text: string | undefined): string | undefined =>
+    text !== undefined &&
+    SHOWN[variant].test(text) &&
+    !Number.isNaN(Date.parse(`${variant === 'Time' ? '2000-01-01T' : ''}${text}`))
+      ? text
+      : undefined;
+  return [shown(from), shown(to)];
+};
+
+/** The object a range control's slot is written as: the ends it has, by the wire's names. */
+export const pairWritten = <T extends string | number>(
+  [first, last]: readonly [string, string],
+  [a, b]: HeldEnds<T>,
+): Readonly<Record<string, T>> => ({
+  ...(a === undefined ? {} : { [first]: a }),
+  ...(b === undefined ? {} : { [last]: b }),
+});
+
 /**
  * A numeric pair (Range) as `[min, max]`: the canonical `{"max","min"}` object,
- * or the `[min, max]` array this renderer writes back.
+ * or a `[min, max]` array.
  */
 export const decodeFieldRange: FieldDecoder<readonly [number, number]> = (stored) =>
   both(pairOf(stored, 'min', 'max'), decodeFieldNumber);
 
 /**
  * A date pair (DateTimeRange) as `[from, to]`: the canonical `{"from","to"}`
- * object, or the `[from, to]` array this renderer writes back.
+ * object, or a `[from, to]` array.
  */
 export const decodeFieldDateRange: FieldDecoder<readonly [string, string]> = (stored) =>
   both(pairOf(stored, 'from', 'to'), decodeFieldText);

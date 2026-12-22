@@ -525,6 +525,8 @@ export {
   decodeFieldRange,
   decodeFieldText,
   decodeFieldTokens,
+  dateRangeHeld,
+  rangeHeld,
 } from './fieldValue.js';
 export {
   CODE_HIGHLIGHT_TIER,

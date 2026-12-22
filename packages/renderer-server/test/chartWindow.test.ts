@@ -43,7 +43,7 @@ describe('a chart whose window is in state (Phase 3128)', () => {
 
   it('is drawn over it', () => {
     const window = { from: '2026-01-02', to: '2026-01-04' };
-    const html = drawn({ 'win.from': window.from, 'win.to': window.to });
+    const html = drawn({ win: window });
     const picture = (drawing: ReturnType<ReturnType<typeof stage>['lower']>) =>
       drawingSvg({}, drawing).replace(/^<svg[^>]*>/, '');
     const { lower } = stage(SPEC, ROWS);
@@ -52,7 +52,7 @@ describe('a chart whose window is in state (Phase 3128)', () => {
   });
 
   it("is the client's first render of it", () => {
-    const state = { 'win.from': '2026-01-02', 'win.to': '2026-01-04' };
+    const state = { win: { from: '2026-01-02', to: '2026-01-04' } };
     const client = renderToString(
       createElement(FuaranRenderer, { tree: chart, sources: { state } }),
     );

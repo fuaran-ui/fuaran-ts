@@ -8,9 +8,8 @@
 //  `"true"` checked a checkbox, an object reached the input as
 //  `[object Object]`. Each case below is the F# reference renderer's answer for
 //  the same stored value: a value the field's payload cannot read is the
-//  control's empty default, and the pair kinds read the canonical
-//  `{min, max}` / `{from, to}` object as well as the `[a, b]` array this
-//  renderer writes back.
+//  control's empty default, and the pair kinds read each end of the canonical
+//  `{min, max}` / `{from, to}` object, or of an `[a, b]` array, on its own.
 // ============================================================================
 
 import { act } from 'react';
@@ -217,8 +216,10 @@ scalar('a DateTime field', { $type: 'DateTime', value: STATE, variant: 'Date' },
 scalar('a Range field', { $type: 'Range', value: STATE }, pairValues, [
   ['a [min, max] array', [2, 9], ['2', '9']],
   ['the canonical {min, max} object', { max: 9, min: 2 }, ['2', '9']],
-  ['an array holding a string', [2, 'x'], ['0', '0']],
-  ['a number', 5, ['0', '0']],
+  ['an object with one end', { min: 0 }, ['0', '']],
+  ['an emptied control', {}, ['', '']],
+  ['an array holding a string', [2, 'x'], ['2', '']],
+  ['a number', 5, ['', '']],
 ]);
 
 scalar(
@@ -232,7 +233,8 @@ scalar(
       { from: '2026-03-01', to: '2026-03-08' },
       ['2026-03-01', '2026-03-08'],
     ],
-    ['an array holding a number', ['2026-03-01', 5], ['', '']],
+    ['an object with one end', { to: '2026-03-08' }, ['', '2026-03-08']],
+    ['an array holding a number', ['2026-03-01', 5], ['2026-03-01', '']],
   ],
 );
 

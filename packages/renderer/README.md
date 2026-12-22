@@ -73,9 +73,11 @@ A document can also name two state slots, which the chart writes through `runtim
 - `brushStateKey`: the stretch selected, which a filter elsewhere in the document reads. A drag selects where this is
   declared, and Alt with a drag zooms.
 
-Both are written as `<key>.from` and `<key>.to`, with `<key>.values` naming the categories inside on a category axis and
-`<key>.yFrom` and `<key>.yTo` bounding a scatter's values. Clearing writes `null` to each. `showNavigator` draws the
-whole axis, small, under a chart that zooms. The server draws a window that is in its sources' state.
+Each is one object under its key, the one a range control keeps: `{ from, to }`, with `values` naming the categories
+inside on a category axis, or `{ min, max }` on a scatter or a histogram, with `yMin` and `yMax` bounding a scatter's
+selection. So a `DateTimeRange` or `Range` control given the same key moves the chart, and the chart moves it. A filter
+reads one end by its parameter's `field`. Clearing writes `null` to the key. `showNavigator` draws the whole axis, small,
+under a chart that zooms. The server draws a window that is in its sources' state.
 
 ## Custom-renderer registry
 

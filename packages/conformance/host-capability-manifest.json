@@ -109,6 +109,7 @@
     "style-observer": "covered",
     "teleport-decode": "covered",
     "teleport-reject": "covered",
+    "transform-params": "covered",
     "validate": "covered"
   },
   "tokens": [
@@ -975,6 +976,7 @@
     "TrackEntry.label",
     "TrackEntry.src",
     "TrackEntry.srcLang",
+    "TransformParam.field",
     "TransformParam.from",
     "TransformParam.name",
     "TreeItem.children",

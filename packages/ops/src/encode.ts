@@ -926,6 +926,7 @@ const binding = <T>(b: Binding<T>, staticEnc: (v: T) => string = objValue): stri
                 jArray(
                   b.params.map((p) =>
                     jObject([
+                      ...(p.field === undefined ? [] : [['field', str(p.field)] as const]),
                       ['from', binding(p.from)],
                       ['name', str(p.name)],
                     ]),
@@ -965,6 +966,7 @@ const binding = <T>(b: Binding<T>, staticEnc: (v: T) => string = objValue): stri
                 jArray(
                   b.params.map((p) =>
                     jObject([
+                      ...(p.field === undefined ? [] : [['field', str(p.field)] as const]),
                       ['from', binding(p.from)],
                       ['name', str(p.name)],
                     ]),

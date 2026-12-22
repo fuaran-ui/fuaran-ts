@@ -3495,8 +3495,20 @@ const decodeExprParams = (
         : andThen(name, () =>
             decodeBinding(w, `${ep}.from`, fromJ, untypedStatic, OPAQUE, bindingDepth),
           );
-    if (!name.ok || !from.ok) return failed(name, from);
-    return ok<TransformParam>({ name: name.value, from: from.value });
+    // Phase 3255 (D93) — the one member of the source's value the parameter takes.
+    const fieldJ = tryField(po.value, 'field');
+    const field =
+      fieldJ === undefined
+        ? ok(undefined)
+        : fieldJ.kind === 'JString' && fieldJ.value !== ''
+          ? ok(fieldJ.value)
+          : wrongType(`${ep}.field`, 'a non-empty member name');
+    if (!name.ok || !from.ok || !field.ok) return failed(name, from, field);
+    return ok<TransformParam>({
+      name: name.value,
+      from: from.value,
+      ...(field.value === undefined ? {} : { field: field.value }),
+    });
   });
 };
 
@@ -3534,8 +3546,9 @@ const decodeBindingBoolDefault: Decoder<Binding<unknown>> = (w, p, j) =>
 /**
  * Phase 2911 — the carried JSON of a `defaultValue` member the slot cannot read, or
  * `undefined` when it reads. The untyped reading accepts anything, but what it writes
- * back is a scalar or the `"<opaque>"` stand-in, so an object or an array there has no
- * reading either: it is carried, never replaced by the stand-in (§5, ruled 2026-11-30).
+ * back is a scalar or the `"<opaque>"` stand-in, so an object or an array there is read
+ * AND carried, never replaced by the stand-in (§5, ruled 2026-11-30); one the wire cannot
+ * write back, because it holds a null, has no reading.
  */
 const unreadableDefault = (
   w: Walk,
@@ -3549,11 +3562,11 @@ const unreadableDefault = (
 } => {
   const parsed = parseStatic(w, path, dv);
   const scalar = SCALAR_DEFAULT_KIND.get(parseStatic);
-  const unread =
-    !parsed.ok ||
-    (parseStatic === untypedStatic && (dv.kind === 'JObject' || dv.kind === 'JArray')) ||
-    (scalar !== undefined && dv.kind !== scalar);
-  return { parsed, unread, carried: unread ? carriedValue(dv) : undefined };
+  const structured =
+    parseStatic === untypedStatic && (dv.kind === 'JObject' || dv.kind === 'JArray');
+  const misread = !parsed.ok || (scalar !== undefined && dv.kind !== scalar);
+  const carried = structured || misread ? carriedValue(dv) : undefined;
+  return { parsed, unread: misread || (structured && carried === undefined), carried };
 };
 
 /**

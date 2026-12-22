@@ -6,7 +6,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { decodeNode, encodeNode } from '@fuaran-ui/ops';
-import { defaults, nodeId } from '@fuaran-ui/schema';
+import { type ChartKind, defaults, nodeId } from '@fuaran-ui/schema';
 import { describe, expect, it } from 'vitest';
 
 import type { ChartLowerSpec, ChartReadout, ChartRow, ChartView } from '../src/index.js';
@@ -39,7 +39,7 @@ const {
   valuesBetween,
   wheelSteps,
   widened,
-  windowWrites,
+  windowHeld,
   zoomSpan,
 } = chartExploration;
 
@@ -91,15 +91,10 @@ const facts = (readout: ChartReadout | undefined): unknown => {
   // The state the middle of the axis is written as.
   const first = Math.min(1, last);
   const span = [first, Math.max(first, last - 1)] as const;
-  const writes =
+  const held =
     last < 0
-      ? []
-      : windowWrites(
-          readout,
-          'w',
-          span,
-          valuesBetween(readout, span, [readout.y0, readout.y1])?.values,
-        );
+      ? undefined
+      : windowHeld(readout, span, valuesBetween(readout, span, [readout.y0, readout.y1])?.values);
   return {
     axis: readout.axis,
     box: [readout.x0, readout.y0, readout.x1, readout.y1],
@@ -124,7 +119,7 @@ const facts = (readout: ChartReadout | undefined): unknown => {
         words: entry.words,
       })),
     })),
-    writes: Object.fromEntries(writes.filter(([, value]) => value !== undefined)),
+    writes: held === undefined ? {} : { w: held },
   };
 };
 
@@ -186,20 +181,17 @@ describe.skipIf(NAMES.length === 0)('chart exploration — the vectors (Phase 31
 
   it('a span is written so that it reads back as itself, on every kind of axis', () => {
     for (const name of ['band-bars', 'time-uneven', 'time-instant', 'number-scatter', 'bins']) {
+      const { spec } = read(name);
       const readout = readoutIn(read(name));
       for (let a = 0; a < readout.stops.length; a++)
         for (let b = a; b < readout.stops.length; b++) {
-          const state = new Map(windowWrites(readout, 'k', [a, b], [1, 2]));
-          expect(stopsOf(readout, readWindow((key) => state.get(key), 'k')!)).toEqual([a, b]);
-          expect(readValueRange((key) => state.get(key), 'k')).toEqual(
+          const state: Record<string, unknown> = { k: windowHeld(readout, [a, b], [1, 2]) };
+          expect(stopsOf(readout, readWindow((key) => state[key], spec, 'k')!)).toEqual([a, b]);
+          expect(readValueRange((key) => state[key], 'k')).toEqual(
             readout.planar ? [1, 2] : undefined,
           );
         }
-      const cleared = windowWrites(readout, 'k', undefined, undefined);
-      expect(cleared.every(([, value]) => value === undefined)).toBe(true);
-      expect(cleared.map(([key]) => key)).toEqual(
-        windowWrites(readout, 'k', [0, 0], undefined).map(([key]) => key),
-      );
+      expect(windowHeld(readout, undefined, undefined)).toBeUndefined();
     }
   });
 
@@ -298,14 +290,25 @@ describe('chart exploration — the steps (Phase 3128)', () => {
   });
 
   it('a malformed window is none', () => {
-    const readOf = (state: Record<string, unknown>) => readWindow((key) => state[key], 'k');
-    expect(readOf({})).toBeUndefined();
-    expect(readOf({ 'k.from': 1 })).toBeUndefined();
-    expect(readOf({ 'k.from': null, 'k.to': 1 })).toBeUndefined();
-    expect(readOf({ 'k.from': NaN, 'k.to': 1 })).toBeUndefined();
-    expect(readOf({ 'k.from': {}, 'k.to': [] })).toBeUndefined();
-    expect(readOf({ 'k.from': '', 'k.to': 'x' })).toBeUndefined();
-    expect(readOf({ 'k.from': 'a', 'k.to': 'x' })).toEqual({ from: 'a', to: 'x' });
+    const readOf = (k: unknown, kind: ChartKind = 'Line') => readWindow(() => k, { kind }, 'k');
+    for (const none of [
+      undefined,
+      null,
+      'a',
+      ['a', 'x'],
+      {},
+      { from: 1 },
+      { from: null, to: 1 },
+      { from: NaN, to: 1 },
+      { from: {}, to: [] },
+      { from: '', to: 'x' },
+      { min: 1, max: 2 },
+    ])
+      expect(readOf(none)).toBeUndefined();
+    expect(readOf({ from: 'a', to: 'x', label: 'mine' })).toEqual({ from: 'a', to: 'x' });
+    // A chart reads its own axis's two ends, and no others.
+    expect(readOf({ min: 1, max: 2, from: 3, to: 4 }, 'Scatter')).toEqual({ from: 1, to: 2 });
+    expect(readOf({ from: 3, to: 4 }, 'Histogram')).toBeUndefined();
   });
 
   it('a mute is undone by the same gesture, never leaves nothing, and a solo is undone too', () => {

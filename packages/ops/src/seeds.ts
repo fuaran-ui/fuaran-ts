@@ -117,6 +117,26 @@ const dataMemberOf = (obj: Record<string, unknown>): string | undefined => {
   }
 };
 
+/**
+ * Phase 3255 (D93) — the wire's names for the two ends of a range control's value. The
+ * decoder holds a declared pair as a tuple; state holds the object the control writes, so
+ * a parameter reads an end of either by its `field`.
+ */
+const PAIR_ENDS: Readonly<Record<string, readonly [string, string]>> = {
+  Range: ['min', 'max'],
+  DateTimeRange: ['from', 'to'],
+};
+
+/** The value a declaration in the `value` slot of `owner` seeds. */
+const seedOf = (owner: Record<string, unknown> | undefined, value: unknown): unknown => {
+  const kind = owner?.['kind'];
+  const ends =
+    typeof kind === 'string' && Object.hasOwn(PAIR_ENDS, kind) ? PAIR_ENDS[kind] : undefined;
+  return ends !== undefined && Array.isArray(value) && value.length === 2
+    ? { [ends[0]]: value[0], [ends[1]]: value[1] }
+    : value;
+};
+
 /** Phase 2074 — the seeds of a tree, computed once per tree identity. */
 const seedCache = new WeakMap<object, Readonly<Record<string, unknown>>>();
 
@@ -192,6 +212,7 @@ export const collectStateSeeds = <TMsg>(tree: Node<TMsg>): Readonly<Record<strin
     value: unknown,
     autoBindFieldId: string | undefined,
     childNodes: ReadonlySet<unknown>,
+    owner?: Record<string, unknown>,
   ): void => {
     if (value === null || typeof value !== 'object') return;
     // A child node is walked as a node of its own, after this one.
@@ -217,7 +238,7 @@ export const collectStateSeeds = <TMsg>(tree: Node<TMsg>): Readonly<Record<strin
         isEmptyDeclaration(obj.defaultValue) ||
         (autoBindFieldId !== undefined && isAutoBoundFieldValue(obj, autoBindFieldId));
 
-      if (!shouldSkip) seeds[key] = obj.defaultValue;
+      if (!shouldSkip) seeds[key] = seedOf(owner, obj.defaultValue);
       // Keep descending: a `Local` re-sync source or an `I18n` arg can nest
       // another binding underneath this one.
     }
@@ -243,7 +264,7 @@ export const collectStateSeeds = <TMsg>(tree: Node<TMsg>): Readonly<Record<strin
       // binding sits (`kind.value`), and is otherwise inherited unchanged so it
       // reaches through the `FormFieldKind` wrapper to the value slot.
       const established = k === 'kind' && fieldId !== undefined ? fieldId : undefined;
-      visit(v, established ?? autoBindFieldId, childNodes);
+      visit(v, established ?? autoBindFieldId, childNodes, k === 'value' ? obj : undefined);
     }
   };
 

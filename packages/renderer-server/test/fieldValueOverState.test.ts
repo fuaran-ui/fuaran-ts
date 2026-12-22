@@ -188,7 +188,7 @@ const pairValues = (h: HTMLElement): (string | null)[] =>
 field('a Range field', { $type: 'Range', value: STATE }, pairValues, [
   ['a [min, max] array', [2, 9], ['2', '9']],
   ['the canonical {min, max} object', { max: 9, min: 2 }, ['2', '9']],
-  ['an array holding a string', [2, 'x'], ['0', '0']],
+  ['an array holding a string', [2, 'x'], ['2', '']],
 ]);
 
 field(
@@ -202,6 +202,6 @@ field(
       { from: '2026-03-01', to: '2026-03-08' },
       ['2026-03-01', '2026-03-08'],
     ],
-    ['an array holding a number', ['2026-03-01', 5], ['', '']],
+    ['an array holding a number', ['2026-03-01', 5], ['2026-03-01', '']],
   ],
 );

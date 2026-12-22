@@ -70,7 +70,7 @@ export interface ChartExplorationProps {
   readonly navigator: boolean;
   /** Whose state the keys name: charts share a crosshair only within one. */
   readonly scope: object;
-  readonly write: (entries: readonly (readonly [string, JsonValue | undefined])[]) => void;
+  readonly write: (key: string, value: JsonValue | undefined) => void;
   /** Called with the id of the mark a reader chose by key. */
   readonly pick: (markId: string) => void;
 }
@@ -194,16 +194,36 @@ const same = (a: Span, b: Span): boolean => a[0] === b[0] && a[1] === b[1];
 
 // ─── The navigator ───────────────────────────────────────────────────────────
 
+/** The places a navigator's lines run through, in the order they run: the rows' own, as
+ * the chart's line has it, so rows out of order are joined as they are in the plot (D93).
+ * A scatter's points have no line, and run along the axis. */
+const joined = ({ stops, planar }: ChartReadout): readonly (readonly [number, number?])[] => {
+  const places: (readonly [number, number?])[] = planar
+    ? stops.map((_, k) => [k])
+    : stops
+        .flatMap((stop, k) => stop.rows.map((row) => [k, row] as const))
+        .sort(([, a], [, b]) => a - b);
+  const every = Math.max(1, Math.floor(places.length / NAVIGATOR_POINTS));
+  return places.filter((_, n) => n % every === 0);
+};
+
 /** Each shown series as one path over the whole axis, broken where it has no value. */
-const navigatorPaths = (whole: ChartReadout, muted: readonly number[]): (string | undefined)[] => {
+export const navigatorPaths = (
+  whole: ChartReadout,
+  muted: readonly number[],
+): (string | undefined)[] => {
   const { stops, series, y0, y1 } = whole;
-  const every = Math.max(1, Math.floor(stops.length / NAVIGATOR_POINTS));
   const written = series.map(() => '');
   const broken = series.map(() => true);
   const tall = Math.max(1.0, y1 - y0);
-  for (let k = 0; k < stops.length; k += every) {
-    // A stop may hold several rows; the first stands for them here.
-    for (const { series: j, y } of whole.entries(k).slice(0, series.length)) {
+  for (const [k, row] of joined(whole)) {
+    const entries = whole.entries(k);
+    // A stop of a scatter may hold several rows; the first stands for them.
+    const here =
+      row === undefined
+        ? entries.slice(0, series.length)
+        : entries.filter((entry) => entry.row === row);
+    for (const { series: j, y } of here) {
       if (y !== undefined) {
         const at = Math.floor(((y - y0) / tall) * NAVIGATOR_HEIGHT * 10.0 + 0.5) / 10.0;
         written[j] += `${broken[j] ? 'M' : 'L'}${stops[k]!.at} ${at}`;
@@ -554,7 +574,7 @@ export const ChartExploration = (props: ChartExplorationProps): ReactElement => 
     setWindowDraft({ over: heldWindow, is: next && steps.windowOf(whole, next) });
     const write = (): void => {
       if (viewportKey !== undefined)
-        props.write(steps.windowWrites(whole, viewportKey, next, undefined));
+        props.write(viewportKey, steps.windowHeld(whole, next, undefined));
       say(
         next === undefined ? 'Showing the whole axis' : `Showing ${steps.spanWords(whole, next)}`,
       );
@@ -567,7 +587,7 @@ export const ChartExploration = (props: ChartExplorationProps): ReactElement => 
     setSelectionDraft({ over: heldSelection, is: next });
     const write = (): void => {
       if (brushKey !== undefined)
-        props.write(steps.windowWrites(whole, brushKey, next?.span, next?.values));
+        props.write(brushKey, steps.windowHeld(whole, next?.span, next?.values));
       say(
         next === undefined
           ? 'Selection cleared'

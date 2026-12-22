@@ -5,8 +5,8 @@
 // state a window is held in, and every step a pointer or a key makes over the stops.
 // Nothing here touches a page. `chart-lowering/exploration/` pins it across hosts.
 
-import type { CurveCommand, DrawPoint, JsonValue, Shape } from '@fuaran-ui/schema';
-import { CHART_WINDOW_KEY } from '@fuaran-ui/schema';
+import type { ChartKind, CurveCommand, DrawPoint, JsonValue, Shape } from '@fuaran-ui/schema';
+import { CHART_WINDOW_MEMBER, chartHasNumberAxis } from '@fuaran-ui/schema';
 
 import { r2 } from './layout.js';
 
@@ -139,32 +139,48 @@ const stopOfJson = (value: unknown): ChartStop | undefined =>
     ? value
     : undefined;
 
-/** The window held in state under `key`, or `undefined` where either end is absent or
+/** Two members of the object held under a key, or `undefined` where either is absent or
  * is not a value an axis is written in. */
-export const readWindow = (
-  read: (key: string) => unknown,
-  key: string,
-): ChartWindow | undefined => {
-  const from = stopOfJson(read(CHART_WINDOW_KEY.from(key)));
-  const to = stopOfJson(read(CHART_WINDOW_KEY.to(key)));
-  return from === undefined || to === undefined ? undefined : { from, to };
+const endsOf = (
+  held: unknown,
+  [first, last]: readonly [string, string],
+): readonly [ChartStop, ChartStop] | undefined => {
+  if (typeof held !== 'object' || held === null || Array.isArray(held)) return undefined;
+  const at = (member: string): ChartStop | undefined =>
+    Object.hasOwn(held, member)
+      ? stopOfJson((held as Readonly<Record<string, unknown>>)[member])
+      : undefined;
+  const from = at(first);
+  const to = at(last);
+  return from === undefined || to === undefined ? undefined : [from, to];
 };
 
-/** The value-axis half of a planar brush, on the same terms. */
+/** The window state holds under `key` for `spec`, or `undefined` for the whole axis. The
+ * one object there is a picker's own pair (D93), so a chart and a range control may share
+ * a key; what else it holds is not read. */
+export const readWindow = (
+  read: (key: string) => unknown,
+  spec: { readonly kind: ChartKind },
+  key: string,
+): ChartWindow | undefined => {
+  const ends = endsOf(read(key), CHART_WINDOW_MEMBER.ends(chartHasNumberAxis(spec)));
+  return ends && { from: ends[0], to: ends[1] };
+};
+
+/** The value-axis half of a scatter's selection, on the same terms. */
 export const readValueRange = (read: (key: string) => unknown, key: string): Span | undefined => {
-  const lo = stopOfJson(read(CHART_WINDOW_KEY.yFrom(key)));
-  const hi = stopOfJson(read(CHART_WINDOW_KEY.yTo(key)));
+  const [lo, hi] = endsOf(read(key), [CHART_WINDOW_MEMBER.yMin, CHART_WINDOW_MEMBER.yMax]) ?? [];
   return typeof lo === 'number' && typeof hi === 'number' && lo <= hi ? [lo, hi] : undefined;
 };
 
 /** The view every host draws first: the window state holds under the chart's
  * `viewportStateKey`, and nothing muted. */
 export const viewInState = (
-  spec: { readonly viewportStateKey?: string | undefined },
+  spec: { readonly kind: ChartKind; readonly viewportStateKey?: string | undefined },
   read: (key: string) => unknown,
 ): ChartView => {
   const window =
-    spec.viewportStateKey === undefined ? undefined : readWindow(read, spec.viewportStateKey);
+    spec.viewportStateKey === undefined ? undefined : readWindow(read, spec, spec.viewportStateKey);
   return window === undefined ? WHOLE_VIEW : { muted: [], window };
 };
 
@@ -174,36 +190,31 @@ export const windowOf = (readout: ChartReadout, [first, last]: Span): ChartWindo
   to: readout.stops[last]!.to,
 });
 
-/** The writes that put a span of stops in state under `key`, each `undefined` a clear.
- * On a category axis the names inside it are written too: they are what an `in`
- * filter reads, since the order of an axis is not the order of its names. */
-export const windowWrites = (
+/** The one value a span of stops is held as, and `undefined`, which removes the key, for
+ * no span (D93). On a category axis the cells inside it are stated too: they are what an
+ * `in` filter reads, since the order of an axis is not the order of its names. */
+export const windowHeld = (
   readout: ChartReadout,
-  key: string,
   span: Span | undefined,
   values: Span | undefined,
-): (readonly [string, JsonValue | undefined])[] => {
-  const window = span === undefined ? undefined : windowOf(readout, span);
-  return [
-    [CHART_WINDOW_KEY.from(key), window?.from],
-    [CHART_WINDOW_KEY.to(key), window?.to],
+): JsonValue | undefined => {
+  if (span === undefined) return undefined;
+  const window = windowOf(readout, span);
+  const [from, to] = CHART_WINDOW_MEMBER.ends(readout.axis === 'number');
+  return {
+    [from]: window.from,
+    [to]: window.to,
     ...(readout.axis === 'category'
-      ? [
-          [
-            CHART_WINDOW_KEY.values(key),
-            span === undefined
-              ? undefined
-              : readout.stops.slice(span[0], span[1] + 1).map((stop) => stop.from),
-          ] as const,
-        ]
-      : []),
-    ...(readout.planar
-      ? [
-          [CHART_WINDOW_KEY.yFrom(key), values?.[0]] as const,
-          [CHART_WINDOW_KEY.yTo(key), values?.[1]] as const,
-        ]
-      : []),
-  ];
+      ? {
+          [CHART_WINDOW_MEMBER.values]: readout.stops
+            .slice(span[0], span[1] + 1)
+            .map((stop) => stop.from),
+        }
+      : {}),
+    ...(readout.planar && values !== undefined
+      ? { [CHART_WINDOW_MEMBER.yMin]: values[0], [CHART_WINDOW_MEMBER.yMax]: values[1] }
+      : {}),
+  };
 };
 
 // ── Steps over the stops ─────────────────────────────────────────────────────
@@ -617,7 +628,7 @@ export const chartExploration = {
   wheelSteps,
   widened,
   windowOf,
-  windowWrites,
+  windowHeld,
   zoomSpan,
 } as const;
 

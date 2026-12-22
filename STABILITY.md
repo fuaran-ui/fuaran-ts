@@ -3643,8 +3643,8 @@ Before this repo flips public (public GitHub repository, published-to-npm packag
 
 - **`@fuaran-ui/schema` rides the untagged `0.32.0`**: `ChartSpec` gains `viewportStateKey`, `brushStateKey` and
   `showNavigator`. **`showNavigator` is a required member of the interface**, as `markers` is, so a hand-written
-  `ChartSpec` literal states it; the wire omits `false`. The package also exports `CHART_WINDOW_KEY`, the state keys a
-  declared key stands for, and `chartNoWindow`, why a chart has no stretch of an x axis to name.
+  `ChartSpec` literal states it; the wire omits `false`. The package also exports `chartNoWindow`, why a chart has no
+  stretch of an x axis to name.
 - **`@fuaran-ui/ops` rides the untagged `0.35.3`** and **`@fuaran-ui/ui` the untagged `0.30.3`**: the codec reads and
   writes the three members, and `fuaran.chart` takes them.
 - **`@fuaran-ui/charts` rides the untagged `0.18.1`**: `StagedChart.lower` takes a reader's view as a second argument,
@@ -3660,3 +3660,31 @@ Before this repo flips public (public GitHub repository, published-to-npm packag
   module without it leaves its charts as they were.
 - **`@fuaran-ui/renderer-server` rides its untagged slot**: a chart whose window is in the sources' state is drawn over
   it.
+
+### Unreleased — a parameter reads one part of a range, and a chart's window is the pickers' pair (Phase 3255, D93)
+
+- **`@fuaran-ui/schema` rides the untagged `0.32.0`**: `TransformParam` gains the optional `field`, the one member of its
+  source's value the parameter takes (WIRE_FORMAT §3.3). Absent, nothing changes: such a document decodes, encodes and
+  evaluates as it did. The package also exports `CHART_WINDOW_MEMBER`, the members a chart's window and selection are
+  written under, and `chartHasNumberAxis`, which of the two pairs a chart writes.
+- **`@fuaran-ui/ops` rides the untagged `0.35.3`**: the codec reads and writes `field`, and refuses an empty one. **A
+  `defaultValue` that is an object or an array, at a slot that takes any JSON, is now read by the binding that declares
+  it** (a parameter's `from` among them); it was written back and seeded, but resolved to nothing where nothing had
+  seeded it. A declared `Range` or `DateTimeRange` pair seeds as the object the control writes.
+- **`@fuaran-ui/ui` rides the untagged `0.30.3`**: `binding.param(name, from, field?)`, and `binding.transform` and
+  `binding.transformLive` take their `params`.
+- **`@fuaran-ui/charts` rides the untagged `0.18.1`**: a window and a selection are ONE value under the declared key, in
+  one write: `{from, to}` on a time axis or a category one (with `values` for categories), `{min, max}` on a number axis
+  (with `yMin` and `yMax` for a scatter's brush). The several keys made from a declared one, which an earlier state of
+  this slot had, are gone. Clearing removes the key.
+- **`@fuaran-ui/renderer` rides the untagged `0.33.1`**: a picker, a chart and a table may share one key.
+  - **A `Range` or a `DateTimeRange` control writes the object `{min, max}` or `{from, to}`, where it wrote a two-element
+    array**, and only the ends its reader has given: an end not given, or emptied, is absent, so it filters nothing. It
+    reads the object, the array and a pair with one end, and shows an end it has not got as a blank. Members it does not
+    show are not kept when it writes. **Code that reads the slot from state as `value[0]` reads `value.min` or
+    `value.from`.** A control's own `onChange` is still handed the two ends as an array, with `0` or `''` for one not
+    given.
+  - The navigator joins its points in the rows' own order, as the chart's line above it does.
+  - `rangeHeld` and `dateRangeHeld` give the ends a value holds. An unbound parameter's error names the parameter.
+- **`@fuaran-ui/renderer-server` rides its untagged slot**: a range control is served with the ends its slot has, and a
+  chart is drawn over the one value under its key.

@@ -1254,15 +1254,13 @@ const ChartDrawing = <TMsg,>({
         readout={(at) => reading.readout?.(at)}
         picture={(at) => picture(reading.lower(undefined, at))}
         window={view?.window}
-        selection={brushKey === undefined ? undefined : steps.readWindow(state, brushKey)}
+        selection={brushKey === undefined ? undefined : steps.readWindow(state, spec, brushKey)}
         selectedValues={brushKey === undefined ? undefined : steps.readValueRange(state, brushKey)}
         viewportKey={windowed ? spec.viewportStateKey : undefined}
         brushKey={brushKey}
         navigator={spec.showNavigator === true}
         scope={ctx.runtime}
-        write={(entries) => {
-          for (const [key, value] of entries) writeBackTo(ctx, { kind: 'State', key }, value);
-        }}
+        write={(key, value) => writeBackTo(ctx, { kind: 'State', key }, value)}
         pick={pick}
       />
     );

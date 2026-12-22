@@ -71,17 +71,21 @@ import {
   ratingSnap,
   ratingStep,
   ratingValueText,
+  readState,
   renderText,
   tryResolve,
   tryResolveFieldValue,
 } from '../bindings.js';
 import {
   decodeFieldBool,
-  decodeFieldDateRange,
   decodeFieldNumber,
-  decodeFieldRange,
   decodeFieldText,
   decodeFieldTokens,
+  dateRangeHeld,
+  dateRangeShown,
+  type HeldEnds,
+  pairWritten,
+  rangeHeld,
 } from '../fieldValue.js';
 import { buttonVariantClass } from '../classNames.js';
 import type { RenderContext } from '../context.js';
@@ -455,6 +459,15 @@ const ruleAttrs = (
           : {}),
       };
 
+/** A number input's value, `undefined` once a reader has emptied it. Text that is not yet
+ * a number ("-") is not reported. */
+const onNumberOrEmpty =
+  (heard: (value: number | undefined) => void) =>
+  (e: ChangeEvent<HTMLInputElement>): void => {
+    if (!e.target.validity.badInput)
+      heard(e.target.value === '' ? undefined : Number(e.target.value));
+  };
+
 const renderFormControl = <TMsg,>(
   ctx: RenderContext<TMsg>,
   field: FormField<TMsg>,
@@ -604,36 +617,44 @@ const renderFormControl = <TMsg,>(
     }
     case 'Range': {
       // 0.2.0 — dual-thumb numeric range (absorbed FilterKind.RangeFilter):
-      // two number inputs writing the [min, max] pair as one value.
+      // two number inputs writing the pair as one value.
       const constraints = k.constraints;
       const rangeAttrs: Record<string, number> = {};
       if (constraints?.min !== undefined) rangeAttrs['min'] = constraints.min;
       if (constraints?.max !== undefined) rangeAttrs['max'] = constraints.max;
       if (constraints?.step !== undefined) rangeAttrs['step'] = constraints.step;
-      // The pair is decoded whatever the binding: a filter slot or a State key
-      // may hold either pair spelling, or a value that is no pair at all.
-      const current = decodeFieldRange(tryResolve(ctx.sources, k.value)) ?? [0, 0];
-      const [minV, maxV] = current;
+      // The pair is read whatever the binding: a filter slot or a State key may
+      // hold either pair spelling, one end alone, or a value that is no pair.
+      const [minV, maxV] = rangeHeld(tryResolve(ctx.sources, k.value));
+      // A field with no `value` is bound to its own key and shows `0` twice, which
+      // nobody chose: an edit of one end does not write the other.
+      const unbound =
+        k.value.kind === 'State' &&
+        k.value.key === field.id &&
+        rangeHeld(k.value.defaultValue).every((end) => end === 0);
+      const [heldMin, heldMax] = unbound
+        ? rangeHeld(readState(ctx.sources, field.id))
+        : [minV, maxV];
       const onChange = k.onChange;
-      const emit = (pair: readonly [number, number]): void =>
-        handle(onChange, k.value, [pair[0], pair[1]], pair);
+      const emit = (ends: HeldEnds<number>): void =>
+        handle(onChange, k.value, pairWritten(['min', 'max'], ends), [ends[0] ?? 0, ends[1] ?? 0]);
       return (
         <span className="fuaran-field-range" id={field.id}>
           <input
             className="fuaran-form-input fuaran-field-range-min"
             type="number"
-            value={minV}
+            value={minV ?? ''}
             {...rangeAttrs}
             {...ruleAttrs(field.rule, true)}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => emit([Number(e.target.value), maxV])}
+            onChange={onNumberOrEmpty((v) => emit([v, heldMax]))}
           />
           <span className="fuaran-field-range-sep">–</span>
           <input
             className="fuaran-form-input fuaran-field-range-max"
             type="number"
-            value={maxV}
+            value={maxV ?? ''}
             {...rangeAttrs}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => emit([minV, Number(e.target.value)])}
+            onChange={onNumberOrEmpty((v) => emit([heldMin, v]))}
           />
         </span>
       );
@@ -904,11 +925,17 @@ const renderFormControl = <TMsg,>(
       if (k.constraints.min !== undefined) constraintAttrs['min'] = k.constraints.min;
       if (k.constraints.max !== undefined) constraintAttrs['max'] = k.constraints.max;
       if (k.constraints.step !== undefined) constraintAttrs['step'] = k.constraints.step;
-      const current = decodeFieldDateRange(tryResolve(ctx.sources, k.value)) ?? ['', ''];
-      const [fromV, toV] = current;
+      const held = dateRangeHeld(tryResolve(ctx.sources, k.value));
+      const [fromV = '', toV = ''] = held;
+      // An end the input cannot show is one the reader has not given: an edit of the
+      // other does not write it back.
+      const [shownFrom, shownTo] = dateRangeShown(k.variant, held);
       const onChange = k.onChange;
-      const emit = (pair: readonly [string, string]): void =>
-        handle(onChange, k.value, [pair[0], pair[1]], pair);
+      const emit = (ends: HeldEnds<string>): void =>
+        handle(onChange, k.value, pairWritten(['from', 'to'], ends), [
+          ends[0] ?? '',
+          ends[1] ?? '',
+        ]);
       return (
         <span className="fuaran-field-range">
           <input
@@ -918,7 +945,9 @@ const renderFormControl = <TMsg,>(
             required={field.required}
             value={fromV}
             {...constraintAttrs}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => emit([e.target.value, toV])}
+            onChange={(e: ChangeEvent<HTMLInputElement>) =>
+              emit([e.target.value || undefined, shownTo])
+            }
           />
           <span className="fuaran-field-range-sep">–</span>
           <input
@@ -927,7 +956,9 @@ const renderFormControl = <TMsg,>(
             required={field.required}
             value={toV}
             {...constraintAttrs}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => emit([fromV, e.target.value])}
+            onChange={(e: ChangeEvent<HTMLInputElement>) =>
+              emit([shownFrom, e.target.value || undefined])
+            }
           />
         </span>
       );

@@ -213,6 +213,8 @@ export {
   decodeFieldRange,
   decodeFieldText,
   decodeFieldTokens,
+  dateRangeHeld,
+  rangeHeld,
 } from './fieldValue.js';
 
 // Phase 2209 — a bound field's unit and label at the read sites (WIRE_FORMAT

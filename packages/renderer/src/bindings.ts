@@ -45,6 +45,7 @@ import {
 import {
   cellAt,
   columnLength,
+  evalErrorString,
   evalPipelineWith,
   evalPipelineWithInEnv,
   isSourceRefusal,
@@ -91,6 +92,25 @@ const objToCells = (v: unknown): Cell[] | undefined => {
     cells.push(c);
   }
   return cells;
+};
+
+/**
+ * Phase 3255 (D93) — a resolved value's one member, for a parameter that names a `field`.
+ * No value, no such member, and a null in either place are all unset; a value that is no
+ * object is `undefined` here, the caller's loud error.
+ */
+const memberOf = (
+  field: string | undefined,
+  resolved: Resolution<unknown>,
+): Resolution<unknown> | undefined => {
+  if (field === undefined || resolved.kind !== 'Resolved') return resolved;
+  const { value } = resolved;
+  if (value === null || value === undefined) return { kind: 'NotResolved' };
+  if (typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const member = ownValue(value as Readonly<Record<string, unknown>>, field);
+  return member === null || member === undefined
+    ? { kind: 'NotResolved' }
+    : { kind: 'Resolved', value: member };
 };
 
 /**
@@ -538,7 +558,12 @@ const evalTransformFrame = (
   let hasListParam = false;
   const unbound = new Set<string>();
   for (const p of params) {
-    const r = resolveAt<unknown>(sources, p.from, depth + 1);
+    const r = memberOf(p.field, resolveAt<unknown>(sources, p.from, depth + 1));
+    if (r === undefined)
+      return {
+        ok: false,
+        error: `Transform param '${p.name}' field '${p.field}' reads a value that is not an object`,
+      };
     if (r.kind === 'Resolved') {
       const cell = objToCell(r.value);
       if (cell !== undefined) {
@@ -546,8 +571,13 @@ const evalTransformFrame = (
         continue;
       }
       const cells = objToCells(r.value);
-      if (cells === undefined)
-        return { ok: false, error: `Transform param '${p.name}' resolved to a non-scalar value` };
+      if (cells === undefined) {
+        const whose = p.field === undefined ? '' : ` field '${p.field}'`;
+        return {
+          ok: false,
+          error: `Transform param '${p.name}'${whose} resolved to a non-scalar value`,
+        };
+      }
       // The empty selection is UNBOUND, not an empty membership set (see above).
       if (cells.length === 0) {
         unbound.add(p.name);
@@ -582,7 +612,8 @@ const evalTransformFrame = (
       params.length > 0
         ? evalPipelineWithInEnv(resolveRef, env, pipeline, inputTable)
         : evalPipelineWith(resolveRef, pipeline, inputTable);
-    if (!out.ok) return { ok: false, error: `Transform evaluation failed: ${out.error.kind}` };
+    if (!out.ok)
+      return { ok: false, error: `Transform evaluation failed: ${evalErrorString(out.error)}` };
     return { ok: true, value: out.value };
   };
   return cache !== undefined

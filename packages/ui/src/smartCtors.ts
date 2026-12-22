@@ -119,6 +119,7 @@ import type {
   ToneVariant,
   TrendPolarity,
   Transform,
+  TransformParam,
   MarkdownCitation,
   MetricComparison,
   TableCitation,
@@ -338,6 +339,11 @@ export const node = {
   },
 };
 
+/** The `params` slot, which an empty list leaves out. */
+const named = (
+  params: readonly TransformParam[],
+): { readonly params?: readonly TransformParam[] } => (params.length === 0 ? {} : { params });
+
 // ─── Typed binding entry points (the `binding` namespace) ────────────────────
 
 export const binding = {
@@ -426,10 +432,22 @@ export const binding = {
    * Phase 282 — a declarative dataframe transform. A `pipeline` (the v1 verb set)
    * over a columnar `source`, evaluated client-side as data by @fuaran-ui/ops.
    * Build the pipeline ergonomically with `df(source).…` from `@fuaran-ui/ui`.
-   * Resolves to the transformed rows at a data-bearing node's source slot.
+   * Resolves to the transformed rows at a data-bearing node's source slot. `params` give the
+   * pipeline's named parameters their values; see `param`.
    */
-  transform<T>(source: DataSource, pipeline: readonly Transform[]): Binding<T> {
-    return { kind: 'Transform', source: { kind: 'Data', source }, pipeline };
+  transform<T>(
+    source: DataSource,
+    pipeline: readonly Transform[],
+    params: readonly TransformParam[] = [],
+  ): Binding<T> {
+    return { kind: 'Transform', source: { kind: 'Data', source }, pipeline, ...named(params) };
+  },
+  /**
+   * One parameter of a pipeline or an expression: `name` takes the value `from` resolves to,
+   * or its one member `field`, such as the `from` of a date range control's pair (Phase 3255).
+   */
+  param(name: string, from: Binding<unknown>, field?: string): TransformParam {
+    return { name, from, ...(field === undefined ? {} : { field }) };
   },
   /**
    * Phase 818 — a LIVE declarative dataframe transform (the reactive-derivation
@@ -441,7 +459,11 @@ export const binding = {
    * until the store is written), so the authoring-side `initial` snapshot
    * starts empty — the renderer never reads it for a resolvable source.
    */
-  transformLive<T>(source: Binding<JsonValue>, pipeline: readonly Transform[]): Binding<T> {
+  transformLive<T>(
+    source: Binding<JsonValue>,
+    pipeline: readonly Transform[],
+    params: readonly TransformParam[] = [],
+  ): Binding<T> {
     return {
       kind: 'Transform',
       source: {
@@ -450,6 +472,7 @@ export const binding = {
         initial: { kind: 'Embedded', table: { schema: [], columns: [] } },
       },
       pipeline,
+      ...named(params),
     };
   },
   /**

@@ -339,7 +339,7 @@ describe.each(SURFACES)('a chart explored on %s (Phase 3128)', (_, surface) => {
     expect(wheel(plot(), { clientX: across(0) }).defaultPrevented).toBe(true);
     expect(store).toEqual({});
     pause();
-    expect(store).toEqual({ 'win.from': '2026-01-02', 'win.to': '2026-01-11' });
+    expect(store).toEqual({ win: { from: '2026-01-02', to: '2026-01-11' } });
     expect(live()).toBe('Showing 2026-01-02 to 2026-01-11');
     act(() => all('.fuaran-chart-tool')[0]!.click());
     expect(store).toEqual({});
@@ -350,23 +350,20 @@ describe.each(SURFACES)('a chart explored on %s (Phase 3128)', (_, surface) => {
   it('zooms by a drag where nothing selects, pans under Shift, and by keys', () => {
     show(surface, chart('c', WIN));
     drag(plot(), 0, 0.3);
-    expect(store).toEqual({ 'win.from': '2026-01-02', 'win.to': '2026-01-11' });
+    expect(store).toEqual({ win: { from: '2026-01-02', to: '2026-01-11' } });
     drag(plot(), 1, 0, { shiftKey: true });
-    expect(store).toEqual({ 'win.from': '2026-01-11', 'win.to': '2026-02-20' });
+    expect(store).toEqual({ win: { from: '2026-01-11', to: '2026-02-20' } });
     key(plot(), '0');
     expect(store).toEqual({});
     key(plot(), '+');
     pause();
-    expect(Object.keys(store)).toEqual(['win.from', 'win.to']);
+    expect(Object.keys(store)).toEqual(['win']);
     // Stepping past the edge moves the window by one.
-    act(() => {
-      setStore('win.from', '2026-01-02');
-      setStore('win.to', '2026-01-11');
-    });
+    act(() => setStore('win', { from: '2026-01-02', to: '2026-01-11' }));
     key(plot(), 'End');
     key(plot(), 'ArrowRight');
     pause();
-    expect(store).toEqual({ 'win.from': '2026-01-05', 'win.to': '2026-02-01' });
+    expect(store).toEqual({ win: { from: '2026-01-05', to: '2026-02-01' } });
     expect(card()?.[0]).toBe('2026-02-01');
   });
 
@@ -375,21 +372,18 @@ describe.each(SURFACES)('a chart explored on %s (Phase 3128)', (_, surface) => {
     key(plot(), '+');
     expect(store).toEqual({});
     show(surface, chart('other'));
-    expect(Object.keys(store)).toEqual(['win.from', 'win.to']);
+    expect(Object.keys(store)).toEqual(['win']);
   });
 
   it('draws what state says over what a reader drafted', () => {
     show(surface, chart('c', WIN));
     key(plot(), '+');
-    act(() => {
-      setStore('win.from', '2026-02-01');
-      setStore('win.to', '2026-02-20');
-    });
+    act(() => setStore('win', { from: '2026-02-01', to: '2026-02-20' }));
     expect(status()).toBe('Showing 2026-02-01 to 2026-02-20');
     // An end that names no place, or half a window, is the whole axis.
-    act(() => setStore('win.to', 'soon'));
+    act(() => setStore('win', { from: '2026-02-01', to: 'soon' }));
     expect(status()).toBe('');
-    act(() => setStore('win.to', null));
+    act(() => setStore('win', { from: '2026-02-01' }));
     expect(status()).toBe('');
   });
 
@@ -418,13 +412,13 @@ describe.each(SURFACES)('a chart explored on %s (Phase 3128)', (_, surface) => {
     key(sliders()[2]!, 'ArrowLeft');
     expect(sliders()[2]!.getAttribute('aria-valuetext')).toBe('2026-02-01');
     pause();
-    expect(store).toEqual({ 'win.from': '2026-01-02', 'win.to': '2026-02-01' });
+    expect(store).toEqual({ win: { from: '2026-01-02', to: '2026-02-01' } });
     // The track is the whole of the box here.
     point(sliders()[1]!, 'pointerdown', BOX.left, 0);
     point(sliders()[1]!, 'pointermove', BOX.left + BOX.width * 0.2, 0);
     point(sliders()[1]!, 'pointerup', BOX.left + BOX.width * 0.2, 0);
     pause();
-    expect(store).toEqual({ 'win.from': '2026-01-11', 'win.to': '2026-02-01' });
+    expect(store).toEqual({ win: { from: '2026-01-11', to: '2026-02-01' } });
     show(surface, chart('c', { showNavigator: true }));
     expect(sliders()).toEqual([]);
   });
@@ -434,16 +428,16 @@ describe.each(SURFACES)('a chart explored on %s (Phase 3128)', (_, surface) => {
   it('selects a stretch by a drag, a sibling follows it, and clearing clears it', () => {
     show(surface, chart('c', { ...SEL, ...WIN }));
     drag(plot(), 0, 0.3);
-    expect(store).toEqual({ 'sel.from': '2026-01-02', 'sel.to': '2026-01-11' });
+    expect(store).toEqual({ sel: { from: '2026-01-02', to: '2026-01-11' } });
     expect(status()).toBe('Selected 2026-01-02 to 2026-01-11');
     // Alt and a drag zoom where a plain drag selects.
     drag(plot(), 0, 0.7, { altKey: true });
-    expect(store).toMatchObject({ 'win.from': '2026-01-02', 'win.to': '2026-02-01' });
+    expect(store).toMatchObject({ win: { from: '2026-01-02', to: '2026-02-01' } });
     key(plot(), 'ArrowRight', { shiftKey: true });
     pause();
-    expect(store['sel.to']).toBe('2026-02-01');
+    expect(store['sel']).toEqual({ from: '2026-01-02', to: '2026-02-01' });
     key(plot(), 'Delete');
-    expect(Object.keys(store)).toEqual(['win.from', 'win.to']);
+    expect(Object.keys(store)).toEqual(['win']);
   });
 
   it('writes the names a band selection holds, in the order of the axis', () => {
@@ -461,9 +455,7 @@ describe.each(SURFACES)('a chart explored on %s (Phase 3128)', (_, surface) => {
     );
     drag(plot(), 0.1, 0.5);
     expect(store).toEqual({
-      'sel.from': 'north',
-      'sel.to': 'east',
-      'sel.values': ['north', 'east'],
+      sel: { from: 'north', to: 'east', values: ['north', 'east'] },
     });
   });
 
@@ -486,8 +478,9 @@ describe.each(SURFACES)('a chart explored on %s (Phase 3128)', (_, surface) => {
     point(plot(), 'pointerdown', across(0), bottom);
     point(plot(), 'pointermove', across(0.6), bottom - (BOX.height * tall * 0.65) / 100);
     point(plot(), 'pointerup', across(0.6), bottom - (BOX.height * tall * 0.65) / 100);
-    expect(Object.keys(store).sort()).toEqual(['sel.from', 'sel.to', 'sel.yFrom', 'sel.yTo']);
-    expect(store['sel.yFrom']).toBe(10);
+    const held = store['sel'] as Record<string, number>;
+    expect(Object.keys(held).sort()).toEqual(['max', 'min', 'yMax', 'yMin']);
+    expect(held['yMin']).toBe(10);
   });
 
   // ─── Touch ───────────────────────────────────────────────────────────────
@@ -509,7 +502,7 @@ describe.each(SURFACES)('a chart explored on %s (Phase 3128)', (_, surface) => {
     pause();
     point(plot(), 'pointermove', across(0.3), 300, touch);
     point(plot(), 'pointerup', across(0.3), 300, touch);
-    expect(store).toEqual({ 'sel.from': '2026-01-02', 'sel.to': '2026-01-11' });
+    expect(store).toEqual({ sel: { from: '2026-01-02', to: '2026-01-11' } });
   });
 
   it('zooms by a pinch', () => {
@@ -522,7 +515,7 @@ describe.each(SURFACES)('a chart explored on %s (Phase 3128)', (_, surface) => {
     point(plot(), 'pointerup', across(0), 300, finger(1));
     expect(status()).toBe('Showing 2026-01-05 to 2026-02-01');
     pause();
-    expect(store).toEqual({ 'win.from': '2026-01-05', 'win.to': '2026-02-01' });
+    expect(store).toEqual({ win: { from: '2026-01-05', to: '2026-02-01' } });
   });
 });
 
@@ -538,7 +531,7 @@ describe('a chart before the page is live (Phase 3128)', () => {
   });
 
   it.each(SURFACES)('hydrates over a seeded window without a mismatch, to %s', (_, surface) => {
-    const sources = { state: { 'win.from': '2026-01-05', 'win.to': '2026-02-01' } };
+    const sources = { state: { win: { from: '2026-01-05', to: '2026-02-01' } } };
     const tree = <FuaranRenderer tree={chart('c', WIN)} sources={sources} markSurface={surface} />;
     const served = renderToString(tree);
     expect(served).not.toBe(renderToString(<FuaranRenderer tree={chart('c')} />));

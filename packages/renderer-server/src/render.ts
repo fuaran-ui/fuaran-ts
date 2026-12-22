@@ -179,9 +179,9 @@ import {
   projectRowFieldValue,
   windowRowCount,
   windowRowIndex,
-  decodeFieldDateRange,
+  dateRangeHeld,
   decodeFieldNumber,
-  decodeFieldRange,
+  rangeHeld,
   decodeFieldText,
   decodeFieldTokens,
 } from '@fuaran-ui/renderer/treeModel';
@@ -2318,8 +2318,8 @@ const renderFormControl = (
     case 'Range': {
       // 0.2.0 — dual-thumb numeric range (absorbed FilterKind.RangeFilter).
       // The pair is decoded whatever the binding: a filter slot or a State key
-      // may hold either pair spelling, or a value that is no pair at all.
-      const [minV, maxV] = decodeFieldRange(tryResolve(ctx.sources, k.value)) ?? [0, 0];
+      // may hold either pair spelling, one end alone, or a value that is no pair.
+      const [minV = '', maxV = ''] = rangeHeld(tryResolve(ctx.sources, k.value));
       const boundAttrs: Attr[] = [];
       if (k.constraints?.min !== undefined) boundAttrs.push(['min', k.constraints.min]);
       if (k.constraints?.max !== undefined) boundAttrs.push(['max', k.constraints.max]);
@@ -2725,7 +2725,7 @@ const renderFormControl = (
       // attributes; the class vocabulary is the F# renderer's (parity lock).
       const inputType =
         k.variant === 'Time' ? 'time' : k.variant === 'DateTime' ? 'datetime-local' : 'date';
-      const [fromV, toV] = decodeFieldDateRange(tryResolve(ctx.sources, k.value)) ?? ['', ''];
+      const [fromV = '', toV = ''] = dateRangeHeld(tryResolve(ctx.sources, k.value));
       const boundAttrs: Attr[] = [];
       if (k.constraints.min !== undefined) boundAttrs.push(['min', k.constraints.min]);
       if (k.constraints.max !== undefined) boundAttrs.push(['max', k.constraints.max]);

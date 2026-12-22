@@ -65,18 +65,24 @@ export const chartOnlyLines = (spec: ChartSeriesMembers): boolean =>
   chartDrawsLines(spec) && marksOf(spec).every(([, mark]) => mark !== 'Bar');
 
 /**
- * The state a chart's window or brush is held in (Phase 3128, D92): scalars at keys
- * derived from the declared one. A `Transform` parameter is a scalar or a list, so a
- * filter reads each end where it stands and prunes when it is unset.
+ * The members of the one object a chart's window or brush is held as, under the declared
+ * key itself (D93): the pair a range control keeps, so the two may share a key and a
+ * `Transform` parameter reads either's end by its `field`.
  */
-export const CHART_WINDOW_KEY = {
-  from: (key: string): string => `${key}.from`,
-  to: (key: string): string => `${key}.to`,
+export const CHART_WINDOW_MEMBER = {
+  /** The two ends: a numeric control's names on an axis of numbers, a date control's on
+   * any other. */
+  ends: (onNumbers: boolean): readonly [string, string] =>
+    onNumbers ? ['min', 'max'] : ['from', 'to'],
   /** The names inside the window on a category axis, for an `in` filter. */
-  values: (key: string): string => `${key}.values`,
-  yFrom: (key: string): string => `${key}.yFrom`,
-  yTo: (key: string): string => `${key}.yTo`,
+  values: 'values',
+  yMin: 'yMin',
+  yMax: 'yMax',
 } as const;
+
+/** Whether the chart's x axis is one of numbers, whatever its rows hold. */
+export const chartHasNumberAxis = (spec: { readonly kind: ChartKind }): boolean =>
+  spec.kind === 'Scatter' || spec.kind === 'Histogram';
 
 /** Why a chart has no x axis for a window or a brush to lie along, or `undefined` where
  * it has one. */
