@@ -244,7 +244,7 @@ export const renderDisplay = <TMsg,>(
       return renderProgress(ctx, parentNodeId, state, style, display.spec);
 
     case 'Sparkline':
-      return renderSparkline(ctx, display.spec);
+      return renderSparkline(ctx, parentNodeId, state, display.spec);
 
     case 'Drawing': {
       // Phase 525 — first-party inline SVG from the canonical builder (the ONE
@@ -1113,17 +1113,31 @@ const renderLabelValueRow = <TMsg,>(
 // return type rather than lowering an empty canvas nobody can read.
 // Phase 2434 — with no chart lowering registered (`chartLowering.ts`), every
 // sparkline takes that em-dash element too, on this tier and the server's.
-const renderSparkline = <TMsg,>(ctx: RenderContext<TMsg>, spec: SparklineSpec): ReactElement => {
+const renderSparkline = <TMsg,>(
+  ctx: RenderContext<TMsg>,
+  nodeId: string,
+  state: StateBehaviour<TMsg>,
+  spec: SparklineSpec,
+): ReactNode => {
   // Phase 1704 — `floatSeries` rather than `asArray<number>`: §24.7 reads a
   // host-fed series ELEMENT-WISE against a closed accept set, where the type
   // assertion let JavaScript's own coercion decide what a string element meant.
   // Both tiers move together — this one and the server's emit the same bytes by
   // construction, and a hydration mismatch is what a one-sided change buys.
+  const resolution = resolve(ctx.sources, spec.source);
+  if (resolution.kind === 'NotResolved' && state.onLoading !== undefined) {
+    return renderNode(ctx, state.onLoading);
+  }
+  if (resolution.kind === 'Errored' && state.onError !== undefined) {
+    return renderNode(ctx, state.onError(bindingResolutionError(nodeId, resolution.message)));
+  }
   const charts = registeredCharts();
   const drawing =
     charts === null
       ? null
-      : charts.tryLowerSparkline(floatSeries(tryResolve(ctx.sources, spec.source)));
+      : charts.tryLowerSparkline(
+          floatSeries(resolution.kind === 'Resolved' ? resolution.value : undefined),
+        );
   if (drawing === null) {
     return <div className="fuaran-sparkline fuaran-sparkline-empty">—</div>;
   }

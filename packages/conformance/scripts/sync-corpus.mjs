@@ -203,7 +203,13 @@ if (authority !== null && !existsSync(join(authority, 'manifest.json'))) {
   process.exit(1);
 }
 
-/** The top-level fixture directories the manifest actually references. */
+/** Self-enumerated corpus families (§27.7) this host covers and bundles beside
+ *  the root manifest's families. Checked conditionally so minimal sandboxes
+ *  without the family keep working unchanged. */
+const SELF_ENUMERATED_BUNDLED = ['page-document'];
+
+/** The top-level fixture directories the manifest actually references, plus
+ *  any covered self-enumerated family present in `root`. */
 const payloadDirs = (root) => {
   const manifest = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'));
   const dirs = new Set();
@@ -211,6 +217,8 @@ const payloadDirs = (root) => {
     for (const value of Object.values(fixture))
       if (typeof value === 'string' && value.endsWith('.json') && value.includes('/'))
         dirs.add(value.split('/')[0]);
+  for (const extra of SELF_ENUMERATED_BUNDLED)
+    if (existsSync(join(root, extra, 'manifest.json'))) dirs.add(extra);
   return [...dirs].sort();
 };
 
