@@ -17,6 +17,13 @@ export default defineConfig({
     // Phase 3221 — the declared narrow-screen column rules, React-free, so a
     // page that only explains the collapse does not load the renderer.
     'src/narrowColumnRules.ts',
+    // Phase 2045 — React-free subpaths shared with `@fuaran-ui/renderer-server`
+    // so the server renderer carries no local copies and never imports the React
+    // root barrel.
+    'src/bindings.ts',
+    'src/classNames.ts',
+    'src/accessibility.ts',
+    'src/treeModel.ts',
   ],
   format: ['esm', 'cjs'],
   dts: true,

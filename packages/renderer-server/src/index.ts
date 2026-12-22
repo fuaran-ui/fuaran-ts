@@ -33,7 +33,7 @@ export {
   renderCellValue,
   asArray,
   floatSeries,
-} from './bindings.js';
+} from '@fuaran-ui/renderer/bindings';
 
 export {
   nodeClassName,
@@ -47,9 +47,9 @@ export {
   fontVoiceVar,
   appearanceVar,
   surfaceRoleVar,
-} from './classNames.js';
+} from '@fuaran-ui/renderer/classNames';
 
-export { accessibilityAttributes } from './accessibility.js';
+export { accessibilityAttributes } from '@fuaran-ui/renderer/accessibility';
 
 export { escapeText, escapeAttr, el, voidEl, textEl, type Attr } from './html.js';
 

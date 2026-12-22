@@ -16,8 +16,11 @@ import type { Binding, TextSource } from '@fuaran-ui/schema';
 import { decodeNode } from '@fuaran-ui/ops';
 import { renderText as renderTextClient, resolve as resolveClient } from '@fuaran-ui/renderer';
 
-import { renderToHtml } from '../src/index.js';
-import { renderText as renderTextServer, resolve as resolveServer } from '../src/bindings.js';
+import {
+  renderText as renderTextServer,
+  renderToHtml,
+  resolve as resolveServer,
+} from '../src/index.js';
 
 const NAMES = ['constructor', 'hasOwnProperty', 'toString', '__proto__'] as const;
 

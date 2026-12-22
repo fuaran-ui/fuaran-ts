@@ -13,8 +13,7 @@ import { describe, expect, it } from 'vitest';
 
 import { decodeNode } from '@fuaran-ui/ops';
 
-import type { BindingSources } from '../src/bindings.js';
-import { renderToHtml } from '../src/index.js';
+import { renderToHtml, type BindingSources } from '../src/index.js';
 
 const table =
   '{"columns":{"day":{"validity":[true,true],"values":["2026-10-29","2026-10-30"]},' +

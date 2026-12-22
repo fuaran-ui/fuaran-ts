@@ -9,9 +9,11 @@
 // fuaran-dotnet/docs/WIRE_FORMAT.md — renders any tree @fuaran-ui/ui authors or
 // @fuaran-ui/ops decodes, with class-name + ARIA parity to the F# renderer.
 // The sanitisation seam is also published as the @fuaran-ui/renderer/sanitize
-// subpath, and the deterministic markdown renderer as @fuaran-ui/renderer/markdown
-// — both React-free, so a pure-string host can reach them without pulling React
-// in through this entry point.
+// subpath, the deterministic markdown renderer as @fuaran-ui/renderer/markdown,
+// and the binding / class-name / accessibility / tree-model seams as
+// @fuaran-ui/renderer/{bindings,classNames,accessibility,treeModel} — all
+// React-free, so a pure-string host can reach them without pulling React in
+// through this entry point.
 
 export { FuaranRenderer, FuaranBehindRenderer, type FuaranRendererProps } from './Renderer.js';
 
@@ -217,13 +219,8 @@ export {
   withUnit,
 } from './bindings.js';
 
-export {
-  type RenderContext,
-  runAction,
-  collectFragments,
-  namespaceNode,
-  containsUnwiredAction,
-} from './context.js';
+export { type RenderContext, runAction } from './context.js';
+export { collectFragments, namespaceNode, containsUnwiredAction } from './treeModel.js';
 
 export {
   nodeClassName,
@@ -370,9 +367,9 @@ export {
   utf8Length,
 } from './readerExport.js';
 export { projectRowFieldString, projectRowFieldValue } from './rowCells.js';
-// Phase 1892 — the grid's row-window rule. Exported for the same reason: the
-// string server renderer slices a windowed grid from the seeded State through
-// the SAME functions, so the two surfaces cannot present different rows.
+// Phase 1892 / Phase 2045 — the grid's row-window rule. Canonical definitions
+// live in the React-free `./treeModel` subpath so the server renderer imports
+// them without pulling the React barrel.
 export {
   declaredPageCount,
   gridHostWindows,
@@ -389,12 +386,10 @@ export {
   type GridPage,
   type PresentedWindow,
   type RowWindow,
-} from './render/Visualisation.js';
-// The reference host's correlation-id derivation (Phase 2929). Exported for the
-// same reason: the string server renderer derives a binding failure's
-// `ErrorPayload.correlationId` through the SAME function, over the same seed, so
-// the two surfaces give the same failure the same id.
-export { deterministicCorrelationId } from './render/core.js';
+} from './treeModel.js';
+// The reference host's correlation-id derivation (Phase 2929 / Phase 2045).
+// Canonical React-free definition lives in `./treeModel`.
+export { deterministicCorrelationId } from './treeModel.js';
 // Phase 3221 — the reference stylesheet's narrow-screen column rules, declared
 // as data, so a page that explains the collapse need not match selector text.
 // Also at the React-free `@fuaran-ui/renderer/narrow-column-rules` subpath.

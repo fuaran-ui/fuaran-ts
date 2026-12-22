@@ -13,8 +13,7 @@ import { decodeNode } from '@fuaran-ui/ops';
 import { isDecimalCell } from '@fuaran-ui/schema';
 import type { Binding, CellFormat, DataSource, Node } from '@fuaran-ui/schema';
 
-import { emptySources, renderCellValue, resolve } from '../src/bindings.js';
-import { renderToHtml } from '../src/index.js';
+import { emptySources, renderCellValue, renderToHtml, resolve } from '../src/index.js';
 
 const decimalTexts = [
   '9',

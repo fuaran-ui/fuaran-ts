@@ -46,6 +46,7 @@ import {
 import { motionVar, nodeClassName, textDirectionAttr } from '../classNames.js';
 import type { RenderContext } from '../context.js';
 import { sanitizeExtraAttributes } from '../sanitize.js';
+import { deterministicCorrelationId } from '../treeModel.js';
 import { renderCustom } from './Custom.js';
 import { renderDisplay } from './Display.js';
 import { ErrorBoundaryRenderer } from './ErrorBoundary.js';
@@ -718,22 +719,9 @@ const ensureTooltipDismissal = (): void => {
   document.addEventListener('focusout', clearDismissedTooltips);
 };
 
-/**
- * A deterministic correlation id derived from `seed` (the reference host's
- * `Ids.deterministicCorrelationId`, Phase 2919): FNV-1a 32-bit over the seed's
- * UTF-16 code units, as eight lower-case hex digits. A character outside the
- * BMP is hashed as its two surrogate code units, as the reference host's `char`
- * iteration does. The multiply goes through `Math.imul`: a plain `*` forms the
- * product in a float and loses its low bits past 2^53 (Phase 960 measured
- * `e40c2930` for "a" where the canonical value is `e40c292c`).
- */
-export const deterministicCorrelationId = (seed: string): string => {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < seed.length; i += 1) {
-    hash = Math.imul(hash ^ seed.charCodeAt(i), 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, '0');
-};
+// Canonical React-free definition lives in `../treeModel.js` (Phase 2045);
+// re-exported here so existing callers keep working.
+export { deterministicCorrelationId };
 
 /** The message a render failure shows and records: the error's own, else its string form. */
 const failureMessage = (error: unknown): string =>

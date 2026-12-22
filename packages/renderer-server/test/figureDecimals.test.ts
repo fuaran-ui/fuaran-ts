@@ -13,8 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeNode, encodeNode } from '@fuaran-ui/ops';
 import type { Node } from '@fuaran-ui/schema';
 
-import { formatLocaleValue, formatNumber, renderCellValue } from '../src/bindings.js';
-import { renderToHtml } from '../src/index.js';
+import { formatLocaleValue, formatNumber, renderCellValue, renderToHtml } from '../src/index.js';
 
 const enGb = { kind: 'Explicit', tag: 'en-GB' } as const;
 

@@ -25,8 +25,7 @@ import type { Binding } from '@fuaran-ui/schema';
 import { decodeNode } from '@fuaran-ui/ops';
 import { resolve as resolveClient } from '@fuaran-ui/renderer';
 
-import { renderToHtml } from '../src/index.js';
-import { resolve as resolveServer, type BindingSources } from '../src/bindings.js';
+import { renderToHtml, resolve as resolveServer, type BindingSources } from '../src/index.js';
 
 import { wireCorpusRoot } from '../../../dev-scripts/corpus-root.mjs';
 

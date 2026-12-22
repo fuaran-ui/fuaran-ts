@@ -47,7 +47,6 @@ import type {
   CellKindErased,
   CellValue,
   ColumnErased,
-  DefaultSort,
   DisplayKind,
   EmbedPermission,
   ErrorPayload,
@@ -63,7 +62,6 @@ import type {
   SelectOption,
   SemanticStyle,
   TreeItem,
-  SortDirection,
   StateBehaviour,
   TabHeader,
   TextSource,
@@ -87,15 +85,19 @@ import {
   tooltipHintId,
   tooltipRidesSemanticElement,
   withTooltipDescribedBy,
-} from './accessibility.js';
+} from '@fuaran-ui/renderer/accessibility';
 import {
   asArray,
   cellToFloat,
+  dataFieldOf,
   floatSeries,
   type BindingSources,
   captureKeyword,
   electedDefaultTracks,
   emptySources,
+  // Phase 2209 — the field-metadata display rule (WIRE_FORMAT §3.6.27): pure
+  // functions over a resolved schema, one definition for both tiers.
+  fieldCaption,
   focusableTreeItem,
   formatNumber,
   isHexColor,
@@ -125,7 +127,10 @@ import {
   tryResolveFieldValue,
   tryResolveScalarFloat,
   tryResolveScalarText,
-} from './bindings.js';
+  valueUnit,
+  withColumnHeaders,
+  withUnit,
+} from '@fuaran-ui/renderer/bindings';
 import {
   CHART_TABLE_HOST_CLASS,
   CODE_HIGHLIGHT_TIER,
@@ -134,15 +139,9 @@ import {
   chartTableHostInnerHtml,
   chartTableOfReading,
   codeHighlight,
-  // Phase 2209 — the field-metadata display rule (WIRE_FORMAT §3.6.27): pure
-  // functions over a resolved schema, one definition for both tiers.
-  fieldCaption,
-  valueUnit,
-  withColumnHeaders,
-  withUnit,
-  // Phase 2046 — fragment collection and namespacing are the client renderer's
-  // own, over the shared child enumeration, so the two tiers resolve and
-  // rename fragments over the same positions (this tier used to carry a copy).
+  // Phase 2046 / Phase 2045 — fragment collection, namespacing, and grid sort /
+  // page / window / pill helpers live on the React-free `./treeModel` subpath
+  // so both renderers share one definition and this tier never pulls React.
   collectFragments,
   curveFigure,
   curveHeight,
@@ -153,8 +152,8 @@ import {
   curveWidth,
   shownKnots,
   deterministicCorrelationId,
-  dataFieldOf,
   drawingSvg,
+  effectiveSortDescriptor,
   gridHostWindows,
   gridPage,
   gridWindow,
@@ -163,6 +162,9 @@ import {
   type PresentedWindow,
   readChart,
   registeredCharts,
+  sliceRowsToPage,
+  sortRowsByDescriptor,
+  tonedPillOf,
   // Phase 2768 — the reader's copy of the data, and the row projection it reads.
   type ExportRecords,
   type ReaderExportPolicy,
@@ -182,12 +184,11 @@ import {
   decodeFieldRange,
   decodeFieldText,
   decodeFieldTokens,
-} from '@fuaran-ui/renderer';
+} from '@fuaran-ui/renderer/treeModel';
 // Phase 1075 — the `Binding.State` seeding pass. One definition, shared with
 // the client renderer, so the two tiers cannot drift on the charter's §4/§5.
 import {
   type BehindView,
-  decimalCompare,
   staticKeyColumn,
   staticRowRecord,
   withSelectionSeeds,
@@ -214,7 +215,7 @@ import {
   textDirectionAttr,
   toneVar,
   trendSentiment,
-} from './classNames.js';
+} from '@fuaran-ui/renderer/classNames';
 import {
   type CspMode,
   type Declaration,
@@ -3216,131 +3217,9 @@ const renderGridBody = (
     : table;
 };
 
-// ─── Data-bound grid sort (Phase 818 — `sortStateKey`; parity-locked with the
-// client renderer's `readSortDescriptor` / `sortRowsByDescriptor`) ───────────
-
-const readSortDescriptor = (
-  sources: BindingSources,
-  key: string,
-): readonly [number, SortDirection] | undefined => {
-  const raw = readState(sources, key);
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
-  const rec = raw as Record<string, unknown>;
-  const col = rec['column'];
-  const dir = rec['direction'];
-  if (typeof col !== 'number' || !Number.isInteger(col) || col < 0) return undefined;
-  if (dir !== 'asc' && dir !== 'desc') return undefined;
-  return [col, dir];
-};
-
-// ─── Phase 861 — the three-way sort slot (parity-locked with the client
-// renderer and F# `BindingResolver`) ────────────────────────────────────────
-
-const effectiveSortDescriptor = (
-  sortStateKey: string | undefined,
-  defaultSort: DefaultSort | undefined,
-  sources: BindingSources,
-): readonly [number, SortDirection] | undefined => {
-  const declared: readonly [number, SortDirection] | undefined =
-    defaultSort !== undefined ? [defaultSort.column, defaultSort.direction] : undefined;
-  if (sortStateKey === undefined) return declared;
-  // An absent key is "not yet sorted" (the declared order applies); a key
-  // holding anything that is not a usable descriptor is the cycle's authored
-  // state (no sort at all).
-  if (readState(sources, sortStateKey) === undefined) return declared;
-  return readSortDescriptor(sources, sortStateKey);
-};
-
-// ─── Data-bound grid pagination (Phase 862 — `pageStateKey` / `pageSize`;
-// parity-locked with the client renderer and with F# `BindingResolver`) ──────
-
-const pageCountOf = (pageSize: number, rowCount: number): number =>
-  pageSize <= 0 ? 1 : Math.max(1, Math.ceil(rowCount / pageSize));
-
-const sliceRowsToPage = (
-  pageSize: number,
-  page: number,
-  rows: readonly unknown[],
-): readonly unknown[] => {
-  if (pageSize <= 0) return rows;
-  const clamped = Math.min(Math.max(1, page), pageCountOf(pageSize, rows.length));
-  const start = (clamped - 1) * pageSize;
-  return rows.slice(start, start + pageSize);
-};
-
-// A decimal ranks beside the numbers, after them: a column is one type in practice, and ordering
-// the two populations against each other would need a number, which is the one thing a decimal's
-// order must never go through (Phase 2006; parity with the reference host).
-const cellSortRank = (v: CellValue): number => {
-  switch (v.kind) {
-    case 'Numeric':
-      return 0;
-    case 'Decimal':
-      return 1;
-    case 'Bool':
-      return 2;
-    case 'Date':
-      return 3;
-    case 'Text':
-      return 4;
-    case 'Empty':
-      return 5;
-  }
-};
-
-const compareCells = (a: CellValue, b: CellValue): number => {
-  if (a.kind === 'Numeric' && b.kind === 'Numeric')
-    return a.value < b.value ? -1 : a.value > b.value ? 1 : 0;
-  // Phase 2006 — exact numeric order over the canonical text: never lexical ('10' after '9'),
-  // never via a number. A text outside the decimal grammar orders by code unit rather than throwing.
-  if (a.kind === 'Decimal' && b.kind === 'Decimal')
-    return decimalCompare(a.value, b.value) ?? (a.value < b.value ? -1 : a.value > b.value ? 1 : 0);
-  if (a.kind === 'Bool' && b.kind === 'Bool') return Number(a.value) - Number(b.value);
-  if (a.kind === 'Date' && b.kind === 'Date') return a.value.getTime() - b.value.getTime();
-  if (a.kind === 'Text' && b.kind === 'Text') {
-    const x = a.value.toLowerCase();
-    const y = b.value.toLowerCase();
-    return x < y ? -1 : x > y ? 1 : 0;
-  }
-  return cellSortRank(a) - cellSortRank(b);
-};
-
-const sortRowsByDescriptor = (
-  columns: readonly ColumnErased<unknown>[],
-  descriptor: readonly [number, SortDirection] | undefined,
-  rows: readonly unknown[],
-): readonly unknown[] => {
-  if (descriptor === undefined) return rows;
-  const [colIndex, direction] = descriptor;
-  const field = columns[colIndex]?.field;
-  if (field === undefined) return rows;
-  const keyed = rows.map((r) => [projectRowFieldValue(r, field), r] as const);
-  keyed.sort(([ka], [kb]) => {
-    if (ka.kind === 'Empty' && kb.kind === 'Empty') return 0;
-    if (ka.kind === 'Empty') return 1;
-    if (kb.kind === 'Empty') return -1;
-    const c = compareCells(ka, kb);
-    return direction === 'asc' ? c : -c;
-  });
-  return keyed.map(([, r]) => r);
-};
-
-// Phase 425 / 427 — the row-field projection contract is the client renderer's
-// one copy (`projectRowFieldValue` / `projectRowFieldString`), which the export
-// file reads cells through too (Phase 2768).
-
-// Phase 750 — lower a `TonedPill` for one row (parity-locked with the client renderer's
-// `tonedPillOf` and F# `BindingResolver.tonedPillOf`): the named field's text IS the
-// label, and its tone is the map's entry for that text, or `defaultTone` otherwise.
-const tonedPillOf = (
-  row: unknown,
-  field: string,
-  map: Readonly<Record<string, ToneVariant>>,
-  defaultTone: ToneVariant,
-): readonly [string, ToneVariant] => {
-  const label = projectRowFieldString(row, field);
-  return [label, map[label] ?? defaultTone];
-};
+// Phase 2045 — grid sort, pagination, row-field projection and toned-pill
+// helpers are imported from the React-free `@fuaran-ui/renderer/treeModel`
+// subpath above (one definition shared with the client renderer).
 
 // One bound-grid cell as the reference server renderer draws it (its
 // `boundCell`): the column's value projection through its declared format, a

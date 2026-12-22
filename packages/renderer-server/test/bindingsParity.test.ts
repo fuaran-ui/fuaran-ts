@@ -1,17 +1,10 @@
 // ============================================================================
-//  The server and client bindings modules resolve alike (Phase 1931).
+//  The server and client bindings modules resolve alike (Phase 1931 / 2045).
 //
-//  `src/bindings.ts` is a hand twin of @fuaran-ui/renderer's bindings module,
-//  kept local so this package carries no React dependency. Its header called it
-//  "verbatim", and it had drifted twice: list-valued Transform params (Phase 610)
-//  never reached it, and a decoded `Computed`'s remedy text was wrapped here and
-//  verbatim there. Each drift is SSR and hydration disagreeing about one tree.
-//
-//  This lock resolves EVERY binding and every text source of EVERY corpus node
-//  fixture through both modules, under several source configurations, and
-//  requires the two answers to be identical. It is not a substitute for the
-//  structural fix (one React-free module both renderers import); it is what
-//  makes the drift loud until that lands.
+//  Phase 2045 deleted the server's hand twin of `bindings.ts`; `src/index.ts`
+//  now re-exports `@fuaran-ui/renderer/bindings` directly. This lock stays as a
+//  regression guard over every corpus fixture and verifies both tiers expose
+//  the identical resolver.
 // ============================================================================
 
 import { readdirSync, readFileSync } from 'node:fs';
@@ -32,7 +25,7 @@ import {
   resolve as resolveServer,
   tryResolve as tryResolveServer,
   type BindingSources,
-} from '../src/bindings.js';
+} from '../src/index.js';
 
 import { wireCorpusRoot } from '../../../dev-scripts/corpus-root.mjs';
 

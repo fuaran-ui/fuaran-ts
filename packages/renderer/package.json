@@ -71,6 +71,26 @@
       "import": "./dist/narrowColumnRules.js",
       "require": "./dist/narrowColumnRules.cjs"
     },
+    "./bindings": {
+      "types": "./dist/bindings.d.ts",
+      "import": "./dist/bindings.js",
+      "require": "./dist/bindings.cjs"
+    },
+    "./classNames": {
+      "types": "./dist/classNames.d.ts",
+      "import": "./dist/classNames.js",
+      "require": "./dist/classNames.cjs"
+    },
+    "./accessibility": {
+      "types": "./dist/accessibility.d.ts",
+      "import": "./dist/accessibility.js",
+      "require": "./dist/accessibility.cjs"
+    },
+    "./treeModel": {
+      "types": "./dist/treeModel.d.ts",
+      "import": "./dist/treeModel.js",
+      "require": "./dist/treeModel.cjs"
+    },
     "./css": "./css/fuaran.css",
     "./css/mechanics": "./css/fuaran-mechanics.css",
     "./css/fuaran-mechanics.css": "./css/fuaran-mechanics.css"
@@ -125,6 +145,12 @@
       "optional": true
     },
     "@fuaran-ui/telemetry": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
       "optional": true
     }
   }
