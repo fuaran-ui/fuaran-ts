@@ -36,9 +36,7 @@
     "apply/styleNormaliseApply": "covered",
     "apply/updatePropApply": "covered",
     "apply/updatePropReachApply": "covered",
-    "binding-propagation": {
-      "pending": "this host has no binding walk deriving which bindings a write makes stale for the vectors to run against yet"
-    },
+    "binding-propagation": "covered",
     "chain": "covered",
     "contract-card-reject": "covered",
     "contract-card-round-trip": "covered",
@@ -83,9 +81,7 @@
       "pending": "this host does not implement the derivation trace (WIRE_FORMAT 35) yet, so its suite does not run these vectors; its evaluator already runs transformLaws, the pipelines they are drawn from"
     },
     "laws/fieldLaws": "covered",
-    "laws/propagationLaws": {
-      "pending": "this host's suite does not yet run this law family's vectors"
-    },
+    "laws/propagationLaws": "covered",
     "laws/transformLaws": "covered",
     "lenient-accept": "covered",
     "limits": "covered",

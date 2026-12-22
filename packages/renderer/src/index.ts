@@ -148,6 +148,42 @@ export {
   tryResolveFieldValue,
 } from './bindings.js';
 
+// Phase 1765 — UI-tree dependency map + dirty-set propagation (WIRE_FORMAT.md
+// §27.8.2) and bounded per-site Transform reuse.
+export {
+  bindingGraphOfTree,
+  bindingInputId,
+  dependencyMapOfRecord,
+  dirtyBindings,
+  dirtyFromChangedIds,
+  propagationEval,
+  propagationEvalFrom,
+  propagationSort,
+  type BindingGraph,
+  type BindingInput,
+  type BindingSite,
+  type DependencyMap,
+  type DirtyVerdict,
+  type NodeEvaluator,
+  type OpaqueRead,
+  type PropagationError,
+  type PropagationOrder,
+  type PropagationOutcome,
+  type PropagationResult,
+} from './bindingGraph.js';
+
+export {
+  DEFAULT_TRANSFORM_CACHE_CAPACITY,
+  closePipelineOverEnv,
+  createTransformCache,
+  siteChannelOf,
+  tablesEqual,
+  type TransformCache,
+  type TransformCacheOptions,
+  type TransformCacheStats,
+  type TransformEvaluationRecord,
+} from './transformCache.js';
+
 // A form field's stored State value, read as the field's own payload. The string
 // server renderer reads its field values through the same decoders, so a server
 // render and a hydrated client show one value.

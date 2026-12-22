@@ -363,7 +363,7 @@ const renderNodeBody = <TMsg,>(ctx: RenderContext<TMsg>, node: Node<TMsg>): Reac
   );
 };
 
-// --- The memo boundary (Phase 2074) -------------------------------------------
+// --- The memo boundary (Phase 2074 / Phase 1765) ------------------------------
 //
 // A node re-renders when, and only when, one of three things moved:
 //
@@ -371,78 +371,86 @@ const renderNodeBody = <TMsg,>(ctx: RenderContext<TMsg>, node: Node<TMsg>): Reac
 //      unchanged subtree keeps its identity and identity is a sound test;
 //   2. the context, compared field by field (a derived context such as
 //      `{ ...ctx, inErrorBoundary: true }` is a new object each render but the
-//      same context), with every BindingSources member except `state` compared
+//      same context), with every BindingSources member outside the four reactive
+//      channel bags (`state`, `filters`, `selections`, `queryResults`) compared
 //      by identity;
-//   3. a `state` key the node's SUBTREE read on an earlier render.
+//   3. a `state`, `filters`, `selections` or `queryResults` key the node's
+//      SUBTREE read on an earlier render (including transitive `Query.dependsOn`
+//      filter reads, and every `state` write for `Binding.Computed` and
+//      `NodeKind.Custom` per WIRE_FORMAT.md §27.8.2).
 //
-// What a subtree reads is not declared anywhere, so it is RECORDED: the node
-// renders against a `state` view that notes every key looked up through it,
-// and the note propagates to every ancestor node, because an ancestor that
-// skips also skips its descendants. Enumerating the bag (`Object.keys`, a
-// spread, `JSON.stringify`) marks the reader as depending on ALL of it, so a
-// reader nobody anticipated degrades to "re-render on any state change" —
-// the pre-2074 behaviour — never to a stale render. The record only grows: a
-// key read once keeps re-rendering its readers, which can cost a render and
-// can never lose one.
+// What a subtree reads is RECORDED per channel: the node renders against
+// recording channel views that note every key looked up through them, and each
+// note propagates to every ancestor node, because an ancestor that skips also
+// skips its descendants. Enumerating a bag (`Object.keys`, a spread,
+// `JSON.stringify`) marks the reader as depending on ALL of that bag.
 //
 // Handlers and effects outlive the render that created them, and a skipped
-// node keeps its old ones. They read state through the same view, which is
-// RETARGETED to the newest bag whenever the node is skipped (and passes that
+// node keeps its old ones. They read channels through the same views, which are
+// RETARGETED to the newest bags whenever the node is skipped (and pass that
 // to every descendant that shares the bag), so a handler acting at dispatch
-// time sees the state of the latest render, exactly as before memoisation.
+// time sees the channels of the latest render, exactly as before memoisation.
 
-type StateBag = Readonly<Record<string, unknown>>;
+type ChannelBag = Readonly<Record<string, unknown>>;
 
-class StateReads {
+class BagReads {
   /** The bag this node last rendered with, or was carried forward to. */
-  raw: StateBag | undefined;
+  raw: ChannelBag | undefined;
   /** Every key this node's subtree has read. */
   readonly keys = new Set<string>();
-  /** True once the subtree has enumerated the bag. */
+  /** True once the subtree has enumerated the bag (or holds an opaque reader). */
   all = false;
   /** The descendants that render against this node's bag unchanged. */
-  readonly sharers = new Set<StateReads>();
+  readonly sharers = new Set<BagReads>();
 
-  constructor(readonly parent: StateReads | undefined) {}
+  constructor(readonly parent: BagReads | undefined) {}
 
   note(key: string): void {
     // Every ancestor already holds a key its descendant holds, so the walk can
     // stop at the first one that has it.
-    for (let r: StateReads | undefined = this; r !== undefined && !r.keys.has(key); r = r.parent) {
+    for (let r: BagReads | undefined = this; r !== undefined && !r.keys.has(key); r = r.parent) {
       r.keys.add(key);
     }
   }
 
   noteAll(): void {
-    for (let r: StateReads | undefined = this; r !== undefined && !r.all; r = r.parent) {
+    for (let r: BagReads | undefined = this; r !== undefined && !r.all; r = r.parent) {
       r.all = true;
     }
   }
 
-  retarget(raw: StateBag | undefined): void {
+  retarget(raw: ChannelBag | undefined): void {
     if (this.raw === raw) return;
     this.raw = raw;
     for (const s of this.sharers) s.retarget(raw);
   }
 
   /** Would this subtree read the same values from `next` as from its current bag? */
-  unchangedIn(next: StateBag | undefined): boolean {
+  unchangedIn(next: ChannelBag | undefined): boolean {
     const prev = this.raw;
     if (prev === next) return true;
-    if (prev === undefined || next === undefined || this.all) return false;
+    if (this.all) return false;
     for (const key of this.keys) {
-      const had = Object.prototype.hasOwnProperty.call(prev, key);
-      if (had !== Object.prototype.hasOwnProperty.call(next, key)) return false;
-      if (had && !Object.is(prev[key], next[key])) return false;
+      const hadPrev = prev !== undefined && Object.prototype.hasOwnProperty.call(prev, key);
+      const hadNext = next !== undefined && Object.prototype.hasOwnProperty.call(next, key);
+      if (hadPrev !== hadNext) return false;
+      if (hadPrev && !Object.is(prev![key], next![key])) return false;
     }
     return true;
   }
 }
 
-/** The recording views handed out, and whose reads each one notes. */
-const viewOwners = new WeakMap<object, StateReads>();
+interface ChannelReads {
+  readonly state: BagReads;
+  readonly filters: BagReads;
+  readonly selections: BagReads;
+  readonly queryResults: BagReads;
+}
 
-const recordingView = (reads: StateReads): StateBag => {
+/** The recording views handed out, and whose reads each one notes. */
+const viewOwners = new WeakMap<object, BagReads>();
+
+const recordingView = (reads: BagReads): ChannelBag => {
   const view = new Proxy({} as Record<string, unknown>, {
     get: (_t, key) => {
       if (typeof key !== 'string') return undefined;
@@ -473,8 +481,8 @@ const recordingView = (reads: StateReads): StateBag => {
   return view;
 };
 
-/** The nearest enclosing node's record — where a node's reads propagate to. */
-const ReadsContext = createContext<StateReads | undefined>(undefined);
+/** The nearest enclosing node's channel records — where a node's reads propagate to. */
+const ReadsContext = createContext<ChannelReads | undefined>(undefined);
 
 const sameMembers = (a: object, b: object, ...skips: string[]): boolean => {
   if (a === b) return true;
@@ -497,30 +505,61 @@ const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => {
   return true;
 };
 
-/** The context unchanged in everything but `sources.state`, which is judged per key. */
-const sameContextBesideState = (a: RenderContext<unknown>, b: RenderContext<unknown>): boolean =>
+/** The context unchanged in everything outside the four per-key tracked channel bags. */
+const sameContextBesideTrackedSources = (
+  a: RenderContext<unknown>,
+  b: RenderContext<unknown>,
+): boolean =>
   a === b ||
   (sameMembers(a, b, 'sources', 'renderBudget') &&
     // `expandingFragments` is a fresh Set per expansion; its CONTENT is the fact.
     sameSet(a.expandingFragments, b.expandingFragments) &&
-    sameMembers(a.sources, b.sources, 'state'));
+    sameMembers(a.sources, b.sources, 'state', 'filters', 'selections', 'queryResults'));
 
-/** The raw bag behind a (possibly recording) `state`, and the record that owns it. */
-const unwrapState = (
-  state: StateBag | undefined,
-): { readonly raw: StateBag | undefined; readonly owner: StateReads | undefined } => {
-  if (state === undefined) return { raw: undefined, owner: undefined };
-  const owner = viewOwners.get(state);
-  return owner === undefined ? { raw: state, owner: undefined } : { raw: owner.raw, owner };
+/** The raw bag behind a (possibly recording) channel bag, and the record that owns it. */
+const unwrapBag = (
+  bag: ChannelBag | undefined,
+): { readonly raw: ChannelBag | undefined; readonly owner: BagReads | undefined } => {
+  if (bag === undefined) return { raw: undefined, owner: undefined };
+  const owner = viewOwners.get(bag);
+  return owner === undefined ? { raw: bag, owner: undefined } : { raw: owner.raw, owner };
 };
 
+interface ChannelOwners {
+  state: BagReads | undefined;
+  filters: BagReads | undefined;
+  selections: BagReads | undefined;
+  queryResults: BagReads | undefined;
+}
+
+interface ChannelViews {
+  readonly state: ChannelBag;
+  readonly filters: ChannelBag;
+  readonly selections: ChannelBag;
+  readonly queryResults: ChannelBag;
+}
+
 interface NodeViewMemo {
-  readonly reads: StateReads;
-  owner: StateReads | undefined;
+  readonly reads: ChannelReads;
+  readonly views: ChannelViews;
+  readonly owners: ChannelOwners;
   node: Node<unknown> | undefined;
   ctx: RenderContext<unknown> | undefined;
   element: ReactElement | null;
 }
+
+const syncSharer = (
+  owners: ChannelOwners,
+  slot: keyof ChannelOwners,
+  reads: BagReads,
+  nextOwner: BagReads | undefined,
+): void => {
+  if (nextOwner !== owners[slot]) {
+    owners[slot]?.sharers.delete(reads);
+    nextOwner?.sharers.add(reads);
+    owners[slot] = nextOwner;
+  }
+};
 
 function NodeView({
   ctx,
@@ -532,9 +571,26 @@ function NodeView({
   const parent = useContext(ReadsContext);
   const memoRef = useRef<NodeViewMemo | undefined>(undefined);
   if (memoRef.current === undefined) {
+    const reads: ChannelReads = {
+      state: new BagReads(parent?.state),
+      filters: new BagReads(parent?.filters),
+      selections: new BagReads(parent?.selections),
+      queryResults: new BagReads(parent?.queryResults),
+    };
     memoRef.current = {
-      reads: new StateReads(parent),
-      owner: undefined,
+      reads,
+      views: {
+        state: recordingView(reads.state),
+        filters: recordingView(reads.filters),
+        selections: recordingView(reads.selections),
+        queryResults: recordingView(reads.queryResults),
+      },
+      owners: {
+        state: undefined,
+        filters: undefined,
+        selections: undefined,
+        queryResults: undefined,
+      },
       node: undefined,
       ctx: undefined,
       element: null,
@@ -542,18 +598,24 @@ function NodeView({
   }
   const memo = memoRef.current;
   const { reads } = memo;
-  const { raw, owner } = unwrapState(ctx.sources.state);
+  const stateBag = unwrapBag(ctx.sources.state);
+  const filtersBag = unwrapBag(ctx.sources.filters);
+  const selectionsBag = unwrapBag(ctx.sources.selections);
+  const queryResultsBag = unwrapBag(ctx.sources.queryResults);
 
-  // A descendant rendering against this node's bag unchanged is retargeted
-  // with it, so its handlers see the newest bag even while it is skipped.
-  if (owner !== memo.owner) {
-    memo.owner?.sharers.delete(reads);
-    owner?.sharers.add(reads);
-    memo.owner = owner;
-  }
+  // A descendant rendering against this node's bags unchanged is retargeted
+  // with them, so its handlers see the newest bags even while it is skipped.
+  syncSharer(memo.owners, 'state', reads.state, stateBag.owner);
+  syncSharer(memo.owners, 'filters', reads.filters, filtersBag.owner);
+  syncSharer(memo.owners, 'selections', reads.selections, selectionsBag.owner);
+  syncSharer(memo.owners, 'queryResults', reads.queryResults, queryResultsBag.owner);
+
   useEffect(
     () => () => {
-      memo.owner?.sharers.delete(reads);
+      memo.owners.state?.sharers.delete(reads.state);
+      memo.owners.filters?.sharers.delete(reads.filters);
+      memo.owners.selections?.sharers.delete(reads.selections);
+      memo.owners.queryResults?.sharers.delete(reads.queryResults);
     },
     [memo, reads],
   );
@@ -562,21 +624,43 @@ function NodeView({
     ctx.expandingFragments.size === 0 &&
     memo.node === node &&
     memo.ctx !== undefined &&
-    sameContextBesideState(memo.ctx, ctx) &&
-    reads.unchangedIn(raw)
+    sameContextBesideTrackedSources(memo.ctx, ctx) &&
+    reads.state.unchangedIn(stateBag.raw) &&
+    reads.filters.unchangedIn(filtersBag.raw) &&
+    reads.selections.unchangedIn(selectionsBag.raw) &&
+    reads.queryResults.unchangedIn(queryResultsBag.raw)
   ) {
-    reads.retarget(raw);
+    reads.state.retarget(stateBag.raw);
+    reads.filters.retarget(filtersBag.raw);
+    reads.selections.retarget(selectionsBag.raw);
+    reads.queryResults.retarget(queryResultsBag.raw);
     memo.ctx = ctx;
     // The same element: React skips this subtree without rendering it.
     return memo.element;
   }
 
-  // Rendering: only THIS record moves to the new bag. Its sharers are compared
+  // Rendering: only THIS record moves to the new bags. Its sharers are compared
   // (and moved) as React reaches them; moving them here would make every
   // descendant look unchanged against the very bag it is about to be judged on.
-  reads.raw = raw;
-  const tracked: RenderContext<unknown> =
-    raw === undefined ? ctx : { ...ctx, sources: { ...ctx.sources, state: recordingView(reads) } };
+  reads.state.raw = stateBag.raw;
+  reads.filters.raw = filtersBag.raw;
+  reads.selections.raw = selectionsBag.raw;
+  reads.queryResults.raw = queryResultsBag.raw;
+  // WIRE_FORMAT.md §27.8.2 — a Custom node's host renderer may read any state
+  // key, so every state write makes it stale while filter, selection and query
+  // writes leave it clean.
+  if (node.kind.kind === 'Custom') reads.state.noteAll();
+
+  const tracked: RenderContext<unknown> = {
+    ...ctx,
+    sources: {
+      ...ctx.sources,
+      state: memo.views.state,
+      filters: memo.views.filters,
+      selections: memo.views.selections,
+      queryResults: memo.views.queryResults,
+    },
+  };
   const body = renderNodeBody(tracked, node);
   const element = <ReadsContext.Provider value={reads}>{body}</ReadsContext.Provider>;
   memo.node = node;
