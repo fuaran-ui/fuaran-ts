@@ -266,7 +266,7 @@ export const decadeOf = (x: number): number => {
   let k = 0;
   let p = 1.0;
   if (x >= 1.0)
-    while (p * 10.0 <= x) {
+    while (p * 10.0 <= x && k < 400) {
       p *= 10.0;
       k++;
     }

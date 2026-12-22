@@ -144,3 +144,15 @@ describe('why the NaN half of the rule is unobservable here — the three guards
     expect(finiteText(drawing)).toBe(true);
   });
 });
+
+describe('an extent past the greatest double (Phase 3127)', () => {
+  // Two finite values can stand further apart than a double can say, and no power of ten
+  // passes infinity: the search for the span's decade must stop by itself.
+  it('ends in a drawing', () => {
+    const rows: ChartRow[] = [
+      { x: 'a', y: -1.7e308 },
+      { x: 'b', y: 1.7e308 },
+    ];
+    expect(lower(line(), rows).viewBox.width).toBe(640);
+  });
+});
