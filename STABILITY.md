@@ -3638,3 +3638,25 @@ Before this repo flips public (public GitHub repository, published-to-npm packag
 - **`@fuaran-ui/ui` rides the untagged `0.30.3`**: `preEmitValidate` reads a histogram's x as a number
   (`CHART_FIELD_TYPE_MISMATCH`) and an `Instant` axis's as a date (`CHART_TEMPORAL_X_NOT_DATE`), and `fuaran.chart`
   takes `yScale`, `curve`, `markers`, `innerRadius`, `centreLabel` and `binEndField`.
+
+### Unreleased — a chart read, muted, zoomed and brushed in the page (Phase 3128, D92)
+
+- **`@fuaran-ui/schema` rides the untagged `0.32.0`**: `ChartSpec` gains `viewportStateKey`, `brushStateKey` and
+  `showNavigator`. **`showNavigator` is a required member of the interface**, as `markers` is, so a hand-written
+  `ChartSpec` literal states it; the wire omits `false`. The package also exports `CHART_WINDOW_KEY`, the state keys a
+  declared key stands for, and `chartNoWindow`, why a chart has no stretch of an x axis to name.
+- **`@fuaran-ui/ops` rides the untagged `0.35.3`** and **`@fuaran-ui/ui` the untagged `0.30.3`**: the codec reads and
+  writes the three members, and `fuaran.chart` takes them.
+- **`@fuaran-ui/charts` rides the untagged `0.18.1`**: `StagedChart.lower` takes a reader's view as a second argument,
+  the series muted and the stretch of the x axis drawn, and `StagedChart.readout` gives what a client reads that drawing
+  by, with the values the lowering's own formatter wrote. `chartExploration` is every step a reader takes over a
+  readout, as one value. No chart drawn whole changes by a byte.
+- **`@fuaran-ui/renderer` rides the untagged `0.33.1`**: **every lowered chart with an x axis, or with series to mute,
+  is explored in the page**, with nothing declared: a rule and a card follow the pointer and the arrow keys, and the
+  legend's entries are buttons. A declared `viewportStateKey` adds zooming, a `brushStateKey` selecting. The served
+  markup, and so the first render over it, is what it was. Once the page is live **the drawing stands inside
+  `.fuaran-chart-explore`**, so a host's selector that named it as a direct child of the chart's element no longer
+  matches, and the plot takes one tab stop. `ChartLowering` gains the optional `chartExploration`: a registered charts
+  module without it leaves its charts as they were.
+- **`@fuaran-ui/renderer-server` rides its untagged slot**: a chart whose window is in the sources' state is drawn over
+  it.

@@ -587,6 +587,42 @@ export const soloed = (
   return muted.length === others.length && muted.every((j, k) => j === others[k]) ? [] : others;
 };
 
+/** Every step a reader takes on a drawn chart, as one value: the renderers reach the
+ * charts module only through what a host registers, and this is that part of it. */
+export const chartExploration = {
+  CHART_ZOOM_STEP,
+  WHOLE_VIEW,
+  cardEntries,
+  entryWords,
+  growSpan,
+  keyStep,
+  navigated,
+  navigatorKey,
+  nearestEntry,
+  nearestStop,
+  placeCard,
+  readValueRange,
+  readWindow,
+  selectionWords,
+  shiftSpan,
+  shownWords,
+  soloed,
+  spanWords,
+  stopsBetween,
+  stopsOf,
+  toggled,
+  valueLadder,
+  valuesBetween,
+  viewInState,
+  wheelSteps,
+  widened,
+  windowOf,
+  windowWrites,
+  zoomSpan,
+} as const;
+
+export type ChartExploration = typeof chartExploration;
+
 // ── The cut at the plot's edges ──────────────────────────────────────────────
 //
 // A window's lowering places every row, so a line runs on to its next point outside

@@ -54,6 +54,7 @@ const chartNode = (): Node<never> => ({
         orientation: 'Vertical',
         normalized: false,
         markers: false,
+        showNavigator: false,
         exportable: false,
       },
     },

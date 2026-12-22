@@ -301,12 +301,18 @@ export const stage = (declared: ChartLowerSpec, rows: readonly ChartRow[]): Stag
     else views = [[style, view, lowered] as const, ...views].slice(0, 4);
     return lowered;
   };
+  const readouts = new WeakMap<Lowering, { readonly value: ChartReadout | undefined }>();
   let table: { value: ChartTable | null } | undefined;
   return {
     lower: (style, view = WHOLE_VIEW) => loweredIn(style, view).drawing,
     readout: (style, view = WHOLE_VIEW) => {
       const lowered = loweredIn(style, view);
-      return 'refusal' in lowered ? undefined : lowered.readout();
+      let held = readouts.get(lowered);
+      if (held === undefined) {
+        held = { value: 'refusal' in lowered ? undefined : lowered.readout() };
+        readouts.set(lowered, held);
+      }
+      return held.value;
     },
     tableModel: () => {
       table ??= { value: tableWithFields(spec, reading().fields, reading().sorted) };

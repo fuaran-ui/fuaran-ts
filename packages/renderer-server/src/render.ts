@@ -3357,7 +3357,10 @@ const renderChart = (
     // Phase 3059 — the chart is read once (`readChart`): its drawing, its table
     // and its export file are all built from that one reading.
     const reading = readChart(charts, lowerSpec, chartRows);
-    const svg = drawingSvg(ctx.sources, reading.lower());
+    // Phase 3128 — drawn over the window state holds under its `viewportStateKey`, as
+    // the client draws it first.
+    const view = charts.chartExploration?.viewInState(spec, (key) => readState(ctx.sources, key));
+    const svg = drawingSvg(ctx.sources, reading.lower(undefined, view));
     // Phase 2804 — the data table under the render policy, the markup the
     // client tier emits (`@fuaran-ui/renderer`'s `chartTable.ts`), and the
     // reference server renderer's byte for byte. `Off` never computes it.

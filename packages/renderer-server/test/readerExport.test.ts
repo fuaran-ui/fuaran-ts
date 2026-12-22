@@ -35,6 +35,7 @@ const chart = (exportable: boolean): Node<never> =>
       orientation: 'Vertical',
       normalized: false,
       markers: false,
+      showNavigator: false,
       exportable,
     },
   });

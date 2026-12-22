@@ -107,7 +107,7 @@ const readOwnerSvgRect = (
   return { left: r.left, top: r.top, width: r.width, height: r.height };
 };
 
-const focusNoScroll = (el: Element): void => {
+export const focusNoScroll = (el: Element): void => {
   try {
     if (typeof (el as HTMLElement).focus === 'function') {
       (el as HTMLElement).focus({ preventScroll: true });
@@ -117,7 +117,7 @@ const focusNoScroll = (el: Element): void => {
   }
 };
 
-const setCapture = (el: Element, pointerId: number): void => {
+export const setCapture = (el: Element, pointerId: number): void => {
   try {
     if (typeof el.setPointerCapture === 'function') el.setPointerCapture(pointerId);
   } catch {
@@ -125,7 +125,7 @@ const setCapture = (el: Element, pointerId: number): void => {
   }
 };
 
-const releaseCapture = (el: Element, pointerId: number): void => {
+export const releaseCapture = (el: Element, pointerId: number): void => {
   try {
     if (
       typeof el.hasPointerCapture === 'function' &&
@@ -144,7 +144,7 @@ const isInsideHandle = (target: EventTarget | null): boolean => {
   return (target as Element).closest('.fuaran-drawing-handle') !== null;
 };
 
-const containsActiveElement = (el: HTMLDivElement): boolean =>
+export const containsActiveElement = (el: HTMLElement): boolean =>
   typeof document !== 'undefined' &&
   document.activeElement !== null &&
   el.contains(document.activeElement);

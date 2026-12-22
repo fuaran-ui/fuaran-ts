@@ -22,6 +22,7 @@
 // ============================================================================
 
 import type {
+  ChartExploration,
   isLowered,
   lower,
   rowOfMarkId,
@@ -50,6 +51,9 @@ export interface ChartLowering {
   /** Phase 3125 — the row a clicked mark was drawn from. Optional: with a charts
    * module that predates it, a click on a chart selects nothing, as before. */
   readonly rowOfMarkId?: typeof rowOfMarkId;
+  /** Phase 3128 — the steps a reader takes on a drawn chart. Optional: with a charts
+   * module that predates it, a chart is its picture and its table, whole. */
+  readonly chartExploration?: ChartExploration;
 }
 
 // Shared across the root barrel, the React-free `./treeModel` subpath, and

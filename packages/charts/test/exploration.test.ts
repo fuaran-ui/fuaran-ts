@@ -10,14 +10,17 @@ import { defaults, nodeId } from '@fuaran-ui/schema';
 import { describe, expect, it } from 'vitest';
 
 import type { ChartLowerSpec, ChartReadout, ChartRow, ChartView } from '../src/index.js';
-import {
+import { chartExploration, lowerNode, stage } from '../src/index.js';
+
+import { wireCorpusRoot } from '../../../dev-scripts/corpus-root.mjs';
+
+const {
   CHART_ZOOM_STEP,
   WHOLE_VIEW,
   cardEntries,
   entryWords,
   growSpan,
   keyStep,
-  lowerNode,
   navigated,
   navigatorKey,
   nearestStop,
@@ -29,7 +32,6 @@ import {
   shownWords,
   soloed,
   spanWords,
-  stage,
   stopsBetween,
   stopsOf,
   toggled,
@@ -39,9 +41,7 @@ import {
   widened,
   windowWrites,
   zoomSpan,
-} from '../src/index.js';
-
-import { wireCorpusRoot } from '../../../dev-scripts/corpus-root.mjs';
+} = chartExploration;
 
 const DIR = join(wireCorpusRoot(), 'chart-lowering', 'exploration');
 const NAMES = existsSync(DIR)

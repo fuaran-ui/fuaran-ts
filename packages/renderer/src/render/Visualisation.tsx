@@ -7,7 +7,7 @@
 //  adapter-less fallback. Link cells route href through the sanitiser.
 // ============================================================================
 
-import type { ReactElement, ReactNode } from 'react';
+import type { MouseEvent, ReactElement, ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type {
@@ -17,6 +17,7 @@ import type {
   ChartKind,
   ChartSpec,
   ColumnErased,
+  DrawingSpec,
   GridSpec,
   JsonValue,
   MapSpec,
@@ -24,13 +25,21 @@ import type {
   TableSpec,
   VisKind,
 } from '@fuaran-ui/schema';
+import { chartNoWindow } from '@fuaran-ui/schema';
 import { staticKeyColumn, staticRowRecord } from '@fuaran-ui/ops';
-import type { ChartRow, ChartTable } from '@fuaran-ui/charts';
+import type {
+  ChartExploration as ChartExplorationSteps,
+  ChartRow,
+  ChartTable,
+  ChartView,
+} from '@fuaran-ui/charts';
 
 import {
+  type BindingSources,
   asArray,
   dataFieldOf,
   ownValue,
+  readState,
   renderCellValue,
   renderText,
   resolve,
@@ -48,6 +57,7 @@ import {
   chartTableInnerHtml,
   chartTableOfReading,
   readChart,
+  withDetails,
 } from '../chartTable.js';
 import { gridPrintBreakClasses, gridRowInteractiveClass, toneVar } from '../classNames.js';
 import type { RenderContext } from '../context.js';
@@ -97,6 +107,7 @@ import {
   type PresentedWindow,
   type RowWindow,
 } from '../treeModel.js';
+import { ChartExploration } from './ChartExploration.js';
 import { DrawingCanvas, useCanvasAvailability } from './DrawingCanvas.js';
 import { deterministicCorrelationId, renderNode } from './core.js';
 
@@ -1100,34 +1111,28 @@ const chartPointSelected = <TMsg,>(
 };
 
 /**
- * A lowered chart's drawing and its data table (Phase 2804): the markup the server
- * tier emits (`chartTable.ts`), or, above the policy's mark threshold, the same
- * drawing on a canvas beside the same table (Phase 3125). Which of the two is
- * decided before any markup is built. The markup is the answer wherever the canvas
- * is not: a string render, the first render over a served page, and a drawing or
- * a page the canvas cannot paint.
+ * A chart drawn in one view (Phase 3128): its markup, or, above the policy's mark
+ * threshold, the same drawing on a canvas (Phase 3125).
  *
  * Either way a click names a mark and `pick` decides what it means. The markup's
  * marks are a raw string with no element of ours to hang a handler on, so the
  * click is read off the mark's own attribute.
  */
-const ChartDrawing = <TMsg,>({
-  ctx,
-  nodeId,
-  reading,
-  table,
+const ChartPicture = ({
+  sources,
+  drawing,
+  threshold,
+  detailsId,
   pick,
 }: {
-  readonly ctx: RenderContext<TMsg>;
-  readonly nodeId: string;
-  readonly reading: ChartReading;
-  readonly table: ChartTable | null;
+  readonly sources: BindingSources;
+  readonly drawing: DrawingSpec;
+  /** The marks above which it is painted; absent is never. */
+  readonly threshold: number | undefined;
+  readonly detailsId: string | undefined;
   readonly pick: (markId: string) => void;
 }): ReactElement => {
-  const { sources } = ctx;
   const canvas = useCanvasAvailability();
-  const drawing = useMemo(() => reading.lower(), [reading]);
-  const threshold = canvas.mounted ? canvasThreshold(ctx.markSurface) : undefined;
   const scene = useMemo(
     () =>
       threshold !== undefined && marksExceed(threshold, drawing)
@@ -1139,44 +1144,140 @@ const ChartDrawing = <TMsg,>({
   const html = useMemo(() => {
     if (onCanvas) return '';
     const svg = drawingSvg(sources, drawing);
-    return table !== null ? chartTableHostInnerHtml(sources, nodeId, svg, table) : svg;
-  }, [onCanvas, sources, drawing, table, nodeId]);
+    return detailsId === undefined ? svg : withDetails(detailsId, svg);
+  }, [onCanvas, sources, drawing, detailsId]);
+  return onCanvas ? (
+    <DrawingCanvas
+      key="canvas"
+      scene={scene}
+      refuse={canvas.refuse}
+      detailsId={detailsId}
+      pick={pick}
+    />
+  ) : (
+    <div
+      key="svg"
+      onClick={(e) => pickMark(e, pick)}
+      dangerouslySetInnerHTML={{ __html: trustedHtml(html) }}
+    />
+  );
+};
 
-  if (onCanvas) {
-    const detailsId = table !== null ? chartTableId(nodeId) : undefined;
-    const surface = (
-      <DrawingCanvas
-        key="canvas"
-        scene={scene}
-        refuse={canvas.refuse}
-        detailsId={detailsId}
+/** The mark a click on a drawing's markup landed on, if any. */
+const pickMark = (e: MouseEvent, pick: (markId: string) => void): void => {
+  const markId = (e.target as Element)
+    .closest('[data-fuaran-mark]')
+    ?.getAttribute('data-fuaran-mark');
+  if (markId) pick(markId);
+};
+
+/**
+ * A lowered chart's drawing and its data table (Phase 2804): the markup the server
+ * tier emits (`chartTable.ts`), which is the answer to a string render and to the
+ * first render over a served page. Once the page is live, a chart a reader has
+ * something to read along or to mute is drawn inside the layer they explore it by
+ * (Phase 3128), and one over the policy's threshold on a canvas (Phase 3125), each
+ * beside the same table.
+ */
+const ChartDrawing = <TMsg,>({
+  ctx,
+  nodeId,
+  spec,
+  reading,
+  view,
+  steps,
+  table,
+  pick,
+}: {
+  readonly ctx: RenderContext<TMsg>;
+  readonly nodeId: string;
+  readonly spec: ChartSpec<TMsg>;
+  readonly reading: ChartReading;
+  /** The view state holds, which every host draws first. */
+  readonly view: ChartView | undefined;
+  readonly steps: ChartExplorationSteps | undefined;
+  readonly table: ChartTable | null;
+  readonly pick: (markId: string) => void;
+}): ReactElement => {
+  const { sources } = ctx;
+  const { mounted } = useCanvasAvailability();
+  const drawing = useMemo(() => reading.lower(undefined, view), [reading, view]);
+  const threshold = mounted ? canvasThreshold(ctx.markSurface) : undefined;
+  const whole = mounted && steps !== undefined ? reading.readout?.() : undefined;
+  const explored =
+    whole !== undefined &&
+    (whole.stops.length > 0 || (whole.series.length > 1 && whole.legend.length > 0));
+  const live = explored || (threshold !== undefined && marksExceed(threshold, drawing));
+  const html = useMemo(() => {
+    if (live) return '';
+    const svg = drawingSvg(sources, drawing);
+    return table !== null ? chartTableHostInnerHtml(sources, nodeId, svg, table) : svg;
+  }, [live, sources, drawing, table, nodeId]);
+
+  if (!live) {
+    return (
+      <div
+        key="markup"
+        {...(table !== null ? { className: CHART_TABLE_HOST_CLASS } : {})}
+        onClick={(e) => pickMark(e, pick)}
+        dangerouslySetInnerHTML={{ __html: trustedHtml(html) }}
+      />
+    );
+  }
+  const detailsId = table !== null ? chartTableId(nodeId) : undefined;
+  const picture = (drawn: DrawingSpec): ReactElement => (
+    <ChartPicture
+      sources={sources}
+      drawing={drawn}
+      threshold={threshold}
+      detailsId={detailsId}
+      pick={pick}
+    />
+  );
+  let surface = picture(drawing);
+  if (explored && steps !== undefined) {
+    // Read from and written to the two state slots the document names.
+    const windowed = chartNoWindow(spec) === undefined;
+    const brushKey = windowed ? spec.brushStateKey : undefined;
+    const state = (key: string): unknown => readState(sources, key);
+    surface = (
+      <ChartExploration
+        steps={steps}
+        name={
+          spec.title !== undefined
+            ? renderText(sources, spec.title)
+            : `Chart of ${whole.series.map((s) => s.name).join(', ')}`
+        }
+        width={drawing.viewBox.width}
+        height={drawing.viewBox.height}
+        whole={whole}
+        readout={(at) => reading.readout?.(at)}
+        picture={(at) => picture(reading.lower(undefined, at))}
+        window={view?.window}
+        selection={brushKey === undefined ? undefined : steps.readWindow(state, brushKey)}
+        selectedValues={brushKey === undefined ? undefined : steps.readValueRange(state, brushKey)}
+        viewportKey={windowed ? spec.viewportStateKey : undefined}
+        brushKey={brushKey}
+        navigator={spec.showNavigator === true}
+        scope={ctx.runtime}
+        write={(entries) => {
+          for (const [key, value] of entries) writeBackTo(ctx, { kind: 'State', key }, value);
+        }}
         pick={pick}
       />
     );
-    return table === null ? (
-      surface
-    ) : (
-      <div key="canvas" className={CHART_TABLE_HOST_CLASS}>
-        {surface}
-        <details
-          className="fuaran-chart-table"
-          id={detailsId}
-          dangerouslySetInnerHTML={{ __html: trustedHtml(chartTableInnerHtml(sources, table)) }}
-        />
-      </div>
-    );
   }
-  return (
-    <div
-      key="svg"
-      {...(table !== null ? { className: CHART_TABLE_HOST_CLASS } : {})}
-      onClick={(e) => {
-        const mark = (e.target as Element).closest('[data-fuaran-mark]');
-        const markId = mark?.getAttribute('data-fuaran-mark');
-        if (markId) pick(markId);
-      }}
-      dangerouslySetInnerHTML={{ __html: trustedHtml(html) }}
-    />
+  return table === null ? (
+    surface
+  ) : (
+    <div key="live" className={CHART_TABLE_HOST_CLASS}>
+      {surface}
+      <details
+        className="fuaran-chart-table"
+        id={detailsId}
+        dangerouslySetInnerHTML={{ __html: trustedHtml(chartTableInnerHtml(sources, table)) }}
+      />
+    </div>
   );
 };
 
@@ -1219,11 +1320,15 @@ const renderChart = <TMsg,>(
     // Phase 3059 — the chart is read once (`readChart`): its drawing, its table
     // and its export file are all built from that one reading.
     const reading = readChart(charts, lowerSpec, chartRows);
+    const steps = charts.chartExploration;
     const drawing = (
       <ChartDrawing
         ctx={ctx}
         nodeId={nodeId}
+        spec={spec}
         reading={reading}
+        view={steps?.viewInState(spec, (key) => readState(ctx.sources, key))}
+        steps={steps}
         table={chartTableOfReading(ctx.chartTable, reading)}
         pick={(markId) => {
           const row = charts.rowOfMarkId?.(lowerSpec, chartRows, markId);

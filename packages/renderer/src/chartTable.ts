@@ -18,7 +18,14 @@
 //  alone, byte for byte as before.
 // ============================================================================
 
-import type { ChartLowerSpec, ChartLowerStyle, ChartRow, ChartTable } from '@fuaran-ui/charts';
+import type {
+  ChartLowerSpec,
+  ChartLowerStyle,
+  ChartReadout,
+  ChartRow,
+  ChartTable,
+  ChartView,
+} from '@fuaran-ui/charts';
 import type { DrawingSpec } from '@fuaran-ui/schema';
 
 import { type BindingSources, renderText } from './bindings.js';
@@ -99,7 +106,10 @@ export const chartTableOf = (
  * each computed once. The table and the rows are `undefined` when the module
  * predates them, as a chart then offers neither. */
 export interface ChartReading {
-  readonly lower: (style?: ChartLowerStyle) => DrawingSpec;
+  readonly lower: (style?: ChartLowerStyle, view?: ChartView) => DrawingSpec;
+  /** What a reader steps through on that drawing (Phase 3128); absent when the module
+   * predates it, whose charts are always drawn whole. */
+  readonly readout?: ((view?: ChartView) => ChartReadout | undefined) | undefined;
   readonly tableModel: (() => ChartTable | null) | undefined;
   readonly sortedRows: (() => readonly ChartRow[]) | undefined;
 }
@@ -114,7 +124,15 @@ export const readChart = (
   const { stage, tableModel, sortedRows } = charts;
   if (stage !== undefined && tableModel !== undefined && sortedRows !== undefined) {
     const staged = stage(spec, rows);
-    return { lower: staged.lower, tableModel: staged.tableModel, sortedRows: staged.sortedRows };
+    return {
+      lower: staged.lower,
+      // `readout` is absent from a module that predates it, whatever the types say.
+      readout:
+        (staged.readout as typeof staged.readout | undefined) &&
+        ((view) => staged.readout(undefined, view)),
+      tableModel: staged.tableModel,
+      sortedRows: staged.sortedRows,
+    };
   }
   let table: { value: ChartTable | null } | undefined;
   let sorted: readonly ChartRow[] | undefined;

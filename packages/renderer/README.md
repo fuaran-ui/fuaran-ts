@@ -59,6 +59,24 @@ yet, so run them where the data is prepared. Past 10,000 rows a series is refuse
 A click on a mark runs the chart's `onPointClick` with the mark's row, or, for a chart without one, publishes the row
 through `runtime.setSelection` under the chart's node id.
 
+### Reading and exploring a chart
+
+Once the page is live, a chart with an x axis is read by a rule that follows the pointer, a finger or the arrow keys,
+with a card of every series at the nearest row, and a chart with several series mutes them by its legend's own entries
+(Shift shows one alone). Neither needs anything from the document or the host.
+
+A document can also name two state slots, which the chart writes through `runtime.setState` and reads from
+`sources.state`:
+
+- `viewportStateKey`: the stretch of the x axis drawn. The wheel zooms once the chart has the focus, or with Ctrl; an
+  unfocused, unmodified wheel is always the page's to scroll. Charts that name one key share their window and their rule.
+- `brushStateKey`: the stretch selected, which a filter elsewhere in the document reads. A drag selects where this is
+  declared, and Alt with a drag zooms.
+
+Both are written as `<key>.from` and `<key>.to`, with `<key>.values` naming the categories inside on a category axis and
+`<key>.yFrom` and `<key>.yTo` bounding a scatter's values. Clearing writes `null` to each. `showNavigator` draws the
+whole axis, small, under a chart that zooms. The server draws a window that is in its sources' state.
+
 ## Custom-renderer registry
 
 `NodeKind.Custom` is the bounded escape hatch. Registries are **per-instance**

@@ -41,6 +41,7 @@ const chartNode = (
         orientation: 'Vertical',
         normalized: false,
         markers: false,
+        showNavigator: false,
         exportable: false,
       },
     },
@@ -199,6 +200,7 @@ const baseSpec: ChartSpec<never> = {
   orientation: 'Vertical',
   normalized: false,
   markers: false,
+  showNavigator: false,
   exportable: false,
 };
 
@@ -492,6 +494,7 @@ describe('the threaded fields reach the drawing with their declared meaning', ()
       orientation: 'Vertical',
       normalized: false,
       markers: false,
+      showNavigator: false,
       exportable: false,
     };
     // A temporal axis draws its own calendar tick format; a category band axis

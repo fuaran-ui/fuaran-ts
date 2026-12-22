@@ -188,6 +188,7 @@ const scatter = (
         orientation: 'Vertical',
         normalized: false,
         markers: false,
+        showNavigator: false,
         exportable: false,
         ...change,
       },
@@ -403,7 +404,8 @@ describe('a chart over the threshold, on a canvas (Phase 3125)', () => {
     page.theme();
     expect(page.frames.size).toBe(1);
     draw(element(scatter(5, 60), 'SvgOnly'));
-    expect(page.held()).toBe(before);
+    // The one is the layer a chart is explored by, which either surface stands under.
+    expect(page.held()).toBe(before + 1);
     draw(element(scatter(5, 60), over));
     page.theme();
     act(() => root.render(null));

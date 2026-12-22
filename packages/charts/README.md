@@ -145,6 +145,26 @@ Three rules the lowering applies, each pinned by the shared goldens:
 `Pie` is neutralised for all three members: a polar arm has neither axis for an
 address to name.
 
+## A reader's view
+
+`stage(spec, rows)` reads a chart once. Its `lower(style, view)` draws it with some series muted, over a stretch of its x
+axis, or both, by the same lowering: the axis is stepped for the stretch, marks are cut at the plot's edges, and a share
+is of what is shown. Its `readout(style, view)` is what a client reads that drawing by: the plot's box, a stop for each
+place that has a row, and each series' value there in the words the lowering wrote.
+
+```ts
+import { chartExploration, stage } from '@fuaran-ui/charts';
+
+const chart = stage(spec, rows);
+const view = { muted: [1], window: { from: '2026-01-05', to: '2026-02-01' } };
+const drawing = chart.lower(undefined, view);
+const readout = chart.readout(undefined, view);
+if (readout) chartExploration.nearestStop(readout, 240); // the stop nearest x = 240 in the drawing
+```
+
+`chartExploration` holds the steps a reader takes over a readout. The corpus pins both:
+`wire-format-fixtures/chart-lowering/exploration/*`.
+
 ## Mark identity
 
 Every **data-bearing** shape carries a derivation-based `markId` on its
