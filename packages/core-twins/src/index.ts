@@ -168,3 +168,16 @@ export {
   type SchemaDelta,
   type SchemaError,
 } from './schema.js';
+
+export { CONTENT_ADDRESS_PREFIX, isContentAddress, sha256Hex } from './sha256.js';
+
+export {
+  ATTESTATION_ALGORITHM_ECDSA_P256_SHA256_V1,
+  decodeStrictBase64,
+  ecdsaP256ClaimVerifier,
+  verifyEcdsaP256Claim,
+  type AttestationReceipt,
+  type AttestationSink,
+  type ClaimVerifier,
+  type KeyDirectoryEntry,
+} from './attestation.js';

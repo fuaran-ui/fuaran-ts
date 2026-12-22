@@ -850,7 +850,21 @@ export type ValidatedNode<TMsg> = Node<TMsg> & { readonly __validated: 'PreEmitV
 export function preEmitValidate<TMsg>(
   node: Node<TMsg>,
 ): Result<ValidatedNode<TMsg>, readonly PreEmitDefect[]> {
-  return runPreEmit(node, undefined);
+  return runPreEmit(node, undefined, false);
+}
+
+/**
+ * Page-document validator mode (WIRE_FORMAT §32.6, Phase 3014 / Phase 2553):
+ * runs the ordinary pre-emit walk with `Query.dependsOn` read as page
+ * parameters (state keys and filter names alike), so FUARAN075 is not raised
+ * for a `Query`'s `dependsOn`, while a `Transform`/`Expr` filter parameter edge
+ * keeps the rule. Combine with `pageDocumentRuleDefects` from `@fuaran-ui/ops`
+ * for the full page + projection rules.
+ */
+export function preEmitValidatePageTree<TMsg>(
+  node: Node<TMsg>,
+): Result<ValidatedNode<TMsg>, readonly PreEmitDefect[]> {
+  return runPreEmit(node, undefined, true);
 }
 
 /** A chart or grid the walk reached: its wire kind name and its row source. */
@@ -860,13 +874,15 @@ interface ReachedReader {
 }
 
 /**
- * The one walk behind `preEmitValidate` and `bindingChecks`. `onReader` sees
- * every chart and grid the walk reaches, so the report grades exactly the
- * readers the rules judged — one walk, so the two cannot drift.
+ * The one walk behind `preEmitValidate`, `preEmitValidatePageTree` and
+ * `bindingChecks`. `onReader` sees every chart and grid the walk reaches, so
+ * the report grades exactly the readers the rules judged — one walk, so the
+ * two cannot drift.
  */
 function runPreEmit<TMsg>(
   node: Node<TMsg>,
   onReader: ((id: string, r: ReachedReader) => void) | undefined,
+  pageMode = false,
 ): Result<ValidatedNode<TMsg>, readonly PreEmitDefect[]> {
   const defects: PreEmitDefect[] = [];
   const nodeIdCounts = new Map<string, number>();
@@ -1158,8 +1174,10 @@ function runPreEmit<TMsg>(
     const nodeId = visitedNodes.get(value) ?? owner;
     const discriminator = o['kind'];
 
-    // Arm 1 — a `Query`'s declared filter dependency edge (Phase 421).
-    if (discriminator === 'Query' && Array.isArray(o['dependsOn'])) {
+    // Arm 1 — a `Query`'s declared filter dependency edge (Phase 421). In
+    // page-document mode (§32.6, Phase 3014) `dependsOn` names page parameters
+    // (state keys and filter names alike), so it is not a filter-chip edge.
+    if (!pageMode && discriminator === 'Query' && Array.isArray(o['dependsOn'])) {
       for (const name of o['dependsOn'] as readonly unknown[]) {
         if (typeof name === 'string') filterEdgeUses.push({ nodeId, name });
       }

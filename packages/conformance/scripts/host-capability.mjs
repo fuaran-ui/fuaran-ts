@@ -70,7 +70,7 @@ export const HOST_CORPUS_FAMILIES = {
   operability: pending(
     'the codec round-trips and refuses the affordance member (WIRE_FORMAT 31.1, 31.2) and its suite runs the family wire section; the derivation and the matcher (31.3-31.5) are not yet ported',
   ),
-  'page-document': notApplicable('this host renders no stored page'),
+  'page-document': 'covered', // packages/conformance/test/page-document-corpus.test.ts
   'page-layers': notApplicable(
     'this host renders no stored page, so it folds no page layers (WIRE_FORMAT section 36)',
   ),

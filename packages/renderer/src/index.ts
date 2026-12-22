@@ -16,6 +16,22 @@
 // through this entry point.
 
 export { FuaranRenderer, FuaranBehindRenderer, type FuaranRendererProps } from './Renderer.js';
+export {
+  FuaranPageRenderer,
+  preparePageTree,
+  resolvePageSources,
+  resolvePageSourcesSync,
+  type FuaranPageRendererProps,
+  type PageRequestResolver,
+  type PageRequestResolvers,
+  type PageResolveContext,
+  type PageResolverResult,
+  type PageResolvers,
+  type PageSourceStatus,
+  type ResolvedPageSources,
+  type SyncPageRequestResolver,
+  type SyncPageResolvers,
+} from './pageRenderer.js';
 
 // The in-page introspection REPL — `window.__fuaran` (DEBUG-only) — is NOT
 // exported from this entry (Phase 2076): its builder and register helpers live

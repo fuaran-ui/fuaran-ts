@@ -47,6 +47,7 @@ import {
   columnLength,
   evalPipelineWith,
   evalPipelineWithInEnv,
+  isSourceRefusal,
   liveValueToTable,
   stepParams,
   substituteListParams,
@@ -242,6 +243,9 @@ const resolveAt = <T>(
       if (binding.name === NOT_PROVIDED_SENTINEL) return { kind: 'NotResolved' };
       const raw = ownValue(sources.queryResults, binding.name);
       if (raw === undefined) return { kind: 'NotResolved' };
+      if (isSourceRefusal(raw)) {
+        return { kind: 'Errored', message: `Query '${binding.name}' refused: ${raw.reason}` };
+      }
       try {
         return { kind: 'Resolved', value: binding.accessor(raw) };
       } catch (ex) {
