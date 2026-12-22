@@ -3560,6 +3560,26 @@ titles, the pie, and the accessible summary), composed in that order. The lowere
   one pass, and `lower`, `lowerNode` and `stage` compute none of it. Every existing golden is byte-unchanged;
   `packages/charts/test/chart-lowering.test.ts` certifies the `chart-lowering/diagnostics/` vectors byte for byte.
 
+### Unreleased — a chart with many marks is painted on a canvas, and a chart's click selects (Phase 3125)
+
+- **`@fuaran-ui/renderer` rides the untagged `0.33.1`** (additive surface; the rendered output of a large chart moves):
+  - **A lowered chart whose drawing holds more than 5,000 mark elements is painted on one `<canvas>`** by the client,
+    where it was one SVG element a mark. The canvas carries the `<svg>`'s role, name and `aria-details`, stands beside
+    the same data table, follows the page's colours and fonts, and answers a click and a hover as the `<svg>` would,
+    from an index of the marks. At the threshold and below, the markup is unchanged byte for byte; so is every string
+    render, the first render over a served page, an authored `Drawing`, and a chart on a page that cannot paint.
+  - `<FuaranRenderer markSurface>` and `RenderContext.markSurface` set it (`MarkSurfacePolicy`): `{ canvasAbove: n }`,
+    or `'SvgOnly'` for a host that styles or addresses a chart's mark elements. `CANVAS_MARK_THRESHOLD` is the default.
+  - **A click on a chart's mark now does something**, on either surface: `ChartSpec.onPointClick` runs with the mark's
+    row, and a chart without one, as every decoded chart is, publishes that row through `runtime.setSelection` under
+    its own node id. This is the grid's row-click rule and the reference client's; a host with no `setSelection` is
+    warned, as it is for a grid. A line or an area is one mark for its whole series and selects nothing.
+  - `ChartLowering` gains an optional `rowOfMarkId`; with a charts module that predates it, a click selects nothing.
+- **`@fuaran-ui/charts` rides the untagged `0.18.1`** (additive): `rowOfMarkId(spec, rows, markId)` answers the row a
+  mark was drawn from, by the id in its `data-fuaran-mark`.
+- A canvas makes a large chart cheap, not legible. Reduce a long ordered series in the chart's own pipeline first, with
+  `lttb` to keep a line's shape or `envelopeBin` to keep every spike; past 10,000 rows the lowering refuses a series.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.

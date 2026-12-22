@@ -24,6 +24,7 @@
 import type {
   isLowered,
   lower,
+  rowOfMarkId,
   sortedRows,
   stage,
   tableModel,
@@ -46,6 +47,9 @@ export interface ChartLowering {
    * Optional: a charts module that predates it is read through the three
    * functions above, each once (`readChart`). */
   readonly stage?: typeof stage;
+  /** Phase 3125 — the row a clicked mark was drawn from. Optional: with a charts
+   * module that predates it, a click on a chart selects nothing, as before. */
+  readonly rowOfMarkId?: typeof rowOfMarkId;
 }
 
 let registered: ChartLowering | null = null;

@@ -26,6 +26,7 @@ import {
   type FuaranRuntime,
 } from './customRegistry.js';
 import type { ChartTablePolicy } from './chartTable.js';
+import type { MarkSurfacePolicy } from './drawingScene.js';
 import type { ReaderExportPolicy } from './readerExport.js';
 import { checkDestination, describeEgressVerdict, type EgressPolicy } from './egress.js';
 
@@ -108,6 +109,12 @@ export interface RenderContext<TMsg> {
    * or the chart alone, as the reference client does under the same policy.
    */
   readonly readerExport?: ReaderExportPolicy;
+  /**
+   * Phase 3125 — what a lowered chart with many marks is drawn on (host chrome,
+   * never wire). Absent means a canvas above `CANVAS_MARK_THRESHOLD` marks;
+   * `'SvgOnly'` draws every chart as an `<svg>`.
+   */
+  readonly markSurface?: MarkSurfacePolicy;
   /**
    * Phase 2920 — where a render failure is recorded: the sink the host handed
    * `<FuaranRenderer telemetrySink>`, inherited by every derived context. Each

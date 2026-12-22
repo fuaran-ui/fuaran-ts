@@ -36,6 +36,7 @@ import { collectFragments, createRenderBudget } from './context.js';
 import { customHashFloorOf } from './customHash.js';
 import type { FuaranRuntime } from './customRegistry.js';
 import type { ChartTablePolicy } from './chartTable.js';
+import type { MarkSurfacePolicy } from './drawingScene.js';
 import type { ReaderExportPolicy } from './readerExport.js';
 import { denyNonLocalEgress, type EgressPolicy } from './egress.js';
 import { pageChangeHub } from './changeHub.js';
@@ -85,6 +86,14 @@ export interface FuaranRendererProps<TMsg = unknown> {
    * same policy.
    */
   readonly readerExport?: ReaderExportPolicy;
+  /**
+   * Phase 3125 — what a lowered chart with many marks is drawn on. Omitting it
+   * means a `<canvas>` for a chart of more than 5,000 marks
+   * (`CANVAS_MARK_THRESHOLD`), with the `<svg>`'s name, data table, clicks and
+   * tooltips; `{ canvasAbove: n }` moves the threshold, and `'SvgOnly'` never
+   * uses a canvas, for a host that styles or addresses the mark elements.
+   */
+  readonly markSurface?: MarkSurfacePolicy;
   /**
    * Phase 1021 — the host's `NodeKind.Custom` content-hash floor. A tree's own
    * declared strictness may raise it, never lower it. Under an enforcing floor
@@ -309,6 +318,7 @@ export function FuaranRenderer<TMsg>(props: FuaranRendererProps<TMsg>): ReactEle
   const customHashFloor = props.customHashFloor;
   const chartTable = props.chartTable;
   const readerExport = props.readerExport;
+  const markSurface = props.markSurface;
   const telemetrySink = props.telemetrySink;
   const sessionContext = props.sessionContext;
   const ctx = useMemo<RenderContext<TMsg>>(
@@ -326,6 +336,7 @@ export function FuaranRenderer<TMsg>(props: FuaranRendererProps<TMsg>): ReactEle
       gridDrag,
       ...(chartTable !== undefined ? { chartTable } : {}),
       ...(readerExport !== undefined ? { readerExport } : {}),
+      ...(markSurface !== undefined ? { markSurface } : {}),
       ...(telemetrySink !== undefined ? { telemetrySink } : {}),
       ...(sessionContext !== undefined ? { sessionContext } : {}),
     }),
@@ -339,6 +350,7 @@ export function FuaranRenderer<TMsg>(props: FuaranRendererProps<TMsg>): ReactEle
       gridDrag,
       chartTable,
       readerExport,
+      markSurface,
       telemetrySink,
       sessionContext,
     ],

@@ -41,6 +41,23 @@ renders (`fuaran-chart-placeholder`) and a `Sparkline` the em-dash element
 still renders and hydrates. The standalone browser bundle registers charts itself. Upgrading from an earlier
 version: see [`docs/migrations/2434-charts-registration.md`](../../docs/migrations/2434-charts-registration.md).
 
+### A chart with many marks
+
+A chart whose drawing holds more than 5,000 marks is painted on one `<canvas>` instead of being one SVG element a
+mark. It keeps the chart's accessible name, its data table, its clicks and its tooltips. `markSurface` sets it:
+
+```tsx
+<FuaranRenderer tree={tree} markSurface={{ canvasAbove: 2000 }} /> // a lower threshold
+<FuaranRenderer tree={tree} markSurface="SvgOnly" /> // never a canvas: this host styles the marks
+```
+
+A canvas makes a large chart cheap, not legible. For a long ordered series, reduce the rows in the chart's pipeline
+first: `lttb` keeps the rows that carry a line's shape, and `envelopeBin` keeps the first, least, greatest and last row
+of each span, so no spike is lost. Past 10,000 rows a series is refused.
+
+A click on a mark runs the chart's `onPointClick` with the mark's row, or, for a chart without one, publishes the row
+through `runtime.setSelection` under the chart's node id.
+
 ## Custom-renderer registry
 
 `NodeKind.Custom` is the bounded escape hatch. Registries are **per-instance**

@@ -59,4 +59,6 @@ export {
   type StagedChart,
   stage,
 } from './table.js';
+// Phase 3125 — the row a clicked mark was drawn from.
+export { rowOfMarkId } from './markIds.js';
 export { lowerSparklineNode, tryLowerSparkline } from './sparkline.js';

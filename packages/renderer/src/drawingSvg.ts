@@ -61,49 +61,87 @@ const pathD = (commands: readonly CurveCommand[]): string =>
     })
     .join(' ');
 
-/** `DrawStyle` bindings → SVG presentation attributes (canonical order: fill,
- * opacity, stroke, stroke-width, then the text-only attrs text-anchor,
- * font-family, font-size, font-weight — Phase 528.1). Open shapes default
- * `fill="none"`; the text attrs are emitted only when set (no-op on non-text
- * shapes, which never carry them). */
+/** The presentation attributes a `DrawStyle` resolves to, by the values the
+ * emitter writes (Phase 3125): one reading for the markup and for a canvas that
+ * paints the same drawing (`drawingScene.ts`). */
+export interface PaintAttributes {
+  readonly fill: string | undefined;
+  readonly opacity: number | undefined;
+  readonly stroke: string | undefined;
+  readonly strokeWidth: number | undefined;
+  readonly textAnchor: 'start' | 'middle' | 'end' | undefined;
+  readonly fontFamily: string | undefined;
+  readonly fontSize: number | undefined;
+  readonly fontWeight: '300' | '400' | '700' | undefined;
+}
+
+/** Read a style. Open shapes default `fill="none"`.
+ *
+ * A paint is a CLOSED colour grammar, not a free string. `escape` makes a value
+ * safe as MARKUP and says nothing about what it MEANS, and a `url(…)` paint in
+ * an SVG `fill` names a paint server the user agent FETCHES — on render, with no
+ * user act, outside the egress policy. It also contains no character the generic
+ * CSS rule forbids, which is why these two slots need a positive grammar. A
+ * refused paint reads `none`: an empty `fill` INHERITS the enclosing group's
+ * paint instead of clearing it. */
+export const paintAttributes = (
+  sources: BindingSources,
+  defaultFillNone: boolean,
+  style: DrawStyle,
+): PaintAttributes => {
+  const paint = (binding: DrawStyle['fill']): string | undefined => {
+    const value = binding !== undefined ? tryResolve(sources, binding) : undefined;
+    return value !== undefined ? sanitizePaintValue(value) : undefined;
+  };
+  const number = (binding: DrawStyle['opacity']): number | undefined => {
+    const value = binding !== undefined ? tryResolve(sources, binding) : undefined;
+    return value !== undefined ? (Number.isFinite(value) ? value : 0) : undefined;
+  };
+  return {
+    fill: style.fill === undefined && defaultFillNone ? 'none' : paint(style.fill),
+    opacity: number(style.opacity),
+    stroke: paint(style.stroke),
+    strokeWidth: number(style.strokeWidth),
+    textAnchor:
+      style.textAnchor === undefined
+        ? undefined
+        : style.textAnchor === 'Start'
+          ? 'start'
+          : style.textAnchor === 'Middle'
+            ? 'middle'
+            : 'end',
+    fontFamily: style.fontFamily,
+    fontSize: style.fontSize,
+    fontWeight:
+      style.emphasis === undefined
+        ? undefined
+        : style.emphasis === 'Quiet'
+          ? '300'
+          : style.emphasis === 'Normal'
+            ? '400'
+            : '700',
+  };
+};
+
+/** `DrawStyle` → SVG presentation attributes (canonical order: fill, opacity,
+ * stroke, stroke-width, then the text-only attrs text-anchor, font-family,
+ * font-size, font-weight — Phase 528.1). The text attrs are emitted only when
+ * set (no-op on non-text shapes, which never carry them). */
 const styleAttrs = (
   sources: BindingSources,
   defaultFillNone: boolean,
   style: DrawStyle,
 ): string => {
+  const p = paintAttributes(sources, defaultFillNone, style);
   let out = '';
-  const fill =
-    style.fill !== undefined
-      ? tryResolve(sources, style.fill)
-      : defaultFillNone
-        ? 'none'
-        : undefined;
-  // A paint is a CLOSED colour grammar, not a free string. `escape` makes a
-  // value safe as MARKUP and says nothing about what it MEANS, and a `url(…)`
-  // paint in an SVG `fill` names a paint server the user agent FETCHES — on
-  // render, with no user act, outside the egress policy. It also contains no
-  // character the generic CSS rule forbids, which is why these two slots need a
-  // positive grammar. A refused paint emits `none`: an empty `fill` INHERITS
-  // the enclosing group's paint instead of clearing it.
-  if (fill !== undefined) out += ` fill="${escape(sanitizePaintValue(fill))}"`;
-  const opacity = style.opacity !== undefined ? tryResolve(sources, style.opacity) : undefined;
-  if (opacity !== undefined) out += ` opacity="${formatNum(opacity)}"`;
-  const stroke = style.stroke !== undefined ? tryResolve(sources, style.stroke) : undefined;
-  if (stroke !== undefined) out += ` stroke="${escape(sanitizePaintValue(stroke))}"`;
-  const strokeWidth =
-    style.strokeWidth !== undefined ? tryResolve(sources, style.strokeWidth) : undefined;
-  if (strokeWidth !== undefined) out += ` stroke-width="${formatNum(strokeWidth)}"`;
-  if (style.textAnchor !== undefined) {
-    const a =
-      style.textAnchor === 'Start' ? 'start' : style.textAnchor === 'Middle' ? 'middle' : 'end';
-    out += ` text-anchor="${a}"`;
-  }
-  if (style.fontFamily !== undefined) out += ` font-family="${escape(style.fontFamily)}"`;
-  if (style.fontSize !== undefined) out += ` font-size="${formatNum(style.fontSize)}px"`;
-  if (style.emphasis !== undefined) {
-    const w = style.emphasis === 'Quiet' ? '300' : style.emphasis === 'Normal' ? '400' : '700';
-    out += ` font-weight="${w}"`;
-  }
+  if (p.fill !== undefined) out += ` fill="${escape(p.fill)}"`;
+  if (p.opacity !== undefined) out += ` opacity="${formatNum(p.opacity)}"`;
+  if (p.stroke !== undefined) out += ` stroke="${escape(p.stroke)}"`;
+  if (p.strokeWidth !== undefined) out += ` stroke-width="${formatNum(p.strokeWidth)}"`;
+  if (p.textAnchor !== undefined) out += ` text-anchor="${p.textAnchor}"`;
+  if (p.fontFamily !== undefined) out += ` font-family="${escape(p.fontFamily)}"`;
+  if (p.fontSize !== undefined) out += ` font-size="${formatNum(p.fontSize)}px"`;
+  if (p.fontWeight !== undefined) out += ` font-weight="${p.fontWeight}"`;
   // Phase 642 — keyed mark identity: a data-bearing shape's derivation-based
   // id rides into the emitted SVG so marks are addressable (object constancy)
   // — last in the fixed attribute order.
@@ -195,6 +233,17 @@ const shapeSvg = (sources: BindingSources, sh: Shape, depth = 1): string => {
   }
 };
 
+/** Whether the drawing's `<svg>` would hold strictly more than `threshold` leaf
+ * elements (every shape but a `Group`), which is what a page pays to lay out,
+ * style and hit-test (Phase 3125). Stops counting one past the threshold, and
+ * builds nothing. */
+export const marksExceed = (threshold: number, spec: DrawingSpec): boolean => {
+  let found = 0;
+  const count = (shapes: readonly Shape[]): boolean =>
+    shapes.some((sh) => (sh.kind === 'Group' ? count(sh.children) : ++found > threshold));
+  return count(spec.shapes);
+};
+
 // ─── The root's announced accessible name (Phase 921) ────────────────────────
 //
 // `role="img"` presents the drawing as ONE graphic and does not traverse into
@@ -220,13 +269,24 @@ const shapeSvg = (sources: BindingSources, sh: Shape, depth = 1): string => {
 const terminateTitle = (t: string): string =>
   t === '' || t.endsWith('.') || t.endsWith('!') || t.endsWith('?') ? t : `${t}.`;
 
-/** The composed accessible name, or `''` when the root emits no `aria-label`. */
-const rootAriaLabel = (sources: BindingSources, spec: DrawingSpec): string => {
-  if (spec.description === undefined) return '';
+/** The title and the description as one name; `undefined` without a description,
+ * where the `<title>` names the drawing alone. */
+const composedName = (sources: BindingSources, spec: DrawingSpec): string | undefined => {
+  if (spec.description === undefined) return undefined;
   const descText = renderText(sources, spec.description);
   const titleText = spec.title !== undefined ? terminateTitle(renderText(sources, spec.title)) : '';
-  const composed = titleText !== '' ? `${titleText} ${descText}` : descText;
-  return ` aria-label="${escape(composed)}"`;
+  return titleText !== '' ? `${titleText} ${descText}` : descText;
+};
+
+/** The accessible name the drawing's root carries, however it is drawn
+ * (Phase 3125): the composed name, else the title that names it alone. */
+export const accessibleName = (sources: BindingSources, spec: DrawingSpec): string | undefined =>
+  composedName(sources, spec) ??
+  (spec.title !== undefined ? renderText(sources, spec.title) : undefined);
+
+const rootAriaLabel = (sources: BindingSources, spec: DrawingSpec): string => {
+  const name = composedName(sources, spec);
+  return name !== undefined ? ` aria-label="${escape(name)}"` : '';
 };
 
 /** The opening of every drawing's root element, up to the first attribute that

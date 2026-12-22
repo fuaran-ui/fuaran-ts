@@ -8,7 +8,7 @@
 // ============================================================================
 
 import type { ReactElement, ReactNode } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type {
   Binding,
@@ -29,7 +29,7 @@ import type {
 } from '@fuaran-ui/schema';
 import { isDecimalCell } from '@fuaran-ui/schema';
 import { decimalCompare, staticKeyColumn, staticRowRecord } from '@fuaran-ui/ops';
-import type { ChartRow } from '@fuaran-ui/charts';
+import type { ChartRow, ChartTable } from '@fuaran-ui/charts';
 
 import {
   asArray,
@@ -49,14 +49,18 @@ import { registeredCharts } from '../chartLowering.js';
 import { chartLowerSpecOf } from '../chartLowerSpec.js';
 import {
   CHART_TABLE_HOST_CLASS,
+  type ChartReading,
   chartTableHostInnerHtml,
+  chartTableId,
+  chartTableInnerHtml,
   chartTableOfReading,
   readChart,
 } from '../chartTable.js';
 import { gridPrintBreakClasses, gridRowInteractiveClass, toneVar } from '../classNames.js';
 import type { RenderContext } from '../context.js';
 import { applyDispatchGate, runAction, writeBackTo } from '../context.js';
-import { drawingSvg } from '../drawingSvg.js';
+import { canvasThreshold, drawingScene } from '../drawingScene.js';
+import { drawingSvg, marksExceed } from '../drawingSvg.js';
 import { sanitizeUrlForEgress } from '../egress.js';
 import { trustedHtml } from '../trustedTypes.js';
 import {
@@ -75,6 +79,7 @@ import {
   gridEditRecordValue,
   isCommittableEntry,
 } from '../gridEditRecord.js';
+import { DrawingCanvas, useCanvasAvailability } from './DrawingCanvas.js';
 import { deterministicCorrelationId, renderNode } from './core.js';
 
 // Phase 534 tail / Phase 636–638 — the render dispatch consults the lowering's
@@ -1476,6 +1481,104 @@ const renderGridCell = <TMsg,>(
   }
 };
 
+/**
+ * A clicked chart point (Phase 3125, the reference host's Phase 933): the spec's
+ * own `onPointClick` wins, and a decoded chart, which cannot carry one, publishes
+ * the point's row as its selection — the grid's row-click rule.
+ */
+const chartPointSelected = <TMsg,>(
+  ctx: RenderContext<TMsg>,
+  nodeId: string,
+  spec: ChartSpec<TMsg>,
+  row: ChartRow,
+): void => {
+  if (spec.onPointClick !== undefined) runAction(ctx, spec.onPointClick(row));
+  else if (ctx.runtime.setSelection) ctx.runtime.setSelection(nodeId, row as JsonValue);
+  else if (ctx.runtime.warn)
+    ctx.runtime.warn(`chart '${nodeId}' selection — no runtime.setSelection wired.`);
+};
+
+/**
+ * A lowered chart's drawing and its data table (Phase 2804): the markup the server
+ * tier emits (`chartTable.ts`), or, above the policy's mark threshold, the same
+ * drawing on a canvas beside the same table (Phase 3125). Which of the two is
+ * decided before any markup is built. The markup is the answer wherever the canvas
+ * is not: a string render, the first render over a served page, and a drawing or
+ * a page the canvas cannot paint.
+ *
+ * Either way a click names a mark and `pick` decides what it means. The markup's
+ * marks are a raw string with no element of ours to hang a handler on, so the
+ * click is read off the mark's own attribute.
+ */
+const ChartDrawing = <TMsg,>({
+  ctx,
+  nodeId,
+  reading,
+  table,
+  pick,
+}: {
+  readonly ctx: RenderContext<TMsg>;
+  readonly nodeId: string;
+  readonly reading: ChartReading;
+  readonly table: ChartTable | null;
+  readonly pick: (markId: string) => void;
+}): ReactElement => {
+  const { sources } = ctx;
+  const canvas = useCanvasAvailability();
+  const drawing = useMemo(() => reading.lower(), [reading]);
+  const threshold = canvas.mounted ? canvasThreshold(ctx.markSurface) : undefined;
+  const scene = useMemo(
+    () =>
+      threshold !== undefined && marksExceed(threshold, drawing)
+        ? drawingScene(sources, drawing)
+        : undefined,
+    [threshold, drawing, sources],
+  );
+  const onCanvas = scene !== undefined && scene !== canvas.refused;
+  const html = useMemo(() => {
+    if (onCanvas) return '';
+    const svg = drawingSvg(sources, drawing);
+    return table !== null ? chartTableHostInnerHtml(sources, nodeId, svg, table) : svg;
+  }, [onCanvas, sources, drawing, table, nodeId]);
+
+  if (onCanvas) {
+    const detailsId = table !== null ? chartTableId(nodeId) : undefined;
+    const surface = (
+      <DrawingCanvas
+        key="canvas"
+        scene={scene}
+        refuse={canvas.refuse}
+        detailsId={detailsId}
+        pick={pick}
+      />
+    );
+    return table === null ? (
+      surface
+    ) : (
+      <div key="canvas" className={CHART_TABLE_HOST_CLASS}>
+        {surface}
+        <details
+          className="fuaran-chart-table"
+          id={detailsId}
+          dangerouslySetInnerHTML={{ __html: trustedHtml(chartTableInnerHtml(sources, table)) }}
+        />
+      </div>
+    );
+  }
+  return (
+    <div
+      key="svg"
+      {...(table !== null ? { className: CHART_TABLE_HOST_CLASS } : {})}
+      onClick={(e) => {
+        const mark = (e.target as Element).closest('[data-fuaran-mark]');
+        const markId = mark?.getAttribute('data-fuaran-mark');
+        if (markId) pick(markId);
+      }}
+      dangerouslySetInnerHTML={{ __html: trustedHtml(html) }}
+    />
+  );
+};
+
 const renderChart = <TMsg,>(
   ctx: RenderContext<TMsg>,
   nodeId: string,
@@ -1515,23 +1618,18 @@ const renderChart = <TMsg,>(
     // Phase 3059 — the chart is read once (`readChart`): its drawing, its table
     // and its export file are all built from that one reading.
     const reading = readChart(charts, lowerSpec, chartRows);
-    const svg = drawingSvg(ctx.sources, reading.lower());
-    // Phase 2804 — the data table, when the policy offers it and the lowering
-    // has values to give: the drawing and its disclosure in one host element,
-    // the markup the server tier emits (`chartTable.ts`). With the policy `Off`
-    // the table is never computed and the markup is the drawing alone.
-    const table = chartTableOfReading(ctx.chartTable, reading);
-    const drawing =
-      table !== null ? (
-        <div
-          className={CHART_TABLE_HOST_CLASS}
-          dangerouslySetInnerHTML={{
-            __html: trustedHtml(chartTableHostInnerHtml(ctx.sources, nodeId, svg, table)),
-          }}
-        />
-      ) : (
-        <div dangerouslySetInnerHTML={{ __html: trustedHtml(svg) }} />
-      );
+    const drawing = (
+      <ChartDrawing
+        ctx={ctx}
+        nodeId={nodeId}
+        reading={reading}
+        table={chartTableOfReading(ctx.chartTable, reading)}
+        pick={(markId) => {
+          const row = charts.rowOfMarkId?.(lowerSpec, chartRows, markId);
+          if (row !== undefined) chartPointSelected(ctx, nodeId, spec, row);
+        }}
+      />
+    );
     // Phase 3059 — a declared `exportable`, under a policy that honours it, sits
     // beside its export control, the reference client's: the file is the plotted
     // values in drawing order, written when the reader asks. A chart with no data

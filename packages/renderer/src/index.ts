@@ -308,6 +308,8 @@ export {
   chartTableOfReading,
   readChart,
 } from './chartTable.js';
+// Phase 3125 — what a lowered chart with many marks is drawn on.
+export { CANVAS_MARK_THRESHOLD, type MarkSurfacePolicy } from './drawingScene.js';
 // Phase 2768 — the reader's copy of a grid's or a chart's data: the file both
 // tiers write (the server renderer carries it inline in its no-script link) and
 // the row-field projection it reads cells through.
