@@ -46,7 +46,6 @@ const notApplicable = (why) => ({ notApplicable: why });
 
 const NO_DESIGN_SEAM =
   'this host ships no design-provider seam: its records are read by a design-tool integration, and this host carries none';
-const LAW_UNRUN = "this host's suite does not yet run this law family's vectors";
 const NO_DERIVATION_TRACE =
   'this host does not implement the derivation trace (WIRE_FORMAT 35) yet, so its suite does not run these vectors; its evaluator already runs transformLaws, the pipelines they are drawn from';
 const HOSTED_OPAQUE =
@@ -102,9 +101,7 @@ export const HOST_CORPUS_FAMILIES = {
   'apply/updatePropApply': 'covered', // packages/ops/test/update-prop-apply-corpus.test.ts
   'apply/updatePropReachApply': 'covered', // packages/ops/test/update-prop-apply-corpus.test.ts
   'apply/skeletonApply': pending("this host's suite does not yet run the skeleton-apply vectors"),
-  'binding-propagation': pending(
-    'this host has no binding walk deriving which bindings a write makes stale for the vectors to run against yet',
-  ),
+  'binding-propagation': 'covered', // packages/renderer/test/propagationAndReuse.test.tsx
   chain: 'covered', // packages/op-stream/test/parity.test.ts
   // Phase 2917 — the identity-only Custom placeholder (WIRE_FORMAT 25.7), on both renderers.
   'custom-placeholder': 'covered', // packages/renderer{,-server}/test/customMarkupParity.test.ts(x)
@@ -128,7 +125,7 @@ export const HOST_CORPUS_FAMILIES = {
   'laws/decimal': 'covered', // packages/ops/test/decimalLaws.test.ts
   'laws/derivationTraceLaws': pending(NO_DERIVATION_TRACE),
   'laws/fieldLaws': 'covered', // packages/ops/test/fieldLaws.test.ts
-  'laws/propagationLaws': pending(LAW_UNRUN),
+  'laws/propagationLaws': 'covered', // packages/renderer/test/propagationAndReuse.test.tsx
   'laws/transformLaws': 'covered', // packages/ops/test/transformLaws.test.ts
   limits: 'covered', // packages/ops/test/limits.test.ts, packages/theme-manifest/test/limits.test.ts, packages/renderer/test/limits.test.tsx, packages/renderer-server/test/render.test.ts
   'lowers-to': pending("this host's suite does not yet run the lowers-to vectors"),
