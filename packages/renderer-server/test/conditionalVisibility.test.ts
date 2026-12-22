@@ -18,9 +18,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { decodeNode } from '@fuaran-ui/ops';
-import type { BindingSources } from '../src/bindings.js';
-
-import { renderToHtml } from '../src/index.js';
+import { renderToHtml, type BindingSources } from '../src/index.js';
 
 import { wireCorpusRoot } from '../../../dev-scripts/corpus-root.mjs';
 

@@ -10,13 +10,10 @@ import {
   type Action,
   type Binding,
   type FileReadEncoding,
-  type FragmentId,
   type HashStrictness,
   type JsonValue,
   type Node,
-  type NodeId,
 } from '@fuaran-ui/schema';
-import { ChildReach, children, mapChildren } from '@fuaran-ui/ops';
 import type { FuaranTelemetrySink } from '@fuaran-ui/telemetry';
 
 import { type BindingSources, renderText, resolve, tryResolveTextSource } from './bindings.js';
@@ -180,49 +177,16 @@ export interface GridDragCell {
   current: readonly [gridNodeId: string, rowIndex: number] | undefined;
 }
 
-// ─── Unwired-action detection (UX hint only) ─────────────────────────────────
-
-/** True when any branch of an action reaches a substrate-routed kind. */
-export const containsUnwiredAction = <TMsg>(action: Action<TMsg>): boolean => {
-  switch (action.kind) {
-    case 'Dispatch':
-    case 'CommitLocal':
-    case 'WriteToClipboard':
-    // Phase 1124 — `Print` asks the reader's own platform to print the rendered
-    // document. It routes through no runtime substrate, so it is not the
-    // unwired shape this hint exists to warn about.
-    case 'Print':
-    // Phase 1537 — `window.confirm()` and `.focus()` are the browser's own, so
-    // neither routes through a runtime substrate a host could fail to wire.
-    case 'Focus':
-    case 'ReadFileBody':
-      return false;
-    // A `Confirm` is "unwired" exactly when its own CONTINUATIONS are: the
-    // dialogue always works, so what the reader would be asking for is whatever
-    // the yes branch would do. `onCancel` counts too — a cancel branch that
-    // reaches no substrate is as inert as a confirm one.
-    case 'Confirm':
-      return (
-        containsUnwiredAction(action.onConfirm) ||
-        (action.onCancel !== undefined && containsUnwiredAction(action.onCancel))
-      );
-    case 'Chain':
-      return action.actions.some(containsUnwiredAction);
-    // Phase 2107 — control flow runs on the bounded program loop only, and this
-    // interpreter is not it (Phase 2105 moves this renderer onto that loop): a
-    // gesture carrying either arm is refused whole, so it reaches no substrate.
-    case 'Choose':
-    case 'Require':
-      return true;
-    case 'Call':
-    case 'Notify':
-    case 'Navigate':
-    case 'SetState':
-    case 'AiTool':
-    case 'Invoke':
-      return true;
-  }
-};
+// ─── Unwired-action detection + fragment helpers (Phase 2045) ────────────────
+//
+// Canonical React-free definitions live in `./treeModel.js`; re-exported here
+// so internal and test callers importing from `./context.js` keep working.
+export {
+  collectFragments,
+  containsUnwiredAction,
+  fragmentKey,
+  namespaceNode,
+} from './treeModel.js';
 
 // ─── Action interpretation ───────────────────────────────────────────────────
 
@@ -691,28 +655,3 @@ const readFileBlob = (
   if (encoding === 'Text') reader.readAsText(handle);
   else reader.readAsDataURL(handle);
 };
-
-// ─── Fragment collection + namespacing (Phase 61) ────────────────────────────
-
-// Both walks fold over the shared child enumeration at `ChildReach.lookup`: the
-// kind-held positions plus `state.onLoading` / `state.onEmpty`, which render in
-// place of their node and so can declare, reference and render fragments too.
-
-/** One-shot pre-render walk collecting every reachable FragmentDecl body. */
-export const collectFragments = <TMsg>(
-  acc: Map<string, Node<TMsg>>,
-  node: Node<TMsg>,
-): Map<string, Node<TMsg>> => {
-  if (node.kind.kind === 'FragmentDecl') acc.set(node.kind.spec.name, node.kind.spec.body);
-  for (const child of children(node, ChildReach.lookup)) collectFragments(acc, child);
-  return acc;
-};
-
-/** Rewrite every interior NodeId of a fragment body by prepending `prefix`. */
-export const namespaceNode = <TMsg>(prefix: string, node: Node<TMsg>): Node<TMsg> => ({
-  ...mapChildren(node, ChildReach.lookup, (c) => namespaceNode(prefix, c)),
-  id: (prefix + node.id) as NodeId,
-});
-
-/** The FragmentId-keyed string for a fragment name (the brand is structurally a string). */
-export const fragmentKey = (name: FragmentId): string => name;

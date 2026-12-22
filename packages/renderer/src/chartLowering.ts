@@ -52,7 +52,11 @@ export interface ChartLowering {
   readonly rowOfMarkId?: typeof rowOfMarkId;
 }
 
-let registered: ChartLowering | null = null;
+// Shared across the root barrel, the React-free `./treeModel` subpath, and
+// ESM/CJS builds so a host calling `registerCharts` from either entry populates
+// the slot both renderers read (Phase 2045).
+const CHARTS_SLOT = Symbol.for('@fuaran-ui/renderer/chartLowering');
+type ChartsSlotHost = { [CHARTS_SLOT]?: ChartLowering | null };
 
 /**
  * Register the chart lowering both renderers use, before the first render:
@@ -63,12 +67,16 @@ let registered: ChartLowering | null = null;
  * registerCharts(charts);
  * ```
  *
+ * Non-React server hosts can import `registerCharts` from the React-free
+ * `@fuaran-ui/renderer/treeModel` subpath; both entries share the same slot.
+ *
  * `null` clears the registration. A tree rendered with nothing registered shows
  * the chart placeholder and the sparkline em-dash instead of a picture.
  */
 export const registerCharts = (charts: ChartLowering | null): void => {
-  registered = charts;
+  (globalThis as ChartsSlotHost)[CHARTS_SLOT] = charts;
 };
 
 /** The registered chart lowering, or `null` when the host registered none. */
-export const registeredCharts = (): ChartLowering | null => registered;
+export const registeredCharts = (): ChartLowering | null =>
+  (globalThis as ChartsSlotHost)[CHARTS_SLOT] ?? null;

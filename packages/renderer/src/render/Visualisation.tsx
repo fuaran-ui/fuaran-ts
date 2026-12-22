@@ -13,7 +13,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   Binding,
   CellKindErased,
-  DefaultSort,
   CellValue,
   ChartKind,
   ChartSpec,
@@ -21,29 +20,23 @@ import type {
   GridSpec,
   JsonValue,
   MapSpec,
-  SortDirection,
   StateBehaviour,
   TableSpec,
-  ToneVariant,
   VisKind,
 } from '@fuaran-ui/schema';
-import { isDecimalCell } from '@fuaran-ui/schema';
-import { decimalCompare, staticKeyColumn, staticRowRecord } from '@fuaran-ui/ops';
+import { staticKeyColumn, staticRowRecord } from '@fuaran-ui/ops';
 import type { ChartRow, ChartTable } from '@fuaran-ui/charts';
 
 import {
   asArray,
   dataFieldOf,
   ownValue,
-  readState,
   renderCellValue,
   renderText,
   resolve,
   resolveRowsWithFields,
-  resolveScalarFloat,
   tryResolve,
   withColumnHeaders,
-  type BindingSources,
 } from '../bindings.js';
 import { registeredCharts } from '../chartLowering.js';
 import { chartLowerSpecOf } from '../chartLowerSpec.js';
@@ -79,6 +72,31 @@ import {
   gridEditRecordValue,
   isCommittableEntry,
 } from '../gridEditRecord.js';
+import {
+  declaredPageCount,
+  editRowsInSourceOrder,
+  effectiveSortDescriptor,
+  gridHostWindows,
+  gridPage,
+  gridWindow,
+  presentWindow,
+  projectRowFieldString,
+  projectRowFieldValue,
+  readWindowDescriptor,
+  resolveRowTotal,
+  rowTotalOfValue,
+  sliceRowsToPage,
+  sortIndexedByDescriptor,
+  sortRowsByDescriptor,
+  sourceHostWindowsOn,
+  tonedPillOf,
+  windowOfValue,
+  windowRowCount,
+  windowRowIndex,
+  type GridPage,
+  type PresentedWindow,
+  type RowWindow,
+} from '../treeModel.js';
 import { DrawingCanvas, useCanvasAvailability } from './DrawingCanvas.js';
 import { deterministicCorrelationId, renderNode } from './core.js';
 
@@ -767,256 +785,32 @@ const GridWindowViewport = ({
   );
 };
 
-// ─── Data-bound grid sort (Phase 818 — `sortStateKey`) ───────────────────────
+// ─── Grid sort / pagination / row-window / toned-pill helpers (Phase 2045) ──
 //
-// Parity-locked with F# `BindingResolver.readSortDescriptor` /
-// `sortRowsByDescriptor`: the descriptor is validated rather than trusted (a
-// malformed descriptor reads as "no sort" so the authored order stands); empty
-// cells sort LAST in both directions (unmeasured is not zero); ties keep their
-// authored relative order (Array.prototype.sort is stable); string comparison
-// is ordinal over the lower-cased forms.
-
-const readSortDescriptor = (
-  sources: BindingSources,
-  key: string,
-): readonly [number, SortDirection] | undefined => {
-  const raw = readState(sources, key);
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
-  const rec = raw as Record<string, unknown>;
-  const col = rec['column'];
-  const dir = rec['direction'];
-  if (typeof col !== 'number' || !Number.isInteger(col) || col < 0) return undefined;
-  if (dir !== 'asc' && dir !== 'desc') return undefined;
-  return [col, dir];
+// Canonical React-free definitions live in `../treeModel.js`; re-exported here
+// so existing callers keep working.
+export {
+  dataFieldOf,
+  declaredPageCount,
+  editRowsInSourceOrder,
+  gridHostWindows,
+  gridPage,
+  gridWindow,
+  presentWindow,
+  readWindowDescriptor,
+  resolveRowTotal,
+  rowTotalOfValue,
+  sliceRowsToPage,
+  sortIndexedByDescriptor,
+  sortRowsByDescriptor,
+  sourceHostWindowsOn,
+  windowOfValue,
+  windowRowCount,
+  windowRowIndex,
+  type GridPage,
+  type PresentedWindow,
+  type RowWindow,
 };
-
-// ─── Data-bound grid pagination (Phase 862 — `pageStateKey` / `pageSize`) ────
-//
-// Parity-locked with F# `BindingResolver.readPageDescriptor` / `clampPage` /
-// `sliceRowsToPage` / `pageCountOf` / `sourceHostPagesOn`. Same discipline as
-// the sort helpers above: validated rather than trusted, and one definition per
-// rule so the two hosts cannot disagree about which rows are on page 3.
-//
-// Who slices is decided by the SOURCE shape, never by a second declaration: a
-// `Query` whose `dependsOn` names the page key already returns the page.
-
-const readPageDescriptor = (sources: BindingSources, key: string): number => {
-  const raw = readState(sources, key);
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return 1;
-  const page = (raw as Record<string, unknown>)['page'];
-  if (typeof page !== 'number' || !Number.isInteger(page) || page < 1) return 1;
-  return page;
-};
-
-const sourceHostPagesOn = (source: Binding<readonly unknown[]>, pageKey: string): boolean =>
-  source.kind === 'Query' && (source.dependsOn ?? []).includes(pageKey);
-
-const pageCountOf = (pageSize: number, rowCount: number): number =>
-  pageSize <= 0 ? 1 : Math.max(1, Math.ceil(rowCount / pageSize));
-
-const clampPage = (pageSize: number, page: number, rowCount: number): number =>
-  Math.min(Math.max(1, page), pageCountOf(pageSize, rowCount));
-
-export const sliceRowsToPage = (
-  pageSize: number,
-  page: number,
-  rows: readonly unknown[],
-): readonly unknown[] => {
-  if (pageSize <= 0) return rows;
-  const clamped = clampPage(pageSize, page, rows.length);
-  const start = (clamped - 1) * pageSize;
-  return rows.slice(start, start + pageSize);
-};
-
-// ─── The row window (Phase 1892 — `windowStateKey` / `rowTotal`) ────────────
-//
-// Parity-locked with F# `BindingResolver.windowOfJVal` / `readWindowDescriptor`
-// / `sourceHostWindowsOn` / `resolveRowTotal` / `presentWindow` /
-// `declaredPageCount` / `gridHostWindows` / `gridPage` / `gridWindow` /
-// `windowRowCount` / `windowRowIndex`. The fourth instance of the grid-behaviour
-// rule, shaped like the page machinery above: the grid names a State key, the
-// runtime reads a VALIDATED descriptor from it, the renderer writes it as the
-// viewport moves. One definition serves both render legs (the server renderer
-// imports these), so the two cannot disagree about which rows are in a window.
-//
-// Who slices extends the page rule by one key: a `Query` whose `dependsOn`
-// names the window key returns the window itself, so the grid slices nothing
-// and its total is the one the document DECLARES through `rowTotal`. Otherwise
-// the grid holds the rows it presents and windows them, and their count is the
-// total.
-
-/** A usable window descriptor: the 0-based offset of the first row, and how many rows. */
-export interface RowWindow {
-  readonly offset: number;
-  readonly count: number;
-}
-
-/**
- * What a grid presents once the window is applied: the rows, the index of the
- * first of them in the range the window moves over, that range's size where it
- * is known, and whether a window is in effect at all.
- */
-export interface PresentedWindow<T> {
-  readonly rows: readonly T[];
-  readonly offset: number;
-  readonly total: number | undefined;
-  readonly windowed: boolean;
-}
-
-/** A JSON integer — `2.0` parses to `2`, so a number with no fractional part. */
-const integerOf = (value: unknown): number | undefined =>
-  typeof value === 'number' && Number.isInteger(value) ? value : undefined;
-
-/**
- * Validate a RAW window descriptor: usable only as an object whose `offset` is
- * an integer >= 0 and whose `count` an integer >= 1. Every other shape is NO
- * window — the honest default, so no malformed value can hide a row.
- */
-export const windowOfValue = (raw: unknown): RowWindow | undefined => {
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
-  const rec = raw as Record<string, unknown>;
-  const offset = integerOf(rec['offset']);
-  const count = integerOf(rec['count']);
-  if (offset === undefined || count === undefined || offset < 0 || count < 1) return undefined;
-  return { offset, count };
-};
-
-/** Read the window descriptor carried at `key` in the State store. */
-export const readWindowDescriptor = (sources: BindingSources, key: string): RowWindow | undefined =>
-  windowOfValue(readState(sources, key));
-
-/** Does this source window HOST-side? The page rule's test, on the window key. */
-export const sourceHostWindowsOn = (
-  source: Binding<readonly unknown[]>,
-  windowKey: string,
-): boolean => sourceHostPagesOn(source, windowKey);
-
-/** A RAW resolved row total: an integer >= 0, or undefined — unknown, never guessed. */
-export const rowTotalOfValue = (raw: unknown): number | undefined => {
-  const n = integerOf(raw);
-  return n !== undefined && n >= 0 ? n : undefined;
-};
-
-/**
- * Resolve a declared `rowTotal` binding to an integer >= 0, or undefined. A
- * `Transform` / `Expr` total resolves through the scalar-slot path; every other
- * binding resolves as the renderer resolves it anywhere, and the value is then
- * validated rather than trusted — a fractional or negative total is no total.
- */
-export const resolveRowTotal = (
-  sources: BindingSources,
-  rowTotal: Binding<number> | undefined,
-): number | undefined => {
-  if (rowTotal === undefined) return undefined;
-  const r = resolveScalarFloat(sources, rowTotal);
-  return r.kind === 'Resolved' ? rowTotalOfValue(r.value) : undefined;
-};
-
-/**
- * The window a grid presents over `range` — the rows it holds after sort and
- * page. A host-windowed grid slices nothing: `range` IS the host's window, its
- * position is the descriptor's offset (0 where there is none yet) and its total
- * the declared one. Otherwise the offset CLAMPS to
- * `min(offset, max(0, n - count))`, so a window past the end presents the last
- * full window, and the total is the range's own row count.
- */
-export const presentWindow = <T,>(
-  hostWindows: boolean,
-  declaredTotal: number | undefined,
-  window: RowWindow | undefined,
-  range: readonly T[],
-): PresentedWindow<T> => {
-  if (hostWindows)
-    return { rows: range, offset: window?.offset ?? 0, total: declaredTotal, windowed: true };
-  const n = range.length;
-  if (window === undefined) return { rows: range, offset: 0, total: n, windowed: false };
-  const offset = Math.min(window.offset, Math.max(0, n - window.count));
-  return { rows: range.slice(offset, offset + window.count), offset, total: n, windowed: true };
-};
-
-/** The page count a HOST-paged grid can state once its total is declared. */
-export const declaredPageCount = (
-  pageSize: number,
-  declaredTotal: number | undefined,
-): number | undefined =>
-  declaredTotal === undefined ? undefined : pageCountOf(pageSize, declaredTotal);
-
-/** Does this grid's HOST return the window? Then the grid slices neither a page nor a window. */
-export const gridHostWindows = <TMsg,>(spec: GridSpec<TMsg>): boolean =>
-  spec.windowStateKey !== undefined && sourceHostWindowsOn(spec.source, spec.windowStateKey);
-
-/** The page a paged grid shows, and the last page it can name (undefined: previous/next only). */
-export interface GridPage {
-  readonly key: string;
-  readonly size: number;
-  readonly page: number;
-  readonly hostPages: boolean;
-  readonly lastPage: number | undefined;
-}
-
-/**
- * The page rule plus the declared total. A client-paged grid counts its own
- * rows; a HOST-paged grid clamps and states a page count only when the document
- * declares `rowTotal`, and otherwise keeps to previous/next. Undefined for a
- * grid that does not page.
- */
-export const gridPage = <TMsg,>(
-  sources: BindingSources,
-  spec: GridSpec<TMsg>,
-  rowCount: number,
-): GridPage | undefined => {
-  if (spec.pageStateKey === undefined || spec.pageSize === undefined || spec.pageSize <= 0)
-    return undefined;
-  const key = spec.pageStateKey;
-  const size = spec.pageSize;
-  const hostPages = sourceHostPagesOn(spec.source, key);
-  const requested = readPageDescriptor(sources, key);
-  const lastPage = hostPages
-    ? declaredPageCount(size, resolveRowTotal(sources, spec.rowTotal))
-    : pageCountOf(size, rowCount);
-  const page =
-    lastPage !== undefined ? Math.min(Math.max(1, requested), lastPage) : Math.max(1, requested);
-  return { key, size, page, hostPages, lastPage };
-};
-
-/**
- * The window a grid presents over `range`, or undefined for a grid naming no
- * window key. The declared total is read only where the host windows.
- */
-export const gridWindow = <TMsg, T>(
-  sources: BindingSources,
-  spec: GridSpec<TMsg>,
-  range: readonly T[],
-): PresentedWindow<T> | undefined => {
-  if (spec.windowStateKey === undefined) return undefined;
-  const hostWindows = sourceHostWindowsOn(spec.source, spec.windowStateKey);
-  const declared = hostWindows ? resolveRowTotal(sources, spec.rowTotal) : undefined;
-  return presentWindow(
-    hostWindows,
-    declared,
-    readWindowDescriptor(sources, spec.windowStateKey),
-    range,
-  );
-};
-
-/**
- * The table's `aria-rowcount` where a window is in effect: the total plus the
- * header row, or -1 where the total is unknown. Undefined otherwise, so an
- * unwindowed grid's markup is unchanged.
- */
-export const windowRowCount = <T,>(window: PresentedWindow<T> | undefined): number | undefined =>
-  window === undefined || !window.windowed
-    ? undefined
-    : window.total !== undefined
-      ? window.total + 1
-      : -1;
-
-/** A presented row's `aria-rowindex` (0-based index in the range plus 2), or undefined. */
-export const windowRowIndex = <T,>(
-  window: PresentedWindow<T> | undefined,
-  rowIndex: number,
-): number | undefined =>
-  window === undefined || !window.windowed ? undefined : window.offset + rowIndex + 2;
 
 // ─── The grid's whole-rows write destination (Phase 863 / Phase 934) ─────────
 //
@@ -1106,199 +900,6 @@ const moveRow = (
 const updateRowField = (row: unknown, field: string, value: unknown): unknown => {
   if (row === null || typeof row !== 'object' || Array.isArray(row)) return row;
   return { ...(row as Record<string, unknown>), [field]: value };
-};
-
-// Phase 861 — the three-way slot. `readSortDescriptor` collapses "nothing
-// written" and "written but not a sort" into undefined, which was right while
-// the only alternative to a sort was the authored order; it stops being right
-// once a grid can declare an initial order. Parity-locked with F#
-// `BindingResolver.readSortSlot` / `effectiveSortDescriptor`.
-type SortSlot =
-  | { readonly kind: 'NotSorted' }
-  | { readonly kind: 'SortedBy'; readonly column: number; readonly direction: SortDirection }
-  | { readonly kind: 'Cleared' };
-
-const readSortSlot = (sources: BindingSources, key: string): SortSlot => {
-  if (readState(sources, key) === undefined) return { kind: 'NotSorted' };
-  const d = readSortDescriptor(sources, key);
-  return d === undefined
-    ? { kind: 'Cleared' }
-    : { kind: 'SortedBy', column: d[0], direction: d[1] };
-};
-
-const effectiveSortDescriptor = (
-  sortStateKey: string | undefined,
-  defaultSort: DefaultSort | undefined,
-  sources: BindingSources,
-): readonly [number, SortDirection] | undefined => {
-  const declared: readonly [number, SortDirection] | undefined =
-    defaultSort !== undefined ? [defaultSort.column, defaultSort.direction] : undefined;
-  if (sortStateKey === undefined) return declared;
-  const slot = readSortSlot(sources, sortStateKey);
-  switch (slot.kind) {
-    case 'NotSorted':
-      return declared;
-    case 'SortedBy':
-      return [slot.column, slot.direction];
-    case 'Cleared':
-      return undefined;
-  }
-};
-
-// A decimal ranks beside the numbers, after them: a column is one type in practice, and ordering
-// the two populations against each other would need a number, which is the one thing a decimal's
-// order must never go through (Phase 2006; parity with the reference host).
-const cellSortRank = (v: CellValue): number => {
-  switch (v.kind) {
-    case 'Numeric':
-      return 0;
-    case 'Decimal':
-      return 1;
-    case 'Bool':
-      return 2;
-    case 'Date':
-      return 3;
-    case 'Text':
-      return 4;
-    case 'Empty':
-      return 5;
-  }
-};
-
-const compareCells = (a: CellValue, b: CellValue): number => {
-  if (a.kind === 'Numeric' && b.kind === 'Numeric')
-    return a.value < b.value ? -1 : a.value > b.value ? 1 : 0;
-  // Phase 2006 — exact numeric order over the canonical text: never lexical ('10' after '9'),
-  // never via a number. A text outside the decimal grammar orders by code unit rather than throwing.
-  if (a.kind === 'Decimal' && b.kind === 'Decimal')
-    return decimalCompare(a.value, b.value) ?? (a.value < b.value ? -1 : a.value > b.value ? 1 : 0);
-  if (a.kind === 'Bool' && b.kind === 'Bool') return Number(a.value) - Number(b.value);
-  if (a.kind === 'Date' && b.kind === 'Date') return a.value.getTime() - b.value.getTime();
-  if (a.kind === 'Text' && b.kind === 'Text') {
-    const x = a.value.toLowerCase();
-    const y = b.value.toLowerCase();
-    return x < y ? -1 : x > y ? 1 : 0;
-  }
-  return cellSortRank(a) - cellSortRank(b);
-};
-
-// Phase 1909's `dataFieldOf` (what sort and, since Phase 2209, an empty header
-// read a column's data through) lives in `bindings.ts`; re-exported here, where
-// its callers have always imported it.
-export { dataFieldOf };
-
-// The one sort, generic over what carries the row, so the plain view and the
-// indexed view (Phase 2900) are the same ordering rather than two that agree.
-// Parity-locked with F# `GridModel.sortByDescriptorOn`.
-const sortByDescriptorOn = <TMsg, T>(
-  rowOf: (item: T) => unknown,
-  columns: readonly ColumnErased<TMsg>[],
-  descriptor: readonly [number, SortDirection] | undefined,
-  items: readonly T[],
-): readonly T[] => {
-  if (descriptor === undefined) return items;
-  const [colIndex, direction] = descriptor;
-  const col = columns[colIndex];
-  // Phase 1909 — an action column sorts nothing, whatever field it declares.
-  const field = col === undefined ? undefined : dataFieldOf(col);
-  if (field === undefined) return items;
-  const keyed = items.map((x) => [projectRowFieldValue(rowOf(x), field), x] as const);
-  keyed.sort(([ka], [kb]) => {
-    if (ka.kind === 'Empty' && kb.kind === 'Empty') return 0;
-    if (ka.kind === 'Empty') return 1;
-    if (kb.kind === 'Empty') return -1;
-    const c = compareCells(ka, kb);
-    return direction === 'asc' ? c : -c;
-  });
-  return keyed.map(([, x]) => x);
-};
-
-export const sortRowsByDescriptor = <TMsg,>(
-  columns: readonly ColumnErased<TMsg>[],
-  descriptor: readonly [number, SortDirection] | undefined,
-  rows: readonly unknown[],
-): readonly unknown[] => sortByDescriptorOn((r: unknown) => r, columns, descriptor, rows);
-
-/**
- * Phase 2900 — the sort as a VIEW: the rows in the order the descriptor
- * displays them, each beside its index in `rows`, the order the source holds
- * them in. It is the same sort `sortRowsByDescriptor` performs, so the display
- * order and the index that addresses a displayed row in the source cannot
- * disagree. Parity-locked with F# `GridModel.sortIndexedByDescriptor`.
- */
-export const sortIndexedByDescriptor = <TMsg,>(
-  columns: readonly ColumnErased<TMsg>[],
-  descriptor: readonly [number, SortDirection] | undefined,
-  rows: readonly unknown[],
-): readonly (readonly [number, unknown])[] =>
-  sortByDescriptorOn(
-    ([, r]: readonly [number, unknown]) => r,
-    columns,
-    descriptor,
-    rows.map((r, i) => [i, r] as const),
-  );
-
-/**
- * Phase 2900 — a cell edit's whole-rows write, in SOURCE order: the row at
- * `sourceRow` is replaced by `update(row)` and every other row, and the order
- * the source holds them in, is written back as it was. A sort is a view, so an
- * edit made under one changes the cell and nothing else, and the rows written
- * and a `GridEdit` record addressing the same source index describe the same
- * row. Parity-locked with F# `GridModel.editRowsInSourceOrder`.
- */
-export const editRowsInSourceOrder = (
-  sourceRow: number | undefined,
-  update: (row: unknown) => unknown,
-  sourceRows: readonly unknown[],
-): unknown[] => sourceRows.map((row, i) => (i === sourceRow ? update(row) : row));
-
-// Phase 425 — the row-field projection contract (parity-locked with F# `projectRowFieldValue`):
-// read a named property off a row object and coerce it to a `CellValue`. Missing field → Empty.
-const projectRowFieldValue = (row: unknown, field: string): CellValue => {
-  if (row === null || typeof row !== 'object') return { kind: 'Empty' };
-  const v = (row as Record<string, unknown>)[field];
-  if (v === null || v === undefined) return { kind: 'Empty' };
-  // Phase 2006 — the typed path put an exact decimal there; a bare string stays Text, never guessed at.
-  if (isDecimalCell(v)) return { kind: 'Decimal', value: v.text };
-  if (typeof v === 'string') return { kind: 'Text', value: v };
-  if (typeof v === 'boolean') return { kind: 'Bool', value: v };
-  if (typeof v === 'number') return { kind: 'Numeric', value: v };
-  return { kind: 'Empty' };
-};
-
-// Phase 427 — the row-key floor (parity-locked with F# `projectRowFieldString`): project a named
-// field off a row to a string for stable row identity. Empty string when the field is missing.
-const projectRowFieldString = (row: unknown, field: string): string => {
-  const v = projectRowFieldValue(row, field);
-  switch (v.kind) {
-    case 'Text':
-      return v.value;
-    case 'Numeric':
-      return String(v.value);
-    case 'Bool':
-      return v.value ? 'true' : 'false';
-    case 'Date':
-      return v.value.toISOString();
-    case 'Decimal':
-      return v.value;
-    case 'Empty':
-      return '';
-  }
-};
-
-// Phase 750 — lower a `TonedPill` for one row: the named field's text IS the pill's
-// label, and its tone is the map's entry for that text, or `defaultTone` for a value the
-// map does not mention. One helper because both this renderer and the SSR twin need it
-// (parity-locked with F# `BindingResolver.tonedPillOf`) — a per-surface lookup-with-
-// fallback is exactly how two hosts come to disagree about an unmapped value.
-const tonedPillOf = (
-  row: unknown,
-  field: string,
-  map: Readonly<Record<string, ToneVariant>>,
-  defaultTone: ToneVariant,
-): readonly [string, ToneVariant] => {
-  const label = projectRowFieldString(row, field);
-  return [label, map[label] ?? defaultTone];
 };
 
 const renderGridCell = <TMsg,>(
