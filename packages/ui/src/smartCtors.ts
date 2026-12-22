@@ -127,6 +127,7 @@ import type {
   ChartDataLabels,
   ChartLegendPosition,
   ChartXScale,
+  ChartYScale,
   SelectOptionGroup,
 } from '@fuaran-ui/schema';
 
@@ -1824,6 +1825,18 @@ export interface ChartOptions<TMsg> {
   readonly xScale?: ChartXScale;
   /** Reference lines, range bands and event markers drawn over the plot. */
   readonly annotations?: readonly ChartAnnotation[];
+  /** Phase 3127 — how the value axis is scaled; other than from zero, on lines and points only. */
+  readonly yScale?: ChartYScale;
+  /** How a line or an area runs between its points. */
+  readonly curve?: CurveMethod;
+  /** Mark every point of a line or an area; one with no neighbour is always marked. */
+  readonly markers?: boolean;
+  /** A `Donut`'s hole as a share of its radius, between 0 and 1. */
+  readonly innerRadius?: number;
+  /** What the total in a `Donut`'s hole measures. */
+  readonly centreLabel?: TextInput;
+  /** The column holding where each of a `Histogram`'s bins ends; `xField` is where it starts. */
+  readonly binEndField?: string;
 }
 
 export interface TableOptions<TMsg> {
@@ -2951,6 +2964,12 @@ export const fuaran = {
             ...(o.dataLabels !== undefined ? { dataLabels: o.dataLabels } : {}),
             ...(o.xScale !== undefined ? { xScale: o.xScale } : {}),
             ...(o.annotations !== undefined ? { annotations: o.annotations } : {}),
+            ...(o.yScale !== undefined ? { yScale: o.yScale } : {}),
+            ...(o.curve !== undefined ? { curve: o.curve } : {}),
+            ...(o.markers !== undefined ? { markers: o.markers } : {}),
+            ...(o.innerRadius !== undefined ? { innerRadius: o.innerRadius } : {}),
+            ...(o.centreLabel !== undefined ? { centreLabel: text(o.centreLabel) } : {}),
+            ...(o.binEndField !== undefined ? { binEndField: o.binEndField } : {}),
           }),
         },
       },

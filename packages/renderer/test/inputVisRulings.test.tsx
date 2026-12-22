@@ -93,6 +93,7 @@ describe('Phase 2384 — Client R1, R5, R11, R12 rulings', () => {
             stacked: false,
             orientation: 'Vertical',
             normalized: false,
+            markers: false,
             exportable: false,
             title: { kind: 'Literal', value: 'Sales' },
           },

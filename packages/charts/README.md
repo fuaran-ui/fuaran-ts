@@ -88,17 +88,36 @@ every case, this one included.
 `isLowered(kind)` is the dispatch authority — the render branch and the arm set
 can never drift apart.
 
-| `ChartKind` | Lowered? | Geometry                                                                                                                                                                                                                                                                                                                                                           |
-| ----------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Bar`       | ✅ yes   | grouped bars; `stacked: true` stacks segments by per-category cumulative sum                                                                                                                                                                                                                                                                                       |
-| `Line`      | ✅ yes   | one polyline per series over band centres                                                                                                                                                                                                                                                                                                                          |
-| `Area`      | ✅ yes   | translucent baseline-closed bands + full-strength series edge; `stacked: true` stacks cumulative bands                                                                                                                                                                                                                                                             |
-| `Scatter`   | ✅ yes   | fixed-radius point marks on a linear (non-zero-anchored) numeric x-domain                                                                                                                                                                                                                                                                                          |
-| `Pie`       | ✅ yes   | polar single-series wedges (cubic-Bézier arcs, 12-o'clock start, clockwise); zero-value categories keep their legend row; a lone 100% category degenerates to a `Circle`. Multi-series or negative values refuse the geometry. The donut variant is not lowered yet (deferred in the reference implementation; this host mirrors exactly what the reference ships) |
-| `Heatmap`   | ❌ no    | falls back to the host placeholder (`fuaran-chart-placeholder`); its lowering rule lands with its own phase                                                                                                                                                                                                                                                        |
+| `ChartKind` | Lowered? | Geometry                                                                                                                                                                                                                                                                      |
+| ----------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Bar`       | ✅ yes   | grouped bars; `stacked: true` stacks segments by per-category cumulative sum                                                                                                                                                                                                  |
+| `Line`      | ✅ yes   | one polyline per series over band centres                                                                                                                                                                                                                                     |
+| `Area`      | ✅ yes   | translucent baseline-closed bands + full-strength series edge; `stacked: true` stacks cumulative bands                                                                                                                                                                        |
+| `Scatter`   | ✅ yes   | fixed-radius point marks on a linear (non-zero-anchored) numeric x-domain                                                                                                                                                                                                     |
+| `Pie`       | ✅ yes   | polar single-series wedges (cubic-Bézier arcs, 12-o'clock start, clockwise); zero-value categories keep their legend row; a lone 100% category degenerates to a `Circle`. Several series, negative values, no rows and no released value above zero are each refused in words |
+| `Donut`     | ✅ yes   | the pie's wedges, each closed along a hole; `innerRadius` is the hole as a share of the radius, and `centreLabel` names the total written in it                                                                                                                               |
+| `Histogram` | ✅ yes   | one bar per row over the bin `xField`–`binEndField`, on a linear axis; the rows are binned already, and bins out of order, overlapping or of unequal width are refused in words                                                                                               |
+| `Heatmap`   | ✅ yes   | a cell grid under a declared colour scale                                                                                                                                                                                                                                     |
 
 `stacked: true` on a kind where stacking is meaningless (`Line`, `Scatter`,
 `Pie`) is ignored — the flag only changes `Bar` / `Area` geometry.
+
+## Analytical forms
+
+- **Value scales.** `yScale` and `y2Scale` take `IncludeZero` (the default), `FitData`, `Log10`
+  or `SymLog`. Every one but the default needs an axis whose marks are lines or points: a bar's
+  or an area's length is its value, so it starts at zero. A value a logarithmic axis has no place
+  for refuses the chart in words; it is never dropped or drawn at the edge. The axis's title and
+  the accessible summary both name the scale.
+- **Instants.** `xScale: 'Instant'` places each row at its UTC millisecond. An offset is
+  converted, and a time without one is read as UTC. Below a day the ticks are clock times, with
+  the day written under them where it changes.
+- **Curves and markers.** `curve` runs a line or an area through its points as `linear`, `step`
+  or `monotoneCubic`; the last never passes a point it joins and never crosses a gap. `markers`
+  marks every point. A point with no neighbour is always marked.
+- **Names beside lines.** `legendPosition: 'EndsWithSeries'` writes each name at its line's last
+  point. Where they do not all fit, the legend has them and `tryLowerWithDiagnostics` says so
+  (`series-labels-unplaced`).
 
 ## Data-addressed annotations
 

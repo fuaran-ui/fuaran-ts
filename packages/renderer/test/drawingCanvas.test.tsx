@@ -187,6 +187,7 @@ const scatter = (
         stacked: false,
         orientation: 'Vertical',
         normalized: false,
+        markers: false,
         exportable: false,
         ...change,
       },

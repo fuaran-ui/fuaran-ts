@@ -101,6 +101,21 @@ describe('chartRecords — the plotted columns, every plotted row, in drawing or
     );
   });
 
+  it("keeps a histogram's withheld bin both its bounds, and says its count is withheld", () => {
+    const rows = [
+      { from: 0, to: 10, n: 4, w: false },
+      { from: 10, to: 20, n: 5, w: true },
+    ];
+    const spec: ChartLowerSpec = {
+      kind: 'Histogram',
+      xField: 'from',
+      binEndField: 'to',
+      yFields: ['n'],
+      withheldField: 'w',
+    };
+    expect(chartFile(spec, rows)).toBe(`${BOM}from,to,n\r\n0,10,4\r\n10,20,withheld`);
+  });
+
   it('offers no file for a chart with no rows', () => {
     expect(chartFile({ kind: 'Bar', xField: 'q', yFields: ['rev'] }, [])).toBeNull();
   });

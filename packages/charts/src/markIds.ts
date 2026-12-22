@@ -8,8 +8,7 @@
 import { heatmapCellKey } from './heatmap.js';
 import { formatNum } from './layout.js';
 import type { ChartLowerSpec, ChartRow } from './spec.js';
-import { facetApplies, presentValueOf, stringOf } from './spec.js';
-import { temporalDayOf } from './temporalAxis.js';
+import { facetApplies, isTimeScale, presentValueOf, stringOf, timePlace } from './spec.js';
 
 /** What a row contributes to its mark's id after the series: the x key, in the
  * form its kind stamps, behind the facet key where the chart draws panels. */
@@ -18,10 +17,9 @@ const markKeyOf = (spec: ChartLowerSpec): ((row: ChartRow) => string) => {
   const unfaceted =
     spec.kind === 'Scatter'
       ? (row: ChartRow): string => {
-          const x =
-            spec.xScale === 'Temporal'
-              ? temporalDayOf(category(row))
-              : presentValueOf(row, spec.xField);
+          const x = isTimeScale(spec)
+            ? (timePlace(spec, category(row)) ?? 0.0)
+            : presentValueOf(row, spec.xField);
           // A missing x has no position and draws no mark, so it keys nothing.
           return x === undefined ? '' : formatNum(x);
         }

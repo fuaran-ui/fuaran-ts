@@ -225,16 +225,86 @@ export const ANNOTATION_LABEL_NUDGE_Y = 5.0;
  * the fit gate only; a label that cannot hold it is SUPPRESSED. */
 export const ANNOTATION_LABEL_PADDING = 2.0;
 
+// ─── The analytical forms (Phase 3127, D91) ───────────────────────────────────
+
+/** A `Donut`'s hole as a share of the radius, where the chart states none. */
+export const DONUT_INNER_RATIO = 0.6;
+/** The type size of the total written in a `Donut`'s hole; its label is written at
+ * `TICK_FONT_SIZE`. */
+export const CENTRE_VALUE_FONT_SIZE = 24.0;
+/** The space between two bars of a `Histogram`: enough to part them, too little to read
+ * as a gap in the scale. */
+export const HISTOGRAM_BAR_GAP = 1.0;
+/** The opacity of the line that joins a name to its series' last point where the name
+ * was moved away from it. */
+export const SERIES_END_LEADER_OPACITY = 0.6;
+
 // ─── Deterministic numeric helpers ────────────────────────────────────────────
+
+/** The chart title's baseline and type size on the shipped canvas. */
+export const TITLE_BASELINE_Y = 22.0;
+export const TITLE_FONT_SIZE = 18.0;
 
 /** Round-half-up to 2 dp — the single deterministic rule every host reproduces. */
 export const r2 = (x: number): number => Math.floor(x * 100.0 + 0.5) / 100.0;
 
+// ── Powers of ten and logarithms by `+ - * /` alone (Phase 3127, D91) ──
+//
+// A host's own `log10` and `pow` are not required to agree with another's in the last
+// bit, and a tick that lands on a decade in one host and just short of it in the next is
+// a different picture. These agree because IEEE arithmetic does.
+
+/** `10^k`, exact for `|k| <= 22` going up and correctly rounded going down. */
+export const pow10 = (k: number): number => {
+  let p = 1.0;
+  for (let i = Math.abs(k); i > 0; i--) p *= 10.0;
+  return k < 0 ? 1.0 / p : p;
+};
+
+/** The greatest whole `k` with `10^k <= x`, for a finite `x` above zero. */
+export const decadeOf = (x: number): number => {
+  let k = 0;
+  let p = 1.0;
+  if (x >= 1.0)
+    while (p * 10.0 <= x) {
+      p *= 10.0;
+      k++;
+    }
+  else
+    while (1.0 / p > x && k > -400) {
+      p *= 10.0;
+      k--;
+    }
+  return k;
+};
+
+const LN_2 = 0.6931471805599453;
+const LN_10 = 2.302585092994046;
+
+/** `log10 x` for a finite `x` above zero: the decade, and the logarithm of what is left
+ * of it by the area-tangent series, whose eighteenth term is below a double's last bit
+ * once the mantissa is under two. */
+export const log10 = (x: number): number => {
+  if (!(x > 0.0)) return -400.0;
+  const decade = decadeOf(x);
+  let m = x / pow10(decade);
+  let halvings = 0;
+  while (m >= 2.0) {
+    m /= 2.0;
+    halvings++;
+  }
+  const t = (m - 1.0) / (m + 1.0);
+  const t2 = t * t;
+  let sum = 0.0;
+  for (let n = 18; n >= 0; n--) sum = sum * t2 + 1.0 / (2 * n + 1);
+  return decade + (halvings * LN_2 + 2.0 * t * sum) / LN_10;
+};
+
 /** A "nice" `{1,2,5}·10ⁿ` number for the magnitude of `x` (axis ticks). */
 const niceNum = (x: number, roundIt: boolean): number => {
   if (x <= 0.0) return 0.0;
-  const exp = Math.floor(Math.log10(x));
-  const f = x / 10.0 ** exp;
+  const magnitude = pow10(decadeOf(x));
+  const f = x / magnitude;
   let nf: number;
   if (roundIt) {
     if (f < 1.5) nf = 1.0;
@@ -245,7 +315,7 @@ const niceNum = (x: number, roundIt: boolean): number => {
   else if (f <= 2.0) nf = 2.0;
   else if (f <= 5.0) nf = 5.0;
   else nf = 10.0;
-  return nf * 10.0 ** exp;
+  return nf * magnitude;
 };
 
 /** The tick count both axes aim for. Named because Phase 882's calendar ladder
@@ -253,11 +323,17 @@ const niceNum = (x: number, roundIt: boolean): number => {
  * not be able to drift apart. */
 export const TARGET_TICK_COUNT = 5.0;
 
-/** A nice value domain + its tick values for `[lo, hi]`, targeting ~5 ticks. */
-export const niceDomain = (
-  lo: number,
-  hi: number,
-): { niceLo: number; niceHi: number; step: number; ticks: number[] } => {
+/** An axis's two ends, the step its numbers are written to and its ticks. */
+export interface Domain {
+  readonly niceLo: number;
+  readonly niceHi: number;
+  readonly step: number;
+  readonly ticks: readonly number[];
+}
+
+/** A nice value domain + its tick values for `[lo, hi]`, targeting ~5 ticks. A tick is a
+ * whole number of steps, unrounded: a step under a hundredth is finer than two decimals. */
+export const niceDomain = (lo: number, hi: number): Domain => {
   const hiAdj = hi === lo ? lo + 1.0 : hi;
   const targetTicks = TARGET_TICK_COUNT;
   const range = niceNum(hiAdj - lo, false);
@@ -265,9 +341,9 @@ export const niceDomain = (
   const niceLo = Math.floor(lo / step) * step;
   const niceHi = Math.ceil(hiAdj / step) * step;
   // Enumerate ticks by integer count (float accumulation would drift).
+  const first = Math.round(niceLo / step);
   const count = Math.round((niceHi - niceLo) / step);
-  const ticks: number[] = [];
-  for (let i = 0; i <= count; i++) ticks.push(r2(niceLo + i * step));
+  const ticks = Array.from({ length: count + 1 }, (_, i) => (first + i) * step);
   return { niceLo, niceHi, step, ticks };
 };
 

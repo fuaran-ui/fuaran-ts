@@ -37,18 +37,17 @@ import type { Format, TextSource } from '@fuaran-ui/schema';
 import { MAX_HEATMAP_CELLS, at, heatmapGrid } from './heatmap.js';
 import type { DrawingSpec } from '@fuaran-ui/schema';
 
+import { refusalOf } from './admission.js';
 import { MAX_DERIVED_SERIES, lower, lowerWithFields } from './lower.js';
-import { formatValue } from './numberFormat.js';
+import { exactValueText } from './numberFormat.js';
 import { literal } from './shapes.js';
 import type { PlottedSeries } from './series.js';
-import { negativeShares, normalizedApplies, plottedSeries, settledSpec } from './series.js';
+import { normalizedApplies, plottedSeries, settledSpec } from './series.js';
 import type { ChartLowerSpec, ChartLowerStyle, ChartRow } from './spec.js';
 import {
-  MAX_FACETS,
   WITHHELD_WORD,
   derivesSeries,
   facetApplies,
-  facetKeysOf,
   isWithheldRow,
   presentValueOf,
   scatterChannel,
@@ -88,8 +87,7 @@ const tableCell = (
   fmt: Format | undefined,
   withheld: boolean,
   value: number | undefined,
-): string =>
-  withheld ? WITHHELD_WORD : value !== undefined ? formatValue(fmt, 1.0, false, value, value) : '';
+): string => (withheld ? WITHHELD_WORD : value !== undefined ? exactValueText(fmt, value) : '');
 
 const tableCaption = (
   spec: ChartLowerSpec,
@@ -169,8 +167,14 @@ const seriesTable = (spec: ChartLowerSpec, admitted: readonly ChartRow[]): Chart
   const facet: Column[] =
     facetField === undefined ? [] : [[facetField, (r) => stringOf(r, facetField)]];
 
+  // A histogram's row is a bin, so both its bounds lead (Phase 3127).
+  const { binEndField } = spec;
+  const binEnd: Column[] =
+    binEndField === undefined ? [] : [[binEndField, (r) => stringOf(r, binEndField)]];
+
   const columns: Column[] = [
     [spec.xField, (r) => stringOf(r, spec.xField)],
+    ...binEnd,
     ...facet,
     ...series,
     ...interval,
@@ -236,12 +240,9 @@ const tableWithFields = (
   if (rows.length === 0 || rows.length > MAX_POINTS) return null;
   if (spec.kind === 'Heatmap') return heatmapTable(spec, rows);
   if (fields.length > MAX_DERIVED_SERIES) return null;
-  // Phase 2843 (D86) — a chart past the facet cap is drawn as the refusal.
-  const facetField = facetApplies(spec);
-  if (facetField !== undefined && facetKeysOf(facetField, rows).length > MAX_FACETS) return null;
   const named = { ...spec, yFields: [...fields] };
-  // Phase 3126 — so is a chart of shares holding a negative value.
-  return negativeShares(named, rows) > 0 ? null : seriesTable(named, rows);
+  // What the lowering refuses is drawn as the refusal and has no table.
+  return refusalOf(named, rows) === undefined ? seriesTable(named, rows) : null;
 };
 
 // ─── One reading per chart (Phase 3059) ──────────────────────────────────────
@@ -274,13 +275,13 @@ export const stage = (declared: ChartLowerSpec, rows: readonly ChartRow[]): Stag
     lower: (style) => {
       const held = drawings.get(style);
       if (held !== undefined) return held;
-      const { fields, sorted } = reading();
       // An authored or a heatmap's fields are lowered as `lower` lowers them;
-      // derived ones as it does once it has read them.
+      // derived ones as it does once it has read them. The rows go as they came: the
+      // lowering orders them, and a refusal names the first in the source's order.
       const drawing =
         spec.kind === 'Heatmap' || !derivesSeries(spec)
-          ? lower(spec, sorted, style)
-          : lowerWithFields(spec, fields, sorted, style);
+          ? lower(spec, rows, style)
+          : lowerWithFields(spec, reading().fields, rows, style);
       drawings.set(style, drawing);
       return drawing;
     },

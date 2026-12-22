@@ -24,8 +24,10 @@ export {
   civilFromDays,
   daysFromCivil,
   daysInMonth,
+  DAY_MS,
   isLeapYear,
   parseIsoDay,
+  parseIsoInstant,
   type CivilDate,
 } from './civil.js';
 

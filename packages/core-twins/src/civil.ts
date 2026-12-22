@@ -99,3 +99,39 @@ export const parseIsoDay = (text: string): CivilDate | undefined => {
   if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) return undefined;
   return { year, month, day };
 };
+
+/** The milliseconds in a day. */
+export const DAY_MS = 86400000;
+
+/**
+ * The instant a timestamp names, as whole milliseconds since 1970-01-01 UTC (Phase
+ * 3127, D91). `YYYY-MM-DD`, or that and `THH:MM`, with seconds, a fraction of a second
+ * (cut to the millisecond) and an offset (`Z`, `±HH:MM`) each optional. An offset is
+ * converted; without one the time is read as UTC, and a bare date is that day's
+ * midnight. `undefined` for everything else: no locale spelling, no `24:00`, no
+ * sixty-first second. Never `Date.parse`, whose reading of a time without an offset is
+ * the reader's own zone.
+ */
+export const parseIsoInstant = (text: string): number | undefined => {
+  const day = parseIsoDay(text);
+  if (day === undefined) return undefined;
+  const midnight = daysFromCivil(day.year, day.month, day.day) * DAY_MS;
+  if (text.length === 10) return midnight;
+  const time =
+    /^.{11}([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.(\d+))?)?(?:Z|([+-])([01]\d|2[0-3]):([0-5]\d))?$/.exec(
+      text,
+    );
+  if (time === null) return undefined;
+  const [, hour, minute, second = '0', fraction = '', sign, offsetHours, offsetMinutes] = time;
+  // Minutes east of UTC.
+  const offset =
+    sign === undefined
+      ? 0
+      : (sign === '-' ? -1 : 1) * (Number(offsetHours) * 60 + Number(offsetMinutes));
+  return (
+    midnight +
+    (Number(hour) * 60 + Number(minute) - offset) * 60000 +
+    Number(second) * 1000 +
+    Number(fraction.slice(0, 3).padEnd(3, '0'))
+  );
+};

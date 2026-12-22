@@ -12,15 +12,18 @@ import type {
   ChartScale,
   ChartSeriesSpec,
   ChartXScale,
+  ChartYScale,
+  CurveMethod,
   Format,
   TextSource,
 } from '@fuaran-ui/schema';
 
-import { decimalToFloat } from '@fuaran-ui/core-twins';
-import { isDecimalCell } from '@fuaran-ui/schema';
+import { decimalToFloat, parseIsoInstant } from '@fuaran-ui/core-twins';
+import { chartDrawsSeries, isDecimalCell } from '@fuaran-ui/schema';
 
 import { formatNum } from './layout.js';
 import type { ChartAxisUnitMode } from './numberFormat.js';
+import { tryParseDay } from './temporalAxis.js';
 
 // ─── The chart spec (the neutral cross-host lowering input) ────────────────────
 
@@ -171,6 +174,20 @@ export interface ChartLowerSpec {
   readonly y2Format?: Format;
   readonly factField?: string;
   /**
+   * Phase 3127 (D91, WIRE_FORMAT §3.6.48) — the analytical forms. `yScale` and `y2Scale`
+   * scale the value axes, where every mark on the axis is a line or a point; `curve` and
+   * `markers` say how a line or an area is drawn; `innerRadius` is a `Donut`'s hole as a
+   * share of its radius and `centreLabel` names the total written in it; `binEndField`
+   * is where each of a `Histogram`'s bins ends. What a chart cannot draw is NEUTRALISED.
+   */
+  readonly yScale?: ChartYScale;
+  readonly y2Scale?: ChartYScale;
+  readonly curve?: CurveMethod;
+  readonly markers?: boolean;
+  readonly innerRadius?: number;
+  readonly centreLabel?: TextSource;
+  readonly binEndField?: string;
+  /**
    * Phase 2976 — the column order the rows' SOURCE states: the schema names of
    * the table the rows were read off (WIRE_FORMAT §3.6.29). Never an authored
    * member of the chart — a renderer fills it from the resolved schema, and it is
@@ -263,6 +280,22 @@ export const INTERVAL_CAP_WIDTH = 8.0;
 /** The fill opacity of an interval BAND on a Line or an Area. `ChartStyle.IntervalBandOpacity`. */
 export const INTERVAL_BAND_OPACITY = 0.2;
 
+/** Phase 3127 — whether a chart's x axis is a continuous run of dates or of instants. */
+export const isTimeScale = (spec: ChartLowerSpec): boolean =>
+  spec.xScale === 'Temporal' || spec.xScale === 'Instant';
+
+/** Whether the chart draws its x column on such an axis: a slice has none, and a bin has
+ * its own. */
+export const drawsTimeAxis = (spec: ChartLowerSpec): boolean =>
+  spec.kind !== 'Pie' && spec.kind !== 'Donut' && spec.kind !== 'Histogram' && isTimeScale(spec);
+
+/** Where such an axis puts a date: a day on a `Temporal` axis, which discards the time of
+ * day, and a millisecond on an `Instant` one, which keeps it. An unparseable cell reads as
+ * the epoch on the first, whose grounding rule (FUARAN097) is loud upstream, and refuses
+ * the chart on the second. */
+export const timePlace = (spec: ChartLowerSpec, iso: string): number | undefined =>
+  spec.xScale === 'Instant' ? parseIsoInstant(iso) : tryParseDay(iso);
+
 /** Whether the chart reads its series off its rows: it states them nowhere. */
 export const derivesSeries = (spec: ChartLowerSpec): boolean =>
   spec.series === undefined && spec.yFields.length === 0;
@@ -283,11 +316,10 @@ export const scatterChannel = (
 /** The chart's `sortBy` when it is read: a Bar, Line, Area or Pie whose x is not
  * temporal (a temporal axis places each row at its date). */
 export const sortApplies = (spec: ChartLowerSpec): ChartLowerSpec['sortBy'] =>
-  spec.xScale === 'Temporal'
-    ? undefined
-    : spec.kind === 'Bar' || spec.kind === 'Line' || spec.kind === 'Area' || spec.kind === 'Pie'
-      ? spec.sortBy
-      : undefined;
+  !isTimeScale(spec) &&
+  (chartDrawsSeries(spec.kind) || spec.kind === 'Pie' || spec.kind === 'Donut')
+    ? spec.sortBy
+    : undefined;
 
 /** Phase 2843 (D86) — whether a HORIZONTAL frame is drawn: a `Bar` declaring
  * `'Horizontal'` over a category axis. A temporal Bar is drawn vertical, as is a
@@ -295,7 +327,7 @@ export const sortApplies = (spec: ChartLowerSpec): ChartLowerSpec['sortBy'] =>
 export const horizontalApplies = (spec: ChartLowerSpec): boolean =>
   spec.kind === 'Bar' &&
   spec.orientation === 'Horizontal' &&
-  spec.xScale !== 'Temporal' &&
+  !isTimeScale(spec) &&
   (spec.series ?? []).every((s) => (s.kind ?? 'Bar') === 'Bar' && s.axis !== 'Secondary');
 
 /** Phase 2843 (D86) — the facet column, where the kind draws a facet grid. */
@@ -386,7 +418,10 @@ export const seriesFieldsOf = (
   spec: ChartLowerSpec,
   rows: readonly ChartRow[],
 ): readonly string[] =>
-  derivesSeries(spec) ? derivedSeriesFields(spec.xField, rows, spec.columns) : spec.yFields;
+  derivesSeries(spec)
+    ? // A bin's end says where a value stands, as `xField` does; it is not a series.
+      derivedSeriesFields(spec.xField, rows, spec.columns).filter((f) => f !== spec.binEndField)
+    : spec.yFields;
 
 export const stringOf = (row: ChartRow, field: string): string => {
   const v = row[field];

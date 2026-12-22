@@ -125,12 +125,6 @@ export const tryParseDay = (text: string): number | undefined => {
   return parts === undefined ? undefined : daysFromCivil(parts.year, parts.month, parts.day);
 };
 
-/** The day number a row's x cell carries, with an UNPARSEABLE cell reading as
- * the epoch. The lowering stays total here, and the grounding rule (FUARAN097)
- * is what makes a non-date column loud, upstream, before any picture is drawn.
- * Silence here is not the design; refusing here would be. */
-export const temporalDayOf = (text: string): number => tryParseDay(text) ?? 0;
-
 /** The step's NOMINAL length in days (rule 4) — a mean Gregorian month and
  * year, so the FORMAT is a property of the rung rather than of the data. */
 export const nominalDays = (step: TemporalStep): number => {
@@ -147,7 +141,7 @@ export const nominalDays = (step: TemporalStep): number => {
 /** The ladder, ascending (rule 3). Written out rather than generated: it is a
  * pinned vocabulary five hosts mirror, and an explicit list cannot drift on a
  * difference of opinion about exponentiation. */
-const TEMPORAL_LADDER: readonly TemporalStep[] = [
+export const TEMPORAL_LADDER: readonly TemporalStep[] = [
   { unit: 'Days', count: 1 },
   { unit: 'Days', count: 2 },
   { unit: 'Days', count: 5 },
@@ -207,7 +201,7 @@ const yearWindow = (k: number, lo: number, hi: number): readonly [number, number
 
 /** How many `step`-aligned ticks fall in `[lo, hi]` — closed-form, never by
  * generation (rule 3), so walking the ladder is O(rungs) whatever the span. */
-const temporalTickCount = (step: TemporalStep, lo: number, hi: number): number => {
+export const temporalTickCount = (step: TemporalStep, lo: number, hi: number): number => {
   if (hi < lo) return 0;
   switch (step.unit) {
     case 'Days':

@@ -238,7 +238,7 @@ export type PreEmitDefect =
       readonly columnType: string;
     }
   /**
-   * FUARAN097 (error) — a chart declaring `xScale: 'Temporal'` whose grounded
+   * FUARAN097 (error) — a chart declaring a time scale (`Temporal` or `Instant`) whose grounded
    * `xField` is neither a `date` nor a `timestamp` column: every row's x would
    * read as the epoch.
    */
@@ -896,7 +896,9 @@ function runPreEmit<TMsg>(
     if (produced === undefined || produced.kind !== 'Closed') return;
     const schemaColumns = schemaNames(produced);
     const numeric = (t: ColumnType): boolean => t === 'int' || t === 'float' || t === 'bool';
-    const temporalX = spec.xScale === 'Temporal';
+    const temporalX = spec.xScale === 'Temporal' || spec.xScale === 'Instant';
+    // A bin starts at a number, whatever the chart declares its x to mean (Phase 3127).
+    const numericX = spec.kind === 'Histogram' || (spec.kind === 'Scatter' && !temporalX);
 
     if (!schemaHas(spec.xField, produced)) {
       defects.push({ code: 'CHART_FIELD_UNGROUNDED', nodeId, field: spec.xField, schemaColumns });
@@ -912,7 +914,7 @@ function runPreEmit<TMsg>(
           });
         // The x arm is narrowed by a temporal declaration: a temporal Scatter
         // reads its x as dates, which FUARAN097 governs.
-        if (spec.kind === 'Scatter' && !numeric(t) && !temporalX)
+        if (numericX && !numeric(t))
           defects.push({
             code: 'CHART_FIELD_TYPE_MISMATCH',
             nodeId,
@@ -2200,10 +2202,10 @@ const referenceSlots = (
       : Array.isArray(yRaw)
         ? yRaw.flatMap((y, i) => slot(y, `yFields[${i}]`))
         : [];
-    const scatter = kind['kind'] === 'Scatter';
-    const temporal = kind['xScale'] === 'Temporal';
+    const temporal = kind['xScale'] === 'Temporal' || kind['xScale'] === 'Instant';
+    const numericX = kind['kind'] === 'Histogram' || (kind['kind'] === 'Scatter' && !temporal);
     if (rule === 'FUARAN097') return x;
-    if (rule === 'FUARAN087') return [...(scatter && !temporal ? x : []), ...ys];
+    if (rule === 'FUARAN087') return [...(numericX ? x : []), ...ys];
     return [...x, ...ys];
   }
   const colsRaw = kind['columns'];

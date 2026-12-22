@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = '56dcdb804418572a8dcacb3369b4561baa877975d01f5cb008bd246c9adfc5b3';
+export const IDL_SHA256 = '424aa540e41a41d6cd9cb5e3c0c7401d347fab1da1f91ed1b76110c7e38d8398';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -89,6 +89,13 @@ const T_list_record_ChartSeriesSpec = {
   $type: 'list',
   of: T_record_ChartSeriesSpec,
 } as const satisfies IdlType;
+const T_union_ChartYScale = {
+  $type: 'union',
+  name: 'ChartYScale',
+  args: [],
+} as const satisfies IdlType;
+const T_enum_CurveMethod = { $type: 'enum', name: 'CurveMethod' } as const satisfies IdlType;
+const T_float = { $type: 'float' } as const satisfies IdlType;
 const T_int = { $type: 'int' } as const satisfies IdlType;
 const T_list_int = { $type: 'list', of: T_int } as const satisfies IdlType;
 const T_json = { $type: 'json' } as const satisfies IdlType;
@@ -173,7 +180,6 @@ const T_union_CellFormat = {
   name: 'CellFormat',
   args: [],
 } as const satisfies IdlType;
-const T_float = { $type: 'float' } as const satisfies IdlType;
 const T_union_Binding_float = {
   $type: 'union',
   name: 'Binding',
@@ -432,7 +438,6 @@ const T_enum_DateTimeVariant = {
   $type: 'enum',
   name: 'DateTimeVariant',
 } as const satisfies IdlType;
-const T_enum_CurveMethod = { $type: 'enum', name: 'CurveMethod' } as const satisfies IdlType;
 const T_enum_DateStyle = { $type: 'enum', name: 'DateStyle' } as const satisfies IdlType;
 const T_enum_TimeStyle = { $type: 'enum', name: 'TimeStyle' } as const satisfies IdlType;
 const T_union_HoleValueSpace = {
@@ -482,12 +487,12 @@ export const ENUM_CASES = {
   CaptureSource: ['Camera', 'Microphone'],
   ChannelDirection: ['OutOnly', 'TwoWay'],
   ChartDataLabels: ['Off', 'Ends'],
-  ChartKind: ['Line', 'Bar', 'Area', 'Pie', 'Scatter', 'Heatmap'],
-  ChartLegendPosition: ['Top', 'Right', 'Bottom', 'None'],
+  ChartKind: ['Line', 'Bar', 'Area', 'Pie', 'Scatter', 'Heatmap', 'Donut', 'Histogram'],
+  ChartLegendPosition: ['Top', 'Right', 'Bottom', 'None', 'EndsWithSeries'],
   ChartSeriesAxis: ['Primary', 'Secondary'],
   ChartSeriesKind: ['Bar', 'Line', 'Area'],
   ChartSeriesRole: ['Actual', 'Forecast', 'Comparison'],
-  ChartXScale: ['Category', 'Temporal'],
+  ChartXScale: ['Category', 'Temporal', 'Instant'],
   CompareOp: ['eq', 'neq', 'lt', 'lte', 'gt', 'gte'],
   CurveMethod: ['linear', 'step', 'monotoneCubic'],
   DateStyle: ['Short', 'Medium', 'Long', 'Full'],
@@ -771,6 +776,13 @@ export const KIND_FIELDS = {
     { name: 'y2Title', opt: 'optional', type: T_union_TextSource },
     { name: 'y2Format', opt: 'optional', type: T_union_Format },
     { name: 'factField', opt: 'optional', type: T_str },
+    { name: 'yScale', opt: 'optional', type: T_union_ChartYScale },
+    { name: 'y2Scale', opt: 'optional', type: T_union_ChartYScale },
+    { name: 'curve', opt: 'optional', type: T_enum_CurveMethod },
+    { name: 'markers', opt: 'omitDefault', type: T_bool, dflt: { $type: 'bool', value: false } },
+    { name: 'innerRadius', opt: 'optional', type: T_float },
+    { name: 'centreLabel', opt: 'optional', type: T_union_TextSource },
+    { name: 'binEndField', opt: 'optional', type: T_str },
     { name: 'onPointClick', opt: 'optional', type: T_fn },
   ],
   CodeBlock: [
@@ -1810,6 +1822,12 @@ export const UNION_CASES = {
       { name: 'min', opt: 'optional', type: T_float },
       { name: 'max', opt: 'optional', type: T_float },
     ],
+  },
+  ChartYScale: {
+    IncludeZero: [],
+    FitData: [],
+    Log10: [],
+    SymLog: [{ name: 'linearThreshold', opt: 'required', type: T_float }],
   },
   ColumnWidth: {
     Auto: [],

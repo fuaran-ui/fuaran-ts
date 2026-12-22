@@ -507,28 +507,28 @@ describe('preEmitValidate — FUARAN075 dangling filter reference', () => {
     expect(danglingOf(chipsOnly)).toEqual([]);
   });
 
+  const tableSource: Binding<readonly Record<string, unknown>[]> = {
+    kind: 'Transform',
+    source: {
+      kind: 'Data',
+      source: {
+        kind: 'Embedded',
+        table: {
+          schema: [
+            { name: 'month', type: 'string' },
+            { name: 'region', type: 'string' },
+            { name: 'surplus', type: 'float' },
+          ],
+          columns: [],
+        },
+      },
+    },
+    pipeline: [],
+  };
+
   // ── FUARAN087 on Heatmap: yFields[0] is categorical rowField, yFields[1] is numeric valueField ──
 
   it('FUARAN087 allows a string row field at yFields[0] on Heatmap while requiring a numeric yFields[1]', () => {
-    const tableSource: Binding<readonly Record<string, unknown>[]> = {
-      kind: 'Transform',
-      source: {
-        kind: 'Data',
-        source: {
-          kind: 'Embedded',
-          table: {
-            schema: [
-              { name: 'month', type: 'string' },
-              { name: 'region', type: 'string' },
-              { name: 'surplus', type: 'float' },
-            ],
-            columns: [],
-          },
-        },
-      },
-      pipeline: [],
-    };
-
     const validHeatmap = fuaran.chart<Msg>({
       id: id('hm-valid'),
       kind: 'Heatmap',
@@ -555,5 +555,27 @@ describe('preEmitValidate — FUARAN075 dangling filter reference', () => {
       yFields: ['region', 'month'],
     });
     expect(codesOf(badValue)).toEqual(['CHART_FIELD_TYPE_MISMATCH']);
+  });
+
+  it('reads a histogram’s x as a number and an instant’s as a date (Phase 3127)', () => {
+    const histogram = fuaran.chart<Msg>({
+      id: id('hg'),
+      kind: 'Histogram',
+      source: tableSource,
+      xField: 'month',
+      yFields: ['surplus'],
+      binEndField: 'surplus',
+    });
+    expect(codesOf(histogram)).toEqual(['CHART_FIELD_TYPE_MISMATCH']);
+
+    const instants = fuaran.chart<Msg>({
+      id: id('in'),
+      kind: 'Line',
+      source: tableSource,
+      xField: 'surplus',
+      yFields: ['surplus'],
+      xScale: 'Instant',
+    });
+    expect(codesOf(instants)).toEqual(['CHART_TEMPORAL_X_NOT_DATE']);
   });
 });

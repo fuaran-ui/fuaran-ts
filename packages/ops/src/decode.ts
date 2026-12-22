@@ -101,6 +101,7 @@ import type {
   ChartAnnotation,
   ChartAnnotationRange,
   ChartScale,
+  ChartYScale,
   ChartAnnotationX,
   ColumnErased,
   ColumnWidth,
@@ -1618,6 +1619,27 @@ const decodeChartScale = (w: Walk, path: string, j: JsonAst): R<ChartScale> => {
     }
     default:
       return unknownDuCase(path, disc.value, 'Sequential, Diverging');
+  }
+};
+
+/** How a value axis is scaled (Phase 3127, D91). What each scale may be read with is
+ * the lowering's to say; a `SymLog` without its threshold is no scale. */
+const decodeChartYScale = (w: Walk, path: string, j: JsonAst): R<ChartYScale> => {
+  const fo = requireObject(w, path, j);
+  if (!fo.ok) return fo;
+  const disc = requireDiscriminator(path, fo.value);
+  if (!disc.ok) return disc;
+  switch (disc.value) {
+    case 'IncludeZero':
+    case 'FitData':
+    case 'Log10':
+      return ok({ kind: disc.value });
+    case 'SymLog': {
+      const threshold = reqField(w, path, fo.value, 'linearThreshold', 'JSON number', requireFloat);
+      return threshold.ok ? ok({ kind: 'SymLog', linearThreshold: threshold.value }) : threshold;
+    }
+    default:
+      return unknownDuCase(path, disc.value, 'IncludeZero, FitData, Log10, SymLog');
   }
 };
 
@@ -5194,6 +5216,7 @@ const dialect = (() => {
         CellFormat: decodeCellFormat,
         ChartAnnotation: decodeChartAnnotation,
         ChartScale: decodeChartScale,
+        ChartYScale: decodeChartYScale,
         Format: decodeFormat,
         HoleDecl: decodeHoleDecl,
         MediaKind: decodeMediaKind,

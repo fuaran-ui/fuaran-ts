@@ -16,11 +16,14 @@
 
 import {
   checkKnots,
+  curveSlopes,
   seededCurve,
   type CurveKnot,
   type CurveMethod,
   type CurveScale,
 } from '@fuaran-ui/schema';
+
+export { curveSlopes };
 
 /** The plot's drawing box, in SVG user units. */
 export const curveWidth = 320;
@@ -118,40 +121,6 @@ export const curveFromView = (xs: CurveScale, ys: CurveScale, [px, py]: CurveKno
   xs.min + ((px - curvePad) / (curveWidth - 2 * curvePad)) * (xs.max - xs.min),
   ys.max - ((py - curvePad) / (curveHeight - 2 * curvePad)) * (ys.max - ys.min),
 ];
-
-/**
- * The monotone cubic's tangents — the compute layer's pinned slope rule
- * (Fritsch–Carlson): the end segments' secants at the ends, the mean of two
- * secants of one strict sign inside and zero otherwise; then a flat segment
- * zeroes both its tangents and a tangent over three times its secant is
- * brought down to three times it.
- */
-export const curveSlopes = (knots: readonly CurveKnot[]): number[] => {
-  const n = knots.length;
-  if (n < 2) return new Array<number>(n).fill(0);
-  const d = Array.from(
-    { length: n - 1 },
-    (_, k) => (knots[k + 1]![1] - knots[k]![1]) / (knots[k + 1]![0] - knots[k]![0]),
-  );
-  const m = new Array<number>(n).fill(0);
-  m[0] = d[0]!;
-  m[n - 1] = d[n - 2]!;
-  for (let k = 1; k < n - 1; k++) {
-    const a = d[k - 1]!;
-    const b = d[k]!;
-    m[k] = (a > 0 && b > 0) || (a < 0 && b < 0) ? (a + b) / 2 : 0;
-  }
-  for (let k = 0; k < n - 1; k++) {
-    if (d[k] === 0) {
-      m[k] = 0;
-      m[k + 1] = 0;
-    } else {
-      if (m[k]! / d[k]! > 3) m[k] = 3 * d[k]!;
-      if (m[k + 1]! / d[k]! > 3) m[k + 1] = 3 * d[k]!;
-    }
-  }
-  return m;
-};
 
 /** The SVG path the control draws through the knots with `method`. */
 export const curvePath = (

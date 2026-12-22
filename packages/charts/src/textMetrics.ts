@@ -96,4 +96,19 @@ export const truncateToWidth = (fontSize: number, maxWidth: number, text: string
   return text.slice(0, take) + ELLIPSIS;
 };
 
+/** `text` in lines no wider than `maxWidth`, broken at its spaces; a word wider than a
+ * line is cut to it. */
+export const wrapToWidth = (fontSize: number, maxWidth: number, text: string): string[] => {
+  const lines: string[] = [];
+  for (const word of text.split(' ')) {
+    if (word === '') continue;
+    const held = lines[lines.length - 1];
+    const joined = `${held ?? ''} ${word}`;
+    if (held !== undefined && textWidth(fontSize, joined) <= maxWidth)
+      lines[lines.length - 1] = joined;
+    else lines.push(word);
+  }
+  return lines.map((line) => truncateToWidth(fontSize, maxWidth, line));
+};
+
 export const DEG_TO_RAD = Math.PI / 180.0;

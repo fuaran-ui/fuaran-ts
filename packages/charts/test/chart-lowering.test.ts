@@ -793,11 +793,15 @@ describe('chart lowering — layout members (Phase 2843)', () => {
 });
 
 // Phase 3126 — the series stated one by one (`chart-lowering/series/`, WIRE_FORMAT
-// §3.6.47, D90). An input is a whole Chart node in canonical JSON beside its rows, so
-// the codec that reads it is the host's own and no member can go unread here; each
-// case has its drawing, its layout diagnostics and its data table.
-describe('chart lowering — the series stated one by one (Phase 3126)', () => {
-  const dir = join(CHART_LOWERING_DIR, 'series');
+// §3.6.47, D90) — and Phase 3127's analytical forms (`forms/`, §3.6.48, D91). An input
+// is a whole Chart node in canonical JSON beside its rows, so the codec that reads it is
+// the host's own and no member can go unread here; each case has its drawing, its layout
+// diagnostics and its data table.
+describe.each([
+  ['series', 26],
+  ['forms', 99],
+])('chart lowering — whole Chart nodes in %s/', (family, atLeast) => {
+  const dir = join(CHART_LOWERING_DIR, family);
   const names = existsSync(dir)
     ? readdirSync(dir)
         .filter((f) => f.endsWith('.input.json'))
@@ -824,7 +828,7 @@ describe('chart lowering — the series stated one by one (Phase 3126)', () => {
           .map((f) => f.slice(0, -`.${part}.json`.length))
           .sort(),
       ).toEqual(names);
-    expect(names.length).toBeGreaterThanOrEqual(26);
+    expect(names.length).toBeGreaterThanOrEqual(atLeast);
   });
 
   it.each(names)('%s — the drawing is byte-identical to the golden', (name) => {
@@ -843,7 +847,9 @@ describe('chart lowering — the series stated one by one (Phase 3126)', () => {
     const { spec, rows } = read(name);
     expect(tableJson(tableModel(spec, rows))).toBe(golden(name, 'table'));
   });
+});
 
+describe('chart lowering — the series stated one by one (Phase 3126)', () => {
   it('a list that says nothing but its columns draws what `yFields` draws', () => {
     const rows = [
       { x: 'p', a: 3, b: 5 },

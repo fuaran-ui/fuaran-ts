@@ -93,6 +93,7 @@ const masterDetailWire = JSON.stringify({
     ],
     orientation: 'Vertical',
     normalized: false,
+    markers: false,
     wrap: false,
   },
 });

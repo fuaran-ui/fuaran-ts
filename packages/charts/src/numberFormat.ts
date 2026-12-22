@@ -6,7 +6,7 @@
 
 import type { Format } from '@fuaran-ui/schema';
 
-import { formatNum } from './layout.js';
+import { decadeOf, formatNum, pow10, r2 } from './layout.js';
 
 // ─── The canonical invariant number formatter (Phase 876) ────
 //
@@ -47,7 +47,7 @@ import { formatNum } from './layout.js';
 
 /** Decimal places implied by a tick step: the smallest `d <= 6` for which
  * `step * 10^d` is (within relative float tolerance) an integer. */
-const dpsOfStep = (step: number): number => {
+export const dpsOfStep = (step: number): number => {
   const s = Math.abs(step);
   if (!(s > 0.0) || !Number.isFinite(s)) return 0;
   let scaled = s;
@@ -179,6 +179,41 @@ export const formatValue = (
   return body;
 };
 
+/** A value's exact readout: unscaled, at its own precision, as a tip and a table give it. */
+export const exactValueText = (fmt: Format | undefined, v: number): string =>
+  formatValue(fmt, 1.0, false, v, v);
+
+/**
+ * A number on a logarithmic axis (Phase 3127, D91), where one step's precision fits no
+ * two ticks: three significant figures and no trailing zeros, with the decimals the
+ * chart's format declares as the fewest. `lettered` gives each value of a thousand or
+ * more its own letter, for an axis tall enough to need them. A value under a millionth
+ * is written with its exponent.
+ */
+export const decadeTickText = (fmt: Format | undefined, lettered: boolean, v: number): string => {
+  const pct = formatValueScale(fmt);
+  const scaled = Math.abs(v * pct);
+  if (scaled === 0.0) return formatValue(fmt, 1.0, false, 1.0, v);
+  const decade = decadeOf(scaled);
+  const percent = fmt?.kind === 'Percent';
+  if (decade < -6)
+    return `${v < 0.0 ? '-' : ''}${formatUnitSymbol(fmt)}${formatNum(r2(scaled / pow10(decade)))}e${decade}${percent ? '%' : ''}`;
+  const exponent =
+    !percent && lettered && decade >= 3 ? Math.min(15, Math.floor(decade / 3) * 3) : 0;
+  const divisor = pow10(exponent);
+  const places = Math.max(0, 2 - (decade - exponent));
+  const unit = pow10(places);
+  const rounded = Math.floor((scaled / divisor) * unit + 0.5) / unit;
+  const widened: Format | undefined =
+    (fmt?.kind === 'Number' || fmt?.kind === 'Percent') && fmt.decimals !== undefined
+      ? { ...fmt, decimals: Math.max(fmt.decimals, Math.min(places, dpsOfStep(rounded))) }
+      : fmt;
+  return (
+    formatValue(widened, divisor, false, (rounded * divisor) / pct, v) +
+    (UNIT_COMPACT[exponent] ?? '')
+  );
+};
+
 // ─── Display units (Phase 876) ───────────────────
 //
 // The operator's prefix table: thresholds sit at 1 + 3k and the selected
@@ -224,7 +259,12 @@ export interface DisplayUnit {
   readonly label: string;
 }
 
-const NO_DISPLAY_UNIT: DisplayUnit = { divisor: 1.0, tickSuffix: '', dropSymbol: false, label: '' };
+export const NO_DISPLAY_UNIT: DisplayUnit = {
+  divisor: 1.0,
+  tickSuffix: '',
+  dropSymbol: false,
+  label: '',
+};
 
 /** Resolve the display unit for a value axis whose PRINTED magnitudes peak at
  * `maxAbs` (already through any `Format.Percent` x100). */

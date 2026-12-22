@@ -63,8 +63,11 @@ import {
   Y_AXIS_TITLE_OFFSET_X,
   niceDomain,
   r2,
+  TITLE_BASELINE_Y,
+  TITLE_FONT_SIZE,
 } from './layout.js';
 import type { Lowered, Lowering } from './diagnostics.js';
+import { tooManyPoints } from './admission.js';
 import { plotUnitsOf, refused, truncatedCount } from './diagnostics.js';
 import { formatValue } from './numberFormat.js';
 import {
@@ -123,8 +126,6 @@ export const RAMP_LABEL_INK = '#1a1a19';
 /** The geometric gap between neighbouring cells. */
 export const HEATMAP_CELL_GAP = 2.0;
 
-const TITLE_FONT_SIZE = 18.0;
-const TITLE_BASELINE_Y = 22.0;
 const TICK_LABEL_BASELINE_DY = 4.0;
 
 /** The reference host's Phase-790 point budget, applied to the cell grid. */
@@ -253,7 +254,7 @@ const heatmapScale = (scale: ChartScale | undefined, values: readonly number[]):
  * the budget + 1, then the cell grid), then the cell grid. */
 export const lowerHeatmap = (spec: ChartLowerSpec, rows: readonly ChartRow[]): Lowering => {
   const refusedAt = (observed: number): Lowering =>
-    refused(spec, { code: 'too-many-points', limit: MAX_HEATMAP_CELLS, observed });
+    refused(spec, tooManyPoints(observed, MAX_HEATMAP_CELLS));
   if (rows.length > MAX_HEATMAP_CELLS) return refusedAt(MAX_HEATMAP_CELLS + 1);
   const grid = heatmapGrid(spec, rows);
   const cellCount = grid.xKeys.length * grid.rowKeys.length;
@@ -588,6 +589,7 @@ const drawHeatmap = (spec: ChartLowerSpec, grid: HeatmapGrid): Lowered => {
       legendPlacement: legend.length > 0 ? 'Right' : 'None',
       legendBandOverflow: undefined,
       hiddenLegendEntries: 0,
+      unplacedSeriesLabels: 0,
       plotUnits: plotUnitsOf(plotW, plotH),
       scatterMarks: 0,
       scatterCells: 0,

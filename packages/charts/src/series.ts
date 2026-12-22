@@ -7,7 +7,14 @@
 // column being a series with nothing else said about it. No stage after them asks
 // which of the two the author wrote.
 
-import type { ChartSeriesSpec, DrawStyle, TextSource } from '@fuaran-ui/schema';
+import type { ChartSeriesSpec, ChartYScale, DrawStyle, TextSource } from '@fuaran-ui/schema';
+import {
+  chartDrawsLines,
+  chartDrawsSeries,
+  chartOnlyLines,
+  chartSeriesKind,
+  chartZeroBased,
+} from '@fuaran-ui/schema';
 
 import { AREA_FILL_OPACITY } from './layout.js';
 import { styleFill, styleFillOpacity, styleStroke } from './shapes.js';
@@ -48,13 +55,56 @@ export interface PlottedSeries {
   readonly factField: string | undefined;
 }
 
-/** The mark a series is drawn with: its own, else the chart's. */
-const seriesKind = (spec: ChartLowerSpec, s: ChartSeriesSpec): SeriesKind =>
-  s.kind ?? (spec.kind === 'Bar' || spec.kind === 'Area' ? spec.kind : 'Line');
-
-/** Whether a kind draws bars, lines or areas, the marks a series may choose from. */
-const drawsSeries = (spec: ChartLowerSpec): boolean =>
-  spec.kind === 'Bar' || spec.kind === 'Line' || spec.kind === 'Area';
+/**
+ * The chart with Phase 3127's members (D91) kept only where they are drawn, and
+ * otherwise as if they had not been stated: a scale nothing on the axis can be read on
+ * (FUARAN212), a curve, markers or names at the ends where no mark is a line
+ * (FUARAN172), and a hole or a centre that is not one (FUARAN214).
+ */
+const appliedMembers = (spec: ChartLowerSpec): ChartLowerSpec => {
+  const {
+    yScale,
+    y2Scale,
+    curve,
+    markers,
+    legendPosition,
+    xScale,
+    innerRadius,
+    centreLabel,
+    binEndField,
+    ...kept
+  } = spec;
+  const scale = (declared: ChartYScale | undefined, secondary: boolean): ChartYScale | undefined =>
+    declared === undefined ||
+    declared.kind === 'IncludeZero' ||
+    (declared.kind === 'SymLog' &&
+      !(declared.linearThreshold > 0.0 && Number.isFinite(declared.linearThreshold))) ||
+    chartZeroBased(spec, secondary) !== undefined
+      ? undefined
+      : declared;
+  const left = scale(yScale, false);
+  const right = scale(y2Scale, true);
+  const lines = chartDrawsLines(spec);
+  const ends = chartOnlyLines(spec) && spec.facetField === undefined;
+  const donut = spec.kind === 'Donut';
+  const histogram = spec.kind === 'Histogram';
+  return {
+    ...kept,
+    ...(left !== undefined ? { yScale: left } : {}),
+    ...(right !== undefined ? { y2Scale: right } : {}),
+    ...(lines && curve !== undefined ? { curve } : {}),
+    ...(lines && markers === true ? { markers } : {}),
+    ...(legendPosition !== undefined && (ends || legendPosition !== 'EndsWithSeries')
+      ? { legendPosition }
+      : {}),
+    ...(xScale !== undefined && !histogram ? { xScale } : {}),
+    ...(innerRadius !== undefined && donut && innerRadius > 0.0 && innerRadius < 1.0
+      ? { innerRadius }
+      : {}),
+    ...(centreLabel !== undefined && donut ? { centreLabel } : {}),
+    ...(binEndField !== undefined && histogram ? { binEndField } : {}),
+  };
+};
 
 /**
  * The chart with its stated series settled, and `yFields` their columns: one series
@@ -63,10 +113,13 @@ const drawsSeries = (spec: ChartLowerSpec): boolean =>
  * `interval` belongs to `yFields`; the right axis is drawn beside a left one and
  * never in a facet grid.
  */
-export const settledSpec = (spec: ChartLowerSpec): ChartLowerSpec => {
+export const settledSpec = (spec: ChartLowerSpec): ChartLowerSpec =>
+  appliedMembers(statedSeries(spec));
+
+const statedSeries = (spec: ChartLowerSpec): ChartLowerSpec => {
   if (spec.series === undefined) return spec;
   const { series: stated, interval, ...kept } = spec;
-  if (!drawsSeries(spec)) return interval === undefined ? kept : { ...kept, interval };
+  if (!chartDrawsSeries(spec.kind)) return interval === undefined ? kept : { ...kept, interval };
   const series = stated.filter((s, i) => stated.findIndex((t) => t.field === s.field) === i);
   const oneAxis = spec.facetField !== undefined || series.every((s) => s.axis === 'Secondary');
   return {
@@ -86,12 +139,12 @@ export const plottedSeries = (spec: ChartLowerSpec): PlottedSeries[] => {
       ...(spec.interval !== undefined && intervalApplies(spec) ? { interval: spec.interval } : {}),
     }));
   return stated.map((s) => {
-    const kind = seriesKind(spec, s);
+    const kind = chartSeriesKind(spec.kind, s);
     const role = s.role ?? 'Actual';
     const secondary = s.axis === 'Secondary';
     const stacked =
       kind !== 'Line' &&
-      drawsSeries(spec) &&
+      chartDrawsSeries(spec.kind) &&
       ((spec.stacked ?? false) || s.stackGroup !== undefined);
     const said = [
       ...(role === 'Actual' ? [] : [role === 'Forecast' ? 'forecast' : 'comparison']),
@@ -128,7 +181,7 @@ export const normalizedApplies = (
   plotted: readonly PlottedSeries[],
 ): boolean =>
   (spec.normalized ?? false) &&
-  drawsSeries(spec) &&
+  chartDrawsSeries(spec.kind) &&
   plotted.length > 0 &&
   plotted.every((s) => s.stacked !== s.secondary);
 

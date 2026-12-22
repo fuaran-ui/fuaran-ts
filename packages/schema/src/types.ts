@@ -246,6 +246,19 @@ export type ChartLegendPosition = EnumCase<'ChartLegendPosition'>;
 export type ChartDataLabels = EnumCase<'ChartDataLabels'>;
 
 /**
+ * Phase 3127 (D91) — how a value axis is scaled. `IncludeZero`, which is what an
+ * absent member means, is linear from zero; `FitData` is linear over the data's own
+ * range; `Log10` is logarithmic, and holds no value at or below zero; `SymLog` is
+ * logarithmic either side of zero and linear within `linearThreshold` of it. The last
+ * three are read where every mark on the axis is a line or a point.
+ */
+export type ChartYScale =
+  | { readonly kind: 'IncludeZero' }
+  | { readonly kind: 'FitData' }
+  | { readonly kind: 'Log10' }
+  | { readonly kind: 'SymLog'; readonly linearThreshold: number };
+
+/**
  * Phase 882 — what a chart's x axis MEANS: the scale its x column is read on.
  *
  * A WIRE vocabulary on the semantic side of the line: whether a column is a set
@@ -261,6 +274,9 @@ export type ChartDataLabels = EnumCase<'ChartDataLabels'>;
  * validator GROUND the claim instead (`FUARAN097` refuses a temporal axis over a
  * non-date column) — the author says what the column is, and the language
  * refuses to be wrong about it quietly.
+ *
+ * `'Instant'` (Phase 3127) reads the column as moments: whole milliseconds in UTC,
+ * where `'Temporal'` reads whole days and discards the time of day.
  *
  * `'Category'` is the shipped default and what an absent field means, so every
  * pre-882 chart is byte-unchanged on the wire AND in the picture.
@@ -3327,6 +3343,9 @@ export interface ChartSpec<TMsg> extends IdlSpec<'Chart', TMsg> {
   // every pre-2655 chart is byte-identical; any kind but `Heatmap` carrying it is
   // refused pre-emit (FUARAN169).
   readonly scale?: ChartScale;
+  // Phase 3127 (D91) — how each value axis is scaled. Absent is linear from zero.
+  readonly yScale?: ChartYScale;
+  readonly y2Scale?: ChartYScale;
   // Phase 2809 (D38) — the column whose boolean `true` marks a row WITHHELD by a
   // disclosure gate: the row draws a placeholder, never its value and never a
   // zero. Absent OMITS on the wire, so every pre-2809 chart is byte-identical.
@@ -3447,6 +3466,7 @@ export interface UnionTypes<TMsg> {
   readonly ChartAnnotationRange: ChartAnnotationRange;
   readonly ChartAnnotationX: ChartAnnotationX;
   readonly ChartScale: ChartScale;
+  readonly ChartYScale: ChartYScale;
   readonly ColumnWidth: ColumnWidth;
   readonly CurveCommand: CurveCommand;
   readonly FormFieldKind: FormFieldKind<TMsg>;

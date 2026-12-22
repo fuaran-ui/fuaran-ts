@@ -57,6 +57,7 @@ import type {
   ChartAnnotation,
   ChartAnnotationRange,
   ChartScale,
+  ChartYScale,
   ChartAnnotationX,
   ColumnErased,
   ColumnWidth,
@@ -1338,6 +1339,7 @@ const encDialect = (() => {
         CellFormat: cellFormat as Enc,
         ChartAnnotation: chartAnnotation as Enc,
         ChartScale: chartScale as Enc,
+        ChartYScale: chartYScale as Enc,
         Format: formatIntent as Enc,
         HoleDecl: holeDecl as Enc,
         MediaKind: mediaKind as Enc,
@@ -2346,6 +2348,10 @@ const chartAnnotation = (a: ChartAnnotation): string => {
       return caseObj('RangeBand', [['range', chartAnnotationRange(a.range)], ...label]);
   }
 };
+
+/** Phase 3127 (D91) — how a value axis is scaled. */
+const chartYScale = (s: ChartYScale): string =>
+  caseObj(s.kind, s.kind === 'SymLog' ? [['linearThreshold', num(s.linearThreshold)]] : []);
 
 /** Phase 2655 — a chart's declared colour scale; an absent bound is omitted. */
 const chartScale = (s: ChartScale): string => {

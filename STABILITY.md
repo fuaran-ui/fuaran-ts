@@ -3614,3 +3614,27 @@ Before this repo flips public (public GitHub repository, published-to-npm packag
 - [`CLAUDE.md`](CLAUDE.md)
 - [`fuaran-dotnet/STABILITY.md`](../fuaran-dotnet/STABILITY.md) – the F# language-tier counterpart.
 - [`fuaran-dotnet/docs/WIRE_FORMAT.md`](../fuaran-dotnet/docs/WIRE_FORMAT.md) – the shared wire-format authority.
+
+### Unreleased — scales, instants, curves, a donut and a histogram (Phase 3127, D91)
+
+- **`@fuaran-ui/schema` rides the untagged `0.32.0`**: `ChartYScale`, the chart kinds `Donut` and `Histogram`, the x
+  scale `Instant`, the legend position `EndsWithSeries`, and on `ChartSpec` the members `yScale`, `y2Scale`, `curve`,
+  `markers`, `innerRadius`, `centreLabel` and `binEndField`. **`markers` is a required member of the interface**, as
+  `normalized` is, so a hand-written `ChartSpec` literal states it; a decoded one always does, and the wire omits
+  `false`. **The four unions gain cases**, so a host that switches exhaustively over one meets them. The package also
+  exports `curveSlopes`, moved here from `@fuaran-ui/renderer`, which still exports it, and what a chart's columns are
+  drawn as: `chartSeriesKind`, `chartDrawsSeries`, `chartDrawsLines`, `chartOnlyLines`, `chartZeroBased`,
+  `firstBinProblem` and `chartBinWords`.
+- **`@fuaran-ui/ops` rides the untagged `0.35.3`**: the codec reads and writes all of them, and refuses an unknown case
+  and a `SymLog` with no `linearThreshold`.
+- **`@fuaran-ui/charts` rides the untagged `0.18.1`**: it draws all of them, by the rules of WIRE_FORMAT §3.6.48.
+  `ChartRefusal` gains the codes `non-positive-on-log`, `not-an-instant` and `bin-*`, and the layout diagnostics the
+  finding `series-labels-unplaced`. **Two things change in charts that use none of this.** A point with no neighbour is
+  marked: a line through it has no length, so it was a value the chart held and did not show. And a refused chart shows
+  its reason, wrapped under its title, where it was an empty box to a reader who can see it; the accessible text is
+  unchanged. A tick on an axis stepped finer than a hundredth is no longer rounded to two decimals.
+- **`@fuaran-ui/renderer` rides the untagged `0.33.1`**: the chart members cross to the lowering, and the reader's
+  export writes where a withheld bin ends, as it writes where it starts.
+- **`@fuaran-ui/ui` rides the untagged `0.30.3`**: `preEmitValidate` reads a histogram's x as a number
+  (`CHART_FIELD_TYPE_MISMATCH`) and an `Instant` axis's as a date (`CHART_TEMPORAL_X_NOT_DATE`), and `fuaran.chart`
+  takes `yScale`, `curve`, `markers`, `innerRadius`, `centreLabel` and `binEndField`.

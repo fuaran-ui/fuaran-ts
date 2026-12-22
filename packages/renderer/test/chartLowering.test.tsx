@@ -40,6 +40,7 @@ const chartNode = (
         stacked: false,
         orientation: 'Vertical',
         normalized: false,
+        markers: false,
         exportable: false,
       },
     },
@@ -164,6 +165,14 @@ const BRIDGE_DISPOSITIONS: Record<keyof ChartSpec<never>, BridgeDisposition> = {
   y2Title: 'threaded-text-source',
   y2Format: 'threaded',
   factField: 'threaded',
+  // Phase 3127 — the scales, the curve, the markers, a donut's hole and a bin's end.
+  yScale: 'threaded',
+  y2Scale: 'threaded',
+  curve: 'threaded',
+  markers: 'threaded',
+  innerRadius: 'threaded',
+  centreLabel: 'threaded-text-source',
+  binEndField: 'threaded',
 };
 
 const currencyRows = [
@@ -184,6 +193,7 @@ const baseSpec: ChartSpec<never> = {
   stacked: false,
   orientation: 'Vertical',
   normalized: false,
+  markers: false,
   exportable: false,
 };
 
@@ -317,6 +327,30 @@ const fieldCases: ReadonlyArray<
     { kind: 'Currency', isoCode: 'GBP' },
   ],
   ['factField', { factField: 'quarter' }, 'quarter'],
+  // Phase 3127 — each on a kind that draws it.
+  ['yScale', { kind: 'Line', yScale: { kind: 'Log10' } }, { kind: 'Log10' }],
+  [
+    'y2Scale',
+    { kind: 'Line', yFields: [], series: onTwoAxes, y2Scale: { kind: 'FitData' } },
+    { kind: 'FitData' },
+  ],
+  ['curve', { kind: 'Line', curve: 'step' }, 'step'],
+  ['markers', { kind: 'Line', markers: true }, true],
+  ['innerRadius', { kind: 'Donut', yFields: ['revenue'], innerRadius: 0.4 }, 0.4],
+  [
+    'centreLabel',
+    {
+      kind: 'Donut',
+      yFields: ['revenue'],
+      centreLabel: { kind: 'Literal', value: 'Total' },
+    },
+    { kind: 'Literal', value: 'Total' },
+  ],
+  [
+    'binEndField',
+    { kind: 'Histogram', xField: 'cost', yFields: ['revenue'], binEndField: 'revenue' },
+    'revenue',
+  ],
 ];
 
 describe('the node → lowering bridge threads every declared chart field', () => {
@@ -452,6 +486,7 @@ describe('the threaded fields reach the drawing with their declared meaning', ()
       stacked: false,
       orientation: 'Vertical',
       normalized: false,
+      markers: false,
       exportable: false,
     };
     // A temporal axis draws its own calendar tick format; a category band axis

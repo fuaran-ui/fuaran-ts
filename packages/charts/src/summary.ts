@@ -3,6 +3,8 @@
 // One module of the package split along its section boundaries (Phase 2076); the
 // package entry (index.ts) re-exports the public surface unchanged.
 
+import { chartDrawsSeries } from '@fuaran-ui/schema';
+
 import { ELLIPSIS } from './textMetrics.js';
 import type { PlottedSeries } from './series.js';
 import type { ChartLowerSpec } from './spec.js';
@@ -67,7 +69,8 @@ export const summaryKindWords = (
   normalized: boolean,
   plotted: readonly PlottedSeries[],
 ): string => {
-  if (kind !== 'Bar' && kind !== 'Line' && kind !== 'Area') return `${kind} chart`;
+  if (kind === 'Histogram') return kind;
+  if (!chartDrawsSeries(kind)) return `${kind} chart`;
   const marks = (['Area', 'Bar', 'Line'] as const).flatMap((mark) => {
     const drawn = plotted.filter((s) => s.kind === mark);
     const stack = drawn.some((s) => s.stacked) ? (normalized ? '100% stacked ' : 'stacked ') : '';

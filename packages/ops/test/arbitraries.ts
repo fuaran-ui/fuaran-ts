@@ -28,6 +28,7 @@ import type {
   Binding,
   CellFormat,
   ChartSeriesSpec,
+  ChartYScale,
   ColumnErased,
   CellKindErased,
   DisplayKind,
@@ -747,6 +748,13 @@ const chartSeriesArb: fc.Arbitrary<ChartSeriesSpec> = fc.record(
   { requiredKeys: ['field'] },
 );
 
+const chartYScaleArb: fc.Arbitrary<ChartYScale> = fc.oneof(
+  fc.constantFrom<ChartYScale>({ kind: 'IncludeZero' }, { kind: 'FitData' }, { kind: 'Log10' }),
+  fc
+    .constantFrom(0.5, 10, 1000)
+    .map((linearThreshold) => ({ kind: 'SymLog' as const, linearThreshold })),
+);
+
 const visKindArb: fc.Arbitrary<VisKind<unknown>> = fc.oneof(
   fc.record({ columns: gridColumnsArb, editable: boolArb }).map(
     (r) =>
@@ -767,7 +775,16 @@ const visKindArb: fc.Arbitrary<VisKind<unknown>> = fc.oneof(
   fc
     .record(
       {
-        kind: fc.constantFrom('Line', 'Bar', 'Area', 'Pie', 'Scatter', 'Heatmap'),
+        kind: fc.constantFrom(
+          'Line',
+          'Bar',
+          'Area',
+          'Pie',
+          'Scatter',
+          'Heatmap',
+          'Donut',
+          'Histogram',
+        ),
         xField: nonEmptyStrArb,
         yFields: smallArr(nonEmptyStrArb),
         title: textSourceArb,
@@ -780,6 +797,15 @@ const visKindArb: fc.Arbitrary<VisKind<unknown>> = fc.oneof(
         y2Title: textSourceArb,
         y2Format: fc.constant({ kind: 'Percent' }),
         factField: nonEmptyStrArb,
+        // Phase 3127 — the value scales, the lines' curve and markers, a donut's hole
+        // and a histogram's bin end.
+        yScale: chartYScaleArb,
+        y2Scale: chartYScaleArb,
+        curve: fc.constantFrom('linear' as const, 'step' as const, 'monotoneCubic' as const),
+        markers: boolArb,
+        innerRadius: fc.constantFrom(0.4, 0.62),
+        centreLabel: textSourceArb,
+        binEndField: nonEmptyStrArb,
         exportable: boolArb,
       },
       {
@@ -790,6 +816,7 @@ const visKindArb: fc.Arbitrary<VisKind<unknown>> = fc.oneof(
           'stacked',
           'orientation',
           'normalized',
+          'markers',
           'exportable',
         ],
       },

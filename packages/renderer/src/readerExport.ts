@@ -202,10 +202,12 @@ export const chartRecords = (
     }
     return [columns, records];
   }
-  // The x, facet and path-order cells say WHERE a row was drawn, which a
+  // The x, bin-end, facet and path-order cells say WHERE a row was drawn, which a
   // withheld row still is; every other column is a value.
   const positional = new Set(
-    [spec.xField, spec.facetField, spec.pathField].filter((f): f is string => f !== undefined),
+    [spec.xField, spec.binEndField, spec.facetField, spec.pathField].filter(
+      (f): f is string => f !== undefined,
+    ),
   );
   return [
     columns,

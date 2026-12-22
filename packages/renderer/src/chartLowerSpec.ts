@@ -123,6 +123,15 @@ export const chartLowerSpecOf = <TMsg>(
     ...(spec.y2Title !== undefined ? { y2Title: spec.y2Title } : {}),
     ...(spec.y2Format !== undefined ? { y2Format: spec.y2Format } : {}),
     ...(spec.factField !== undefined ? { factField: spec.factField } : {}),
+    // Phase 3127 — the scales, the curve, the markers, a donut's hole and where a bin
+    // ends, carried as declared: the lowering neutralises what the chart cannot draw.
+    ...(spec.yScale !== undefined ? { yScale: spec.yScale } : {}),
+    ...(spec.y2Scale !== undefined ? { y2Scale: spec.y2Scale } : {}),
+    ...(spec.curve !== undefined ? { curve: spec.curve } : {}),
+    ...(spec.markers === true ? { markers: true } : {}),
+    ...(spec.innerRadius !== undefined ? { innerRadius: spec.innerRadius } : {}),
+    ...(spec.centreLabel !== undefined ? { centreLabel: spec.centreLabel } : {}),
+    ...(spec.binEndField !== undefined ? { binEndField: spec.binEndField } : {}),
     // Phase 2976 — not a `ChartSpec` field: the column order the rows' source
     // states, read off the schema they were read from (WIRE_FORMAT §3.6.29). It
     // crosses only where the chart derives its series and a schema was read, so a

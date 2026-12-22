@@ -13,6 +13,7 @@ import {
   daysInMonth,
   isLeapYear,
   parseIsoDay,
+  parseIsoInstant,
 } from '../src/civil.js';
 import { cellAt } from '../src/column.js';
 import { evalPipeline } from '../src/dataframe.js';
@@ -191,5 +192,47 @@ describe('civil — dateDiffDays keeps the reference spelling on unvalidated mon
     const expected = daysFromCivil(2020, 3, 1) - daysFromCivil(2020, 1, 1);
     expect(daysFromCivil(2020, 99, 1) - daysFromCivil(2020, 1, 1)).toBe(expected);
     expect(diff('2020-01-01', '2020-99-01')).toEqual({ kind: 'Int', value: expected });
+  });
+});
+
+describe('civil — parseIsoInstant (Phase 3127)', () => {
+  const at = (iso: string): number => new Date(iso).getTime();
+
+  it.each([
+    ['1970-01-01', 0],
+    ['1969-12-31T23:59:59.999Z', -1],
+    ['2026-03-01T09:30Z', at('2026-03-01T09:30:00.000Z')],
+    // Without an offset the time is UTC, never the reader's own zone.
+    ['2026-03-01T09:30', at('2026-03-01T09:30:00.000Z')],
+    ['2024-02-29T23:59:59Z', at('2024-02-29T23:59:59.000Z')],
+    ['2024-02-29T23:30-01:00', at('2024-03-01T00:30:00.000Z')],
+    ['2025-12-31T23:30-01:00', at('2026-01-01T00:30:00.000Z')],
+    ['2026-01-01T00:15+05:45', at('2025-12-31T18:30:00.000Z')],
+    // A fraction is cut to the millisecond, not rounded into the next one.
+    ['2026-03-01T09:30:00.1239999Z', at('2026-03-01T09:30:00.123Z')],
+    ['1899-06-15T12:00Z', at('1899-06-15T12:00:00.000Z')],
+  ])('%s', (text, ms) => {
+    expect(parseIsoInstant(text)).toBe(ms);
+  });
+
+  it.each([
+    '',
+    '2026-03-01 09:30',
+    '2026-03-01T',
+    '2026-03-01T9:30',
+    '2026-03-01T24:00',
+    '2026-03-01T09:60',
+    '2026-03-01T09:30:60',
+    '2026-03-01T09:30:',
+    '2026-03-01T09:30.5',
+    '2026-03-01T09:30:00.',
+    '2026-03-01T09:30z',
+    '2026-03-01T09:30+0100',
+    '2026-03-01T09:30+24:00',
+    '2026-03-01T09:30Z ',
+    '2023-02-29T09:30Z',
+    '01/03/2026',
+  ])('refuses %j', (text) => {
+    expect(parseIsoInstant(text)).toBeUndefined();
   });
 });

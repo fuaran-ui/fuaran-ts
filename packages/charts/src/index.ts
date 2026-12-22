@@ -8,8 +8,8 @@
 //  is a lowering rule + fixtures rather than bespoke per-host drawing.
 //
 //  Lowered arms: Bar (grouped + stacked), Line, Area (overlaid + stacked),
-//  Scatter (linear numeric x, point marks), Pie (polar, cubic-approximated
-//  wedges; the donut variant is deferred F#-side and mirrored as deferred here).
+//  Scatter (linear numeric x, point marks), Pie and Donut (polar, cubic-approximated
+//  wedges), Histogram (rows that are bins already), Heatmap (a cell grid).
 //
 //  Deterministic (R2): a fixed pixel viewBox, a `{1,2,5}·10ⁿ` nice-tick rule, and
 //  round-half-up coordinate rounding to 2 dp, so the output depends only on the

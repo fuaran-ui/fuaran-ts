@@ -12,14 +12,26 @@
 // over the stage records it already holds (`Lowering`), so the two are one pass
 // and `lower` / `stage` run no part of this.
 
-import type { ChartLegendPosition, DrawingSpec, Shape } from '@fuaran-ui/schema';
+import type {
+  ChartBinProblem,
+  ChartLegendPosition,
+  DrawingSpec,
+  Shape,
+  TextSource,
+} from '@fuaran-ui/schema';
 
+import type { Refusal } from './admission.js';
 import {
   H,
   LABEL_TILT_DEGREES,
   LEGEND_ROW_PITCH_Y,
   LEGEND_SWATCH_SIZE,
+  MARGIN_RIGHT,
   SCATTER_POINT_RADIUS,
+  TEXT_LINE_HEIGHT_FACTOR,
+  TICK_FONT_SIZE,
+  TITLE_BASELINE_Y,
+  TITLE_FONT_SIZE,
   VERTICAL_TILT_DEGREES,
   W,
   r2,
@@ -32,8 +44,9 @@ import type {
   SeriesData,
   ValueAxis,
 } from './lower.js';
-import { literal } from './shapes.js';
+import { label, literal, textStyle } from './shapes.js';
 import type { ChartLowerSpec } from './spec.js';
+import { textLineHeight, wrapToWidth } from './textMetrics.js';
 
 // ─── The public answer ────────────────────────────────────────────────────────
 
@@ -83,7 +96,14 @@ export interface ChartLayoutDiagnostics {
 /** Why a lowering refused: the stable code, the limit breached and the magnitude
  * observed. */
 export interface ChartRefusal {
-  readonly code: 'too-many-series' | 'too-many-points' | 'too-many-facets' | 'negative-shares';
+  readonly code:
+    | 'too-many-series'
+    | 'too-many-points'
+    | 'too-many-facets'
+    | 'negative-shares'
+    | 'non-positive-on-log'
+    | 'not-an-instant'
+    | `bin-${ChartBinProblem}`;
   readonly limit: number;
   readonly observed: number;
 }
@@ -109,6 +129,9 @@ export interface LayoutMeasures {
   readonly legendPlacement: ChartLegendPosition;
   readonly legendBandOverflow: readonly [number, number] | undefined;
   readonly hiddenLegendEntries: number;
+  /** Phase 3127 — the names a chart asked for at its lines' ends and has in the legend
+   * instead, because they did not all fit there. */
+  readonly unplacedSeriesLabels: number;
   /** The plot rectangle's area, in square canvas units. */
   readonly plotUnits: number;
   readonly scatterMarks: number;
@@ -125,31 +148,40 @@ export interface Lowered {
 /** What lowering a chart gives: the chart lowered, or the refusal drawing. */
 export type Lowering = Lowered | { readonly drawing: DrawingSpec; readonly refusal: ChartRefusal };
 
-const refusalText = ({ code, limit, observed }: ChartRefusal): string => {
-  switch (code) {
-    case 'too-many-series':
-      return `Chart not rendered: ${observed} series exceeds the limit of ${limit}.`;
-    case 'too-many-points':
-      return `Chart not rendered: at least ${observed} data points exceeds the limit of ${limit} per series.`;
-    case 'too-many-facets':
-      return `Chart not rendered: ${observed} facets exceeds the limit of ${limit}.`;
-    case 'negative-shares':
-      return `Chart not rendered: ${observed} negative ${
-        observed === 1 ? 'value' : 'values'
-      }; a share of a total has no meaning below zero.`;
-  }
+/** A refused chart's marks (Phase 3127, D91): its title, and under it the words of the
+ * refusal in the text ink, wrapped to the canvas. A refusal drawn as an empty box says
+ * nothing to a reader who can see it. */
+export const refusalShapes = (title: TextSource | undefined, words: string): Shape[] => {
+  const x = r2(MARGIN_RIGHT);
+  const lineHeight = textLineHeight(TICK_FONT_SIZE, TEXT_LINE_HEIGHT_FACTOR);
+  const below = title === undefined ? 0.0 : TITLE_BASELINE_Y;
+  return [
+    ...(title === undefined
+      ? []
+      : [
+          label(x, TITLE_BASELINE_Y, title, textStyle(undefined, 'Start', TITLE_FONT_SIZE, 'Loud')),
+        ]),
+    ...wrapToWidth(TICK_FONT_SIZE, W - 2.0 * MARGIN_RIGHT, words).map((text, i) =>
+      label(
+        x,
+        r2(below + lineHeight * (i + 2)),
+        literal(text),
+        textStyle(undefined, 'Start', TICK_FONT_SIZE, 'Normal'),
+      ),
+    ),
+  ];
 };
 
-/** The drawing a refused lowering produces: the canvas, no shapes, and the
- * refusal as the accessible description — the reference host's refusal drawing. */
-export const refused = (spec: ChartLowerSpec, refusal: ChartRefusal): Lowering => ({
+/** The drawing a refused lowering produces: the canvas, the refusal in words, and the
+ * same words as the accessible description — the reference host's refusal drawing. */
+export const refused = (spec: ChartLowerSpec, { refusal, words }: Refusal): Lowering => ({
   drawing: {
     viewBox: { minX: 0.0, minY: 0.0, width: W, height: H },
-    shapes: [],
+    shapes: refusalShapes(spec.title, words),
     style: {},
     handles: [],
     ...(spec.title !== undefined ? { title: spec.title } : {}),
-    description: literal(refusalText(refusal)),
+    description: literal(words),
   },
   refusal,
 });
@@ -241,6 +273,7 @@ export const sharedMeasures = (
               plot.PLOT_Y0 + LEGEND_ROW_PITCH_Y * j + LEGEND_SWATCH_SIZE > frm.canvas.height,
           ).length
         : 0,
+    unplacedSeriesLabels: 0,
     plotUnits: plotUnitsOf(plot.PLOT_W, plot.PLOT_H),
     scatterMarks: 0,
     scatterCells: 0,
@@ -259,19 +292,23 @@ export const verticalMeasures = (
   seriesShapes: readonly Shape[],
   dataLabelShapes: readonly Shape[],
   annotationLabelShapes: readonly Shape[],
+  unplacedSeriesLabels: number,
 ): LayoutMeasures => {
-  const shared = sharedMeasures(
-    spec,
-    data,
-    xAxis,
-    frm,
-    legendBox,
-    plot,
-    dataLabelShapes,
-    annotationLabelShapes,
-  );
+  const shared: LayoutMeasures = {
+    ...sharedMeasures(
+      spec,
+      data,
+      xAxis,
+      frm,
+      legendBox,
+      plot,
+      dataLabelShapes,
+      annotationLabelShapes,
+    ),
+    unplacedSeriesLabels,
+  };
   // Polar: no axis is drawn, and its categories are its legend's entries.
-  if (spec.kind === 'Pie') return shared;
+  if (data.isPie) return shared;
   const { right } = vAxis;
   const valueTicks =
     truncatedCount(vAxis.ticks.map(vAxis.yTickText), vAxis.ticks.map(frm.yTickLabelText)) +
@@ -286,7 +323,11 @@ export const verticalMeasures = (
       truncatedCategoryLabels: truncatedCount(data.categories, plot.xLabelTexts),
       truncatedTickLabels: valueTicks,
     };
-  const ticks = xAxis.xTicks.length;
+  // The ticks that carry a label: all of them, but where times are thinned.
+  const ticks =
+    xAxis.xClock === undefined
+      ? xAxis.xTicks.length
+      : plot.xLabelTexts.filter((text) => text !== '').length;
   const positions = new Set(xAxis.xValues.filter((x) => !Number.isNaN(x))).size;
   const [scatterMarks, scatterCells] =
     spec.kind === 'Scatter' ? scatterOccupancy(seriesShapes) : [0, 0];
@@ -295,8 +336,7 @@ export const verticalMeasures = (
     xLabelDegrees: ticks === 0 ? undefined : plot.tiltDegrees,
     xLabelStride:
       ticks === 0 ? 0 : xAxis.isTemporal ? Math.max(1, Math.ceil(positions / ticks)) : 1,
-    truncatedTickLabels:
-      valueTicks + truncatedCount(xAxis.xTicks.map(xAxis.xTickText), plot.xLabelTexts),
+    truncatedTickLabels: valueTicks + truncatedCount(plot.xLabelsAuthored, plot.xLabelTexts),
     scatterMarks,
     scatterCells,
   };
@@ -362,6 +402,7 @@ export const diagnosticsOf = (m: LayoutMeasures): ChartLayoutDiagnostics => {
     });
   }
   above('legend-entries-hidden', 0, m.hiddenLegendEntries);
+  above('series-labels-unplaced', 0, m.unplacedSeriesLabels);
   if (plotAreaFraction < MINIMUM_PLOT_AREA_FRACTION)
     findings.push({
       code: 'plot-area-starved',
