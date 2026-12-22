@@ -134,7 +134,12 @@ Every chart the registered lowering draws now carries a "View as table" disclosu
 - Rides with `@fuaran-ui/charts` `0.16.0`, which adds `tableModel`, `ChartTable` and `TABLE_ROW_LIMIT`, certified against the corpus's `chart-lowering/table-model/` goldens.
 - **Fix, `sanitizeMarkdownHtml` (and so the Trusted Types policy's `createHTML`)**: the event-handler strip reads attribute NAMES with an HTML-tokenizer-shaped scan instead of matching ` on<letter>` anywhere inside a tag, so a quoted attribute value or text that merely contains " online", " Ontario" or " on sale" is left intact (a chart series named "online" no longer loses its name, and its value's closing quote, from the drawing's `aria-label`), and a `<` that opens no tag no longer starts a tag. Every `on…` attribute name, in any case and with or without spaces around `=`, is still removed with its value; a quoted value that runs into a `<` is not trusted as a value, so the strip can only remove more than a browser would parse, never less.
 
-#### Unreleased — a declared grid edit is written as its `GridEdit` record (Phase 2750; additive)
+#### Unreleased — `@fuaran-ui/ui`, pre-emit findings render as messages
+
+- **`@fuaran-ui/ui`** adds `describePreEmitDefect(defect): string`, one English sentence per finding, led by its FUARAN code. Additive: no finding's shape changes. It rides the unreleased `0.30.3`. The wording is not a stable surface; branch on `code` or `fuaranCodeOf`, never on the text.
+- `validator-coverage.json` no longer declares `messageForm: "structured"`: several findings have carried prose since Phase 3076, and the specification's message-parity check now reads these templates like every other host's.
+
+### Unreleased — a declared grid edit is written as its `GridEdit` record (Phase 2750; additive)
 
 A `DataGrid` declaring the new optional wire member `editOpKey` writes each committed typed cell edit as its
 `GridEdit` payload (`@fuaran-ui/ops` `encodeGridEdit`, canonical JSON) to that key through `SetState`, then the

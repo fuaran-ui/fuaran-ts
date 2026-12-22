@@ -579,6 +579,240 @@ export type PreEmitFuaranCode = (typeof PRE_EMIT_FUARAN_CODES)[PreEmitDefect['co
 export const fuaranCodeOf = (defect: PreEmitDefect): PreEmitFuaranCode =>
   PRE_EMIT_FUARAN_CODES[defect.code];
 
+const says = (code: PreEmitFuaranCode, text: string): string => `${code}: ${text}`;
+
+/**
+ * Render a pre-emit finding as one English sentence led by its FUARAN code,
+ * naming the defect and, where there is one, the fix. A finding stays a
+ * structured record; this is its default human-readable form.
+ *
+ * The specification's message-parity check reads these templates from this
+ * source file, one `says('<code>', ...)` per arm, so keep that shape.
+ */
+export function describePreEmitDefect(d: PreEmitDefect): string {
+  switch (d.code) {
+    case 'EMPTY_NODE_ID':
+      return says('FUARAN-EMPTY-ID', 'a node carries an empty id');
+    case 'DUPLICATE_NODE_ID':
+      return says('FUARAN-DUP-ID', `node id '${d.id}' appears ${d.count} times`);
+    case 'EMPTY_CUSTOM_KIND_IDENTIFIER':
+      return says(
+        'FUARAN-EMPTY-CUSTOM',
+        `Custom node has empty moduleId='${d.moduleId}' / componentId='${d.componentId}'`,
+      );
+    case 'TAB_HEADER_COUNT_MISMATCH':
+      return says(
+        'FUARAN047',
+        `tabs '${d.nodeId}' declares ${d.headerCount} headers but ${d.childrenCount} children — the renderer aligns headers 1:1 with children by index`,
+      );
+    case 'TAB_TAG_COUNT_MISMATCH':
+      return says(
+        'FUARAN048',
+        `tabs '${d.nodeId}' declares ${d.tagCount} tags but ${d.childrenCount} children — the tag to index round-trip needs one tag per child`,
+      );
+    case 'TAB_ACTIVE_TAG_WITHOUT_TAGS':
+      return says(
+        'FUARAN049',
+        `tabs '${d.nodeId}' sets activeTag but no tabTags — the tag binding has nothing to resolve against`,
+      );
+    case 'INERT_CONTROL':
+      return says(
+        'FUARAN069',
+        `${d.control} on '${d.nodeId}' has no event handler and no writable value binding — bind its value to $state.<key> / $filters.<name>, or supply the handler`,
+      );
+    case 'DUPLICATE_SWITCH_MATCH':
+      return says(
+        'FUARAN082',
+        `Switch '${d.nodeId}' has two or more cases matching '${d.match}' — first-match-wins makes the later case dead; give each case a distinct match value`,
+      );
+    case 'SWITCH_CASE_SELECTOR_SHAPE':
+      return says(
+        'FUARAN147',
+        `Switch '${d.nodeId}' case ${d.caseIndex} carries ${d.bothPresent ? "both 'match' and 'when'" : "neither 'match' nor 'when'"} — give each case exactly one of them`,
+      );
+    case 'UNGROUNDED_SWITCH_STATE_KEY':
+      return says(
+        'FUARAN083',
+        `Switch '${d.nodeId}' has an empty stateKey — it can never resolve a case and is stuck on its default; name the state key the switch selects on`,
+      );
+    case 'INERT_EDITABLE_GRID':
+      return says(
+        'FUARAN090',
+        `grid '${d.nodeId}' sets editable=true but declares no editStateKey and its source is not a direct $state binding — edits have nowhere to go`,
+      );
+    case 'INTERACTIVE_WITHOUT_ACCESSIBLE_NAME':
+      return says(
+        'FUARAN109',
+        `${d.kind} '${d.nodeId}' reaches a screen reader with no name — '${d.slot}' is empty; give it text, or name the element with accessibility.label`,
+      );
+    case 'DANGLING_ACCESSIBILITY_REFERENCE':
+      return says(
+        'FUARAN110',
+        `node '${d.nodeId}' declares accessibility.${d.slot} = '${d.target}', which is not a node in this tree — point it at a node that exists, or drop it and use accessibility.label`,
+      );
+    case 'EMPTY_ACCESSIBILITY_DECLARATION':
+      return says(
+        'FUARAN111',
+        `node '${d.nodeId}' declares accessibility.${d.slot} and leaves it empty — give it real text, or remove it`,
+      );
+    case 'DANGLING_FILTER_REFERENCE':
+      return says(
+        'FUARAN075',
+        `'${d.nodeId}' declares a filter edge on '${d.name}' but no Filters chip declares that name`,
+      );
+    case 'CHART_FIELD_UNGROUNDED':
+      return says(
+        'FUARAN086',
+        `chart '${d.nodeId}' references field '${d.field}' absent from the schema its own source produces [${d.schemaColumns.join(', ')}] — fix the name, or change the pipeline so it produces the column`,
+      );
+    case 'CHART_FIELD_TYPE_MISMATCH':
+      return says(
+        'FUARAN087',
+        `chart '${d.nodeId}' plots field '${d.field}' of non-numeric type '${d.columnType}' — the lowering draws such a cell as a gap, so the series silently draws nothing`,
+      );
+    case 'CHART_TEMPORAL_X_NOT_DATE':
+      return says(
+        'FUARAN097',
+        `chart '${d.nodeId}' declares a temporal x-axis over field '${d.field}' of type '${d.columnType}' — give the column type 'date', or drop xScale`,
+      );
+    case 'GRID_FIELD_UNGROUNDED':
+      return says(
+        'FUARAN114',
+        `grid '${d.nodeId}' names field '${d.field}', absent from the schema its own source produces [${d.schemaColumns.join(', ')}] — fix the name, or change the pipeline so it produces the column`,
+      );
+    case 'GRID_PILL_FIELD_UNGROUNDED':
+      return says(
+        'FUARAN114',
+        `grid '${d.nodeId}' column '${d.columnLabel}' tones its pill by field '${d.field}', absent from the schema its own source produces [${d.schemaColumns.join(', ')}] — fix the name`,
+      );
+    case 'ACTION_COLUMN_FIELD':
+      return says(
+        'FUARAN163',
+        `grid '${d.nodeId}' action column '${d.columnLabel}' declares field '${d.field}', which is never displayed, sorted or exported — drop the field`,
+      );
+    case 'KEPT_MEMBER':
+      return says(
+        'FUARAN175',
+        `node '${d.nodeId}' carries '${d.path}', a member its shape does not declare — drop it, or check the spelling`,
+      );
+    case 'DRAWING_MANIPULATION_EMPTY':
+      return says(
+        'FUARAN184',
+        `drawing '${d.nodeId}' declares manipulation with no active channels — declare at least one channel or omit manipulation`,
+      );
+    case 'DRAWING_MANIPULATION_STATE_KEY_INVALID':
+      return says(
+        'FUARAN185',
+        `drawing '${d.nodeId}' manipulation.${d.channel} has invalid stateKey '${d.stateKey}': ${d.detail}`,
+      );
+    case 'DRAWING_MANIPULATION_BOUNDS_INVALID':
+      return says(
+        'FUARAN186',
+        `drawing '${d.nodeId}' manipulation.${d.channel} has invalid bounds: ${d.detail}`,
+      );
+    case 'DRAWING_MANIPULATION_PARAM_INVALID':
+      return says(
+        'FUARAN187',
+        `drawing '${d.nodeId}' manipulation.${d.channel} has an invalid parameter: ${d.detail}`,
+      );
+    case 'DRAWING_MANIPULATION_DUPLICATE_STATE_KEY':
+      return says(
+        'FUARAN188',
+        `drawing '${d.nodeId}' manipulation binds stateKey '${d.stateKey}' on several channels (${d.channels.join(', ')}) — give each channel its own state key`,
+      );
+    case 'DRAWING_MANIPULATION_VIEWBOX_DEGENERATE':
+      return says(
+        'FUARAN189',
+        `drawing '${d.nodeId}' declares manipulation over a degenerate viewBox (width=${d.width}, height=${d.height}) — give it a finite, strictly positive size`,
+      );
+    case 'DRAWING_HANDLES_LIMIT_EXCEEDED':
+      return says(
+        'FUARAN190',
+        `drawing '${d.nodeId}' declares ${d.count} handles, exceeding the ceiling of ${d.maxHandles}`,
+      );
+    case 'DRAWING_HANDLE_ID_INVALID':
+      return says(
+        'FUARAN191',
+        `drawing '${d.nodeId}' handles[${d.handleIndex}] has invalid id '${d.handleId}': ${d.detail}`,
+      );
+    case 'DRAWING_HANDLE_LABEL_EMPTY':
+      return says(
+        'FUARAN192',
+        `drawing '${d.nodeId}' handles[${d.handleIndex}] ('${d.handleId}') has an empty literal label — supply a non-empty accessible label`,
+      );
+    case 'DRAWING_HANDLE_NO_BOUND_AXIS':
+      return says(
+        'FUARAN193',
+        `drawing '${d.nodeId}' handles[${d.handleIndex}] ('${d.handleId}') binds neither xStateKey nor yStateKey — bind at least one axis`,
+      );
+    case 'DRAWING_HANDLE_STATE_KEY_INVALID':
+      return says(
+        'FUARAN194',
+        `drawing '${d.nodeId}' handles[${d.handleIndex}] ('${d.handleId}') axis ${d.axis} has invalid stateKey '${d.stateKey}': ${d.detail}`,
+      );
+    case 'DRAWING_HANDLE_BOUNDS_INVALID':
+      return says(
+        'FUARAN195',
+        `drawing '${d.nodeId}' handles[${d.handleIndex}] ('${d.handleId}') axis ${d.axis} has invalid bounds: ${d.detail}`,
+      );
+    case 'DRAWING_HANDLE_PARAM_INVALID':
+      return says(
+        'FUARAN196',
+        `drawing '${d.nodeId}' handles[${d.handleIndex}] ('${d.handleId}') has an invalid parameter: ${d.detail}`,
+      );
+    case 'DRAWING_HANDLE_DUPLICATE_STATE_KEY':
+      return says(
+        'FUARAN197',
+        `drawing '${d.nodeId}' binds stateKey '${d.stateKey}' more than once (${d.owners.join(', ')}) — give each bound axis its own state key`,
+      );
+    case 'DRAWING_HANDLES_VIEWBOX_DEGENERATE':
+      return says(
+        'FUARAN198',
+        `drawing '${d.nodeId}' declares handles over a degenerate viewBox (width=${d.width}, height=${d.height}) — give it a finite, strictly positive size`,
+      );
+    case 'MAIN_LANDMARK_DUPLICATE_OR_NESTED':
+      return says(
+        'FUARAN199',
+        `node '${d.nodeId}' declares a ${d.conflictKind} main landmark (with '${d.conflictingLandmarkId}') — a document or mount scope may contain at most one, and it must not nest`,
+      );
+    case 'EMBED_SOURCE_SHAPE':
+      return says(
+        'FUARAN200',
+        `embed '${d.nodeId}' has an invalid source shape (${d.sourceKind}) — declare exactly one of 'src' or 'srcDoc'`,
+      );
+    case 'EMBED_INLINE_PERMISSIONS_DISALLOWED':
+      return says(
+        'FUARAN201',
+        `embed '${d.nodeId}' declares inline 'srcDoc' with sandbox permissions — an inline document cannot relax permissions; remove them`,
+      );
+    case 'EMBED_UNSAFE_SRCDOC':
+      return says(
+        'FUARAN202',
+        `embed '${d.nodeId}' has unsafe inline 'srcDoc' HTML (${d.construct}) — remove script elements, inline event handlers and scriptable URI schemes`,
+      );
+    case 'UNSAFE_BOX_THEME_SCOPE':
+      return says(
+        'FUARAN203',
+        `box '${d.nodeId}' declares an unsafe themeScope entry '${d.property}' (${d.problem})`,
+      );
+    case 'DUPLICATE_BOX_KEY_BINDING':
+      return says(
+        'FUARAN204',
+        `box '${d.nodeId}' declares duplicate keyBindings entries for key '${d.key}'`,
+      );
+    case 'SLIDER_INVALID_BOUNDS':
+      return says(
+        'FUARAN205',
+        `slider field '${d.fieldId}' on node '${d.nodeId}' has invalid bounds (${d.reason})`,
+      );
+    case 'SLIDER_VALUE_OUT_OF_RANGE':
+      return says(
+        'FUARAN206',
+        `slider field '${d.fieldId}' on node '${d.nodeId}' has static value ${d.value} outside [${d.min}, ${d.max}]`,
+      );
+  }
+}
+
 /**
  * Phase 1909 — an ACTION column: cell kind `Button` or `ButtonGroup`. Its cell
  * never displays the column's `field`, so no rule grounds that field, and sort
