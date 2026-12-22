@@ -577,6 +577,7 @@ const drawHeatmap = (spec: ChartLowerSpec, grid: HeatmapGrid): Lowered => {
   };
   return {
     drawing,
+    readout: () => undefined,
     measure: () => ({
       xLabelDegrees: n === 0 ? undefined : 0.0,
       xLabelStride: Math.min(1, n),

@@ -806,6 +806,10 @@ const visKindArb: fc.Arbitrary<VisKind<unknown>> = fc.oneof(
         innerRadius: fc.constantFrom(0.4, 0.62),
         centreLabel: textSourceArb,
         binEndField: nonEmptyStrArb,
+        // Phase 3128 — where a reader's window and selection are held.
+        viewportStateKey: nonEmptyStrArb,
+        brushStateKey: nonEmptyStrArb,
+        showNavigator: boolArb,
         exportable: boolArb,
       },
       {

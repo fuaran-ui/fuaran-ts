@@ -1837,6 +1837,14 @@ export interface ChartOptions<TMsg> {
   readonly centreLabel?: TextInput;
   /** The column holding where each of a `Histogram`'s bins ends; `xField` is where it starts. */
   readonly binEndField?: string;
+  /** Phase 3128 — the State key the drawn stretch of the x axis is held under. Charts
+   * sharing one zoom together, and their crosshairs move together. */
+  readonly viewportStateKey?: string;
+  /** The State key a reader's selection on the plot is held under, for a `Transform`'s
+   * parameters to read. */
+  readonly brushStateKey?: string;
+  /** Draw the whole axis under the plot with the window on it. */
+  readonly showNavigator?: boolean;
 }
 
 export interface TableOptions<TMsg> {
@@ -2970,6 +2978,9 @@ export const fuaran = {
             ...(o.innerRadius !== undefined ? { innerRadius: o.innerRadius } : {}),
             ...(o.centreLabel !== undefined ? { centreLabel: text(o.centreLabel) } : {}),
             ...(o.binEndField !== undefined ? { binEndField: o.binEndField } : {}),
+            ...(o.viewportStateKey !== undefined ? { viewportStateKey: o.viewportStateKey } : {}),
+            ...(o.brushStateKey !== undefined ? { brushStateKey: o.brushStateKey } : {}),
+            showNavigator: o.showNavigator,
           }),
         },
       },

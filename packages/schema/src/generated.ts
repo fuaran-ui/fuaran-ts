@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = '424aa540e41a41d6cd9cb5e3c0c7401d347fab1da1f91ed1b76110c7e38d8398';
+export const IDL_SHA256 = 'af97b9d9519a07e9618694d2c6bc218008acef3662e645c2162751d9b7267248';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -783,6 +783,14 @@ export const KIND_FIELDS = {
     { name: 'innerRadius', opt: 'optional', type: T_float },
     { name: 'centreLabel', opt: 'optional', type: T_union_TextSource },
     { name: 'binEndField', opt: 'optional', type: T_str },
+    { name: 'viewportStateKey', opt: 'optional', type: T_str },
+    { name: 'brushStateKey', opt: 'optional', type: T_str },
+    {
+      name: 'showNavigator',
+      opt: 'omitDefault',
+      type: T_bool,
+      dflt: { $type: 'bool', value: false },
+    },
     { name: 'onPointClick', opt: 'optional', type: T_fn },
   ],
   CodeBlock: [

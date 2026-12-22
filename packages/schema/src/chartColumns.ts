@@ -64,6 +64,36 @@ export const chartDrawsLines = (spec: ChartSeriesMembers): boolean =>
 export const chartOnlyLines = (spec: ChartSeriesMembers): boolean =>
   chartDrawsLines(spec) && marksOf(spec).every(([, mark]) => mark !== 'Bar');
 
+/**
+ * The state a chart's window or brush is held in (Phase 3128, D92): scalars at keys
+ * derived from the declared one. A `Transform` parameter is a scalar or a list, so a
+ * filter reads each end where it stands and prunes when it is unset.
+ */
+export const CHART_WINDOW_KEY = {
+  from: (key: string): string => `${key}.from`,
+  to: (key: string): string => `${key}.to`,
+  /** The names inside the window on a category axis, for an `in` filter. */
+  values: (key: string): string => `${key}.values`,
+  yFrom: (key: string): string => `${key}.yFrom`,
+  yTo: (key: string): string => `${key}.yTo`,
+} as const;
+
+/** Why a chart has no x axis for a window or a brush to lie along, or `undefined` where
+ * it has one. */
+export const chartNoWindow = (spec: {
+  readonly kind: ChartKind;
+  readonly facetField?: string | undefined;
+  readonly orientation?: ChartSpec<unknown>['orientation'] | undefined;
+}): string | undefined => {
+  if (spec.kind === 'Pie') return 'a pie has no x axis';
+  if (spec.kind === 'Donut') return 'a donut has no x axis';
+  if (spec.kind === 'Heatmap') return 'a heatmap is a grid of cells';
+  if (spec.facetField !== undefined) return 'a faceted chart has an x axis in every panel';
+  if (spec.kind === 'Bar' && spec.orientation === 'Horizontal')
+    return "a horizontal chart's categories run down it";
+  return undefined;
+};
+
 // ─── A histogram's bins ───────────────────────────────────────────────────────
 //
 // A bin holds its start and not its end; the bins come in ascending order, do not

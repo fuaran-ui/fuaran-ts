@@ -252,6 +252,8 @@ export const isWithheldRow = (withheldField: string | undefined, row: ChartRow):
 /** Phase 2809 — the word a WITHHELD datum's readout ends in, where a released
  * datum's ends in its number. */
 export const WITHHELD_WORD = 'withheld';
+/** Phase 3128 (D92) — what a readout writes for a value that is not there. */
+export const MISSING_WORDS = 'no value';
 
 /** Phase 2654 — the dash between an interval's two ends in a readout. */
 export const INTERVAL_DASH = ' – ';

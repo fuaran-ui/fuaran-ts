@@ -10,23 +10,27 @@ import { formatNum } from './layout.js';
 import type { ChartLowerSpec, ChartRow } from './spec.js';
 import { facetApplies, isTimeScale, presentValueOf, stringOf, timePlace } from './spec.js';
 
-/** What a row contributes to its mark's id after the series: the x key, in the
- * form its kind stamps, behind the facet key where the chart draws panels. */
-const markKeyOf = (spec: ChartLowerSpec): ((row: ChartRow) => string) => {
+/** The x key a row contributes to its mark's id, in the form its kind stamps. */
+export const unfacetedMarkKeyOf = (spec: ChartLowerSpec): ((row: ChartRow) => string) => {
   const category = (row: ChartRow): string => stringOf(row, spec.xField);
-  const unfaceted =
-    spec.kind === 'Scatter'
-      ? (row: ChartRow): string => {
-          const x = isTimeScale(spec)
-            ? (timePlace(spec, category(row)) ?? 0.0)
-            : presentValueOf(row, spec.xField);
-          // A missing x has no position and draws no mark, so it keys nothing.
-          return x === undefined ? '' : formatNum(x);
-        }
-      : spec.kind === 'Heatmap'
-        ? (row: ChartRow): string =>
-            heatmapCellKey(category(row), stringOf(row, spec.yFields[0] ?? ''))
-        : category;
+  return spec.kind === 'Scatter'
+    ? (row: ChartRow): string => {
+        const x = isTimeScale(spec)
+          ? (timePlace(spec, category(row)) ?? 0.0)
+          : presentValueOf(row, spec.xField);
+        // A missing x has no position and draws no mark, so it keys nothing.
+        return x === undefined ? '' : formatNum(x);
+      }
+    : spec.kind === 'Heatmap'
+      ? (row: ChartRow): string =>
+          heatmapCellKey(category(row), stringOf(row, spec.yFields[0] ?? ''))
+      : category;
+};
+
+/** What a row contributes to its mark's id after the series: its x key, behind the facet
+ * key where the chart draws panels. */
+const markKeyOf = (spec: ChartLowerSpec): ((row: ChartRow) => string) => {
+  const unfaceted = unfacetedMarkKeyOf(spec);
   const facet = facetApplies(spec);
   return facet === undefined ? unfaceted : (row) => `${stringOf(row, facet)}|${unfaceted(row)}`;
 };

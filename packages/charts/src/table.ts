@@ -38,7 +38,10 @@ import { MAX_HEATMAP_CELLS, at, heatmapGrid } from './heatmap.js';
 import type { DrawingSpec } from '@fuaran-ui/schema';
 
 import { refusalOf } from './admission.js';
-import { MAX_DERIVED_SERIES, lower, lowerWithFields } from './lower.js';
+import type { Lowering } from './diagnostics.js';
+import type { ChartReadout, ChartView } from './exploration.js';
+import { WHOLE_VIEW } from './exploration.js';
+import { MAX_DERIVED_SERIES, loweringOf } from './lower.js';
 import { exactValueText } from './numberFormat.js';
 import { literal } from './shapes.js';
 import type { PlottedSeries } from './series.js';
@@ -252,13 +255,24 @@ const tableWithFields = (
  * same spec and rows. The series are read and the rows put in drawing order once;
  * each style's drawing and the table are computed on first ask and kept. */
 export interface StagedChart {
-  /** The drawing under `style`: `lower(spec, rows, style)`. */
-  readonly lower: (style?: ChartLowerStyle) => DrawingSpec;
+  /** The drawing under `style` in a reader's `view` (Phase 3128, D92): the whole chart,
+   * `lower(spec, rows, style)`, or its muted series left out and its x axis drawn over
+   * the window, by the same lowering. */
+  readonly lower: (style?: ChartLowerStyle, view?: ChartView) => DrawingSpec;
+  /** What a client steps through on that drawing: `undefined` for a chart the caps
+   * refuse, and for one with neither an x axis nor series to mute. */
+  readonly readout: (style?: ChartLowerStyle, view?: ChartView) => ChartReadout | undefined;
   /** The data table: `tableModel(spec, rows)`. */
   readonly tableModel: () => ChartTable | null;
   /** The rows in drawing order, an export's records: `sortedRows(spec, rows)`. */
   readonly sortedRows: () => readonly ChartRow[];
 }
+
+const sameView = (a: ChartView, b: ChartView): boolean =>
+  a.muted.length === b.muted.length &&
+  a.muted.every((j, k) => j === b.muted[k]) &&
+  a.window?.from === b.window?.from &&
+  a.window?.to === b.window?.to;
 
 /** Read a chart once ({@link StagedChart}). Nothing is read until it is asked. */
 export const stage = (declared: ChartLowerSpec, rows: readonly ChartRow[]): StagedChart => {
@@ -269,21 +283,30 @@ export const stage = (declared: ChartLowerSpec, rows: readonly ChartRow[]): Stag
       fields: spec.kind === 'Heatmap' ? [] : seriesFieldsOf(spec, rows),
       sorted: sortedRows(spec, rows),
     });
-  const drawings = new Map<ChartLowerStyle | undefined, DrawingSpec>();
+  const whole = new Map<ChartLowerStyle | undefined, Lowering>();
+  // The whole chart is kept for good, and of the views a reader moves through only the
+  // last few (Phase 3128).
+  let views: (readonly [ChartLowerStyle | undefined, ChartView, Lowering])[] = [];
+  const loweredIn = (style: ChartLowerStyle | undefined, view: ChartView): Lowering => {
+    const isWhole = view.muted.length === 0 && view.window === undefined;
+    const held = isWhole
+      ? whole.get(style)
+      : views.find(([s, v]) => s === style && sameView(v, view))?.[2];
+    if (held !== undefined) return held;
+    // The rows go as they came: the lowering orders them, and a refusal names the first
+    // in the source's order.
+    const fields = derivesSeries(spec) ? reading().fields : undefined;
+    const lowered = loweringOf(spec, fields, rows, style, view);
+    if (isWhole) whole.set(style, lowered);
+    else views = [[style, view, lowered] as const, ...views].slice(0, 4);
+    return lowered;
+  };
   let table: { value: ChartTable | null } | undefined;
   return {
-    lower: (style) => {
-      const held = drawings.get(style);
-      if (held !== undefined) return held;
-      // An authored or a heatmap's fields are lowered as `lower` lowers them;
-      // derived ones as it does once it has read them. The rows go as they came: the
-      // lowering orders them, and a refusal names the first in the source's order.
-      const drawing =
-        spec.kind === 'Heatmap' || !derivesSeries(spec)
-          ? lower(spec, rows, style)
-          : lowerWithFields(spec, reading().fields, rows, style);
-      drawings.set(style, drawing);
-      return drawing;
+    lower: (style, view = WHOLE_VIEW) => loweredIn(style, view).drawing,
+    readout: (style, view = WHOLE_VIEW) => {
+      const lowered = loweredIn(style, view);
+      return 'refusal' in lowered ? undefined : lowered.readout();
     },
     tableModel: () => {
       table ??= { value: tableWithFields(spec, reading().fields, reading().sorted) };

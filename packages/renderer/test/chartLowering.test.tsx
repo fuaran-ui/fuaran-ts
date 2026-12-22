@@ -173,6 +173,11 @@ const BRIDGE_DISPOSITIONS: Record<keyof ChartSpec<never>, BridgeDisposition> = {
   innerRadius: 'threaded',
   centreLabel: 'threaded-text-source',
   binEndField: 'threaded',
+  // Phase 3128 — read by the renderer, which turns the state under them into the view it
+  // asks the lowering for.
+  viewportStateKey: 'not-a-lowering-input',
+  brushStateKey: 'not-a-lowering-input',
+  showNavigator: 'not-a-lowering-input',
 };
 
 const currencyRows = [

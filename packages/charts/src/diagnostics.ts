@@ -21,6 +21,7 @@ import type {
 } from '@fuaran-ui/schema';
 
 import type { Refusal } from './admission.js';
+import type { ChartReadout } from './exploration.js';
 import {
   H,
   LABEL_TILT_DEGREES,
@@ -143,6 +144,9 @@ export interface LayoutMeasures {
 export interface Lowered {
   readonly drawing: DrawingSpec;
   readonly measure: () => LayoutMeasures;
+  /** Phase 3128 (D92) — what a client steps through; `undefined` where the chart has
+   * neither stops nor series to mute. */
+  readonly readout: () => ChartReadout | undefined;
 }
 
 /** What lowering a chart gives: the chart lowered, or the refusal drawing. */

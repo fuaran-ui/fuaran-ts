@@ -18,7 +18,7 @@ import type {
   TextAnchor,
   TextSource,
 } from '@fuaran-ui/schema';
-import { chartOnlyLines, defaults, nodeId } from '@fuaran-ui/schema';
+import { chartNoWindow, chartOnlyLines, defaults, nodeId } from '@fuaran-ui/schema';
 
 import {
   ANNOTATION_LABEL_FONT_SIZE,
@@ -152,7 +152,20 @@ import {
   truncatedCount,
   verticalMeasures,
 } from './diagnostics.js';
+import type {
+  ChartLegendBox,
+  ChartReadout,
+  ChartReadoutEntry,
+  ChartReadoutSeries,
+  ChartReadoutStop,
+  ChartStop,
+  ChartView,
+  ChartWindow,
+  Span,
+} from './exploration.js';
+import { WHOLE_VIEW, cutToX, resolveWindow } from './exploration.js';
 import { lowerHeatmap } from './heatmap.js';
+import { unfacetedMarkKeyOf } from './markIds.js';
 import type { PlottedSeries } from './series.js';
 import {
   fillStyle,
@@ -173,6 +186,7 @@ import {
   INTERVAL_CAP_WIDTH,
   INTERVAL_DASH,
   INTERVAL_WORD,
+  MISSING_WORDS,
   derivesSeries,
   SCATTER_MAX_RADIUS,
   SCATTER_MIN_RADIUS,
@@ -272,30 +286,33 @@ const lowering = (
 ): Lowering => {
   if (spec.kind === 'Heatmap') return lowerHeatmap(spec, rows);
   const settled = settledSpec(spec);
-  if (!derivesSeries(settled)) return lowerAdmitted(settled, rows, style);
-  return loweringWithFields(settled, seriesFieldsOf(settled, rows), rows, style);
+  return loweringOf(
+    settled,
+    derivesSeries(settled) ? seriesFieldsOf(settled, rows) : undefined,
+    rows,
+    style,
+    WHOLE_VIEW,
+  );
 };
 
-/** Phase 3059 — {@link lower} of a series chart whose series `fields` are already
- * read (`seriesFieldsOf`): past {@link MAX_DERIVED_SERIES} the refusal drawing.
- * `rows` may be in the declared order already (`sortedRows`): the order is
- * stable, so ordering them again leaves them as they are. */
-export const lowerWithFields = (
+/** Phase 3059 — the lowering of a settled spec in a reader's `view` (Phase 3128), whose
+ * derived series `fields` are already read (`seriesFieldsOf`; `undefined` where it states
+ * them): past {@link MAX_DERIVED_SERIES} the refusal drawing. `rows` may be in the
+ * declared order already (`sortedRows`): the order is stable, so ordering them again
+ * leaves them as they are. */
+export const loweringOf = (
   spec: ChartLowerSpec,
-  fields: readonly string[],
-  rows: readonly ChartRow[],
-  style?: ChartLowerStyle,
-): DrawingSpec => loweringWithFields(spec, fields, rows, style).drawing;
-
-const loweringWithFields = (
-  spec: ChartLowerSpec,
-  fields: readonly string[],
+  fields: readonly string[] | undefined,
   rows: readonly ChartRow[],
   style: ChartLowerStyle | undefined,
-): Lowering =>
-  fields.length > MAX_DERIVED_SERIES
+  view: ChartView,
+): Lowering => {
+  if (spec.kind === 'Heatmap') return lowerHeatmap(spec, rows);
+  if (fields === undefined) return lowerAdmitted(spec, rows, style, view);
+  return fields.length > MAX_DERIVED_SERIES
     ? refused(spec, tooManySeries(fields.length, MAX_DERIVED_SERIES))
-    : lowerAdmitted({ ...spec, yFields: [...fields] }, rows, style);
+    : lowerAdmitted({ ...spec, yFields: [...fields] }, rows, style, view);
+};
 
 /** An admitted series chart: what it is refused for (`refusalOf`), and never drawn in
  * part; faceted, the grid (Phase 2843); else one chart. */
@@ -303,13 +320,22 @@ const lowerAdmitted = (
   spec: ChartLowerSpec,
   rows: readonly ChartRow[],
   style: ChartLowerStyle | undefined,
+  view: ChartView,
 ): Lowering => {
   const refusal = refusalOf(spec, rows);
   if (refusal !== undefined) return refused(spec, refusal);
   const field = facetApplies(spec);
   return field === undefined
-    ? lowerSeries(spec, rows, style, undefined, layoutClausesOf(spec))
-    : lowerFaceted(spec, field, rows, style);
+    ? lowerSeries(
+        spec,
+        rows,
+        style,
+        view.muted,
+        chartNoWindow(spec) === undefined ? view.window : undefined,
+        undefined,
+        layoutClausesOf(spec),
+      )
+    : lowerFaceted(spec, field, rows, style, view.muted);
 };
 
 /**
@@ -342,6 +368,7 @@ const seriesData = (
   spec: ChartLowerSpec,
   sourceRows: readonly ChartRow[],
   style: ChartLowerStyle | undefined,
+  mutedSeries: readonly number[],
 ) => {
   // Phase 2654 (D39) — a declared order is applied BEFORE layout, so every stage
   // below reads the rows in it and nothing else needs to know.
@@ -357,8 +384,13 @@ const seriesData = (
   const withheld = rows.map((r) => isWithheldRow(spec.withheldField, r));
   const plotted = plottedSeries(spec);
   const normalized = normalizedApplies(spec, plotted);
-  const series: (number | undefined)[][] = plotted.map((s) =>
-    rows.map((r, i) => (withheld[i] ? undefined : presentValueOf(r, s.field))),
+  /** Phase 3128 (D92) — whether a reader has muted each series. A muted one keeps its
+   * slot, its colour and its legend entry, and has no value anywhere. */
+  const muted = plotted.map((_, j) => mutedSeries.includes(j));
+  const readSeries = (s: PlottedSeries): (number | undefined)[] =>
+    rows.map((r, i) => (withheld[i] ? undefined : presentValueOf(r, s.field)));
+  const series: (number | undefined)[][] = plotted.map((s, j) =>
+    muted[j] ? rows.map(() => undefined) : readSeries(s),
   );
   const m = series.length;
 
@@ -504,8 +536,8 @@ const seriesData = (
   // read below on its own terms).
   const readChannel = (field: string): (number | undefined)[] =>
     rows.map((r, i) => (withheld[i] ? undefined : presentValueOf(r, field)));
-  const intervals: (readonly [number, number] | undefined)[][] = plotted.map((s) => {
-    if (s.interval === undefined) return rows.map(() => undefined);
+  const intervals: (readonly [number, number] | undefined)[][] = plotted.map((s, j) => {
+    if (s.interval === undefined || muted[j]) return rows.map(() => undefined);
     const los = readChannel(s.interval.low);
     const his = readChannel(s.interval.high);
     return los.map((lo, i) => {
@@ -551,7 +583,7 @@ const seriesData = (
    * alone, whose value is their one end. */
   const drawnOn = (secondary: boolean): number[] => {
     const fromZero = (secondary ? spec.y2Scale : spec.yScale) === undefined;
-    return plotted.flatMap((s, j) =>
+    const drawn = plotted.flatMap((s, j) =>
       s.secondary === secondary
         ? [
             ...(fromZero ? [] : series[j]!.filter((v) => v !== undefined)),
@@ -559,6 +591,13 @@ const seriesData = (
           ]
         : [],
     );
+    // An axis whose every series is muted keeps the numbers it had, rather than taking
+    // ticks nothing is read against (Phase 3128, D92).
+    return drawn.length > 0
+      ? drawn
+      : plotted.flatMap((s, j) =>
+          muted[j] && s.secondary === secondary ? readSeries(s).filter((v) => v !== undefined) : [],
+        );
   };
 
   /** The extent of what an axis holds; with nothing on it, a decade where it is
@@ -599,6 +638,7 @@ const seriesData = (
     withheld,
     series,
     m,
+    muted,
     plotted,
     normalized,
     slots,
@@ -796,6 +836,8 @@ const axisOver = (
     ticks,
     yDisplayUnit,
     yTickText,
+    /** A value as every readout writes it. */
+    tipValueText,
     datumTip,
     seriesTip,
     datumTipWith,
@@ -808,7 +850,11 @@ const axisOver = (
 
 // Stage 3 (`categoryAxis`) — scatter and temporal detection, the x annotation
 // positions, and the continuous x domain with its ticks.
-const categoryAxis = (spec: ChartLowerSpec, data: SeriesData) => {
+const categoryAxis = (
+  spec: ChartLowerSpec,
+  data: SeriesData,
+  declaredWindow: ChartWindow | undefined,
+) => {
   const {
     rows,
     categories,
@@ -908,23 +954,6 @@ const categoryAxis = (spec: ChartLowerSpec, data: SeriesData) => {
         : [[i, Math.min(a, b), Math.max(a, b), lbl] as const];
     });
 
-  /** §4l rule 3 on the X axis — A TEMPORAL ADDRESS ENTERS THE EXTENT, before the
-   * ticks are chosen, on the same terms the row dates do. A launch marked a month
-   * after the last datum is still drawn, and the axis says so; a recession band
-   * whose end lies past the last datum would otherwise be silently truncated at
-   * the plot's right edge, which reads as the recession ENDING there.
-   *
-   * A CATEGORY ADDRESS WIDENS NOTHING, and the asymmetry is §4l's rather than an
-   * inconsistency: a band axis's domain IS the set of keys in the rows, so a key
-   * outside it is not a wider axis but an ungrounded reference.
-   *
-   * This does NOT reopen §4h's no-nicing rule: the marker's day joins the data
-   * whose extent the domain is, and the domain is still not snapped outward to a
-   * calendar boundary. */
-  const domainTimes: number[] = isTemporal
-    ? [...timeValues, ...eventMarkers.map(([at]) => at), ...xBands.flatMap(([, a, b]) => [a, b])]
-    : [];
-
   // The x axis is CONTINUOUS (Phase 903's split) on exactly two arms: a
   // Scatter's or a Histogram's numeric x, and a temporal x. Everything keyed off this — tick
   // marks AT the value, vertical gridlines, marks placed by value rather than by
@@ -940,6 +969,53 @@ const categoryAxis = (spec: ChartLowerSpec, data: SeriesData) => {
           // nothing but the domain's filter below and the marks' skip.
           rows.map((r) => presentValueOf(r, spec.xField) ?? NaN)
         : [];
+
+  // ── The window (Phase 3128, D92) ──────────────────────────────────────────
+  //
+  // A zoomed chart is every row placed over a shorter axis and then cut at the plot's
+  // edges (`cutToX`), so what is drawn inside the window is what the whole chart draws
+  // there, and a line runs on towards its next point outside. The window's ends are the
+  // axis's ends: nothing widens them.
+  /** Where an end of a window falls on the axis. */
+  const placeOf = (stop: ChartStop): number | undefined => {
+    if (isTemporal) return typeof stop === 'string' ? timePlace(spec, stop) : undefined;
+    if (isNumericX) return typeof stop === 'number' && Number.isFinite(stop) ? stop : undefined;
+    const at = categories.indexOf(typeof stop === 'string' ? stop : formatNum(stop));
+    return at < 0 ? undefined : at;
+  };
+  /** Each row's own stretch of the axis: a point, except for a bin. */
+  const places: readonly Span[] =
+    bins.length > 0
+      ? bins
+      : isContinuousX
+        ? xValues.map((x) => [x, x] as const)
+        : categories.map((_, i) => [i, i] as const);
+  /** The window the axis is drawn over, as places on it: `undefined` is the whole. */
+  const window =
+    declaredWindow !== undefined && (bandX || isContinuousX)
+      ? resolveWindow(isContinuousX, placeOf, places, declaredWindow)
+      : undefined;
+
+  /** §4l rule 3 on the X axis — A TEMPORAL ADDRESS ENTERS THE EXTENT, before the
+   * ticks are chosen, on the same terms the row dates do. A launch marked a month
+   * after the last datum is still drawn, and the axis says so; a recession band
+   * whose end lies past the last datum would otherwise be silently truncated at
+   * the plot's right edge, which reads as the recession ENDING there.
+   *
+   * A CATEGORY ADDRESS WIDENS NOTHING, and the asymmetry is §4l's rather than an
+   * inconsistency: a band axis's domain IS the set of keys in the rows, so a key
+   * outside it is not a wider axis but an ungrounded reference.
+   *
+   * This does NOT reopen §4h's no-nicing rule: the marker's day joins the data
+   * whose extent the domain is, and the domain is still not snapped outward to a
+   * calendar boundary. */
+  const domainTimes: readonly number[] = !isTemporal
+    ? []
+    : (window ?? [
+        ...timeValues,
+        ...eventMarkers.map(([at]) => at),
+        ...xBands.flatMap(([, a, b]) => [a, b]),
+      ]);
 
   // The chosen rung, on a time axis only. ONE value decides both the tick positions and
   // the label format, so the two cannot disagree about the axis's granularity. It is
@@ -976,6 +1052,11 @@ const categoryAxis = (spec: ChartLowerSpec, data: SeriesData) => {
     };
   };
   const numericAxis = (): Domain => {
+    if (window !== undefined) {
+      const [niceLo, niceHi] = window;
+      const { step, ticks } = niceDomain(niceLo, niceHi);
+      return { niceLo, niceHi, step, ticks: ticks.filter((t) => t >= niceLo && t <= niceHi) };
+    }
     // Phase 2654 — an x reference line's value joins the x domain.
     const present = [
       ...(spec.kind === 'Histogram' ? bins.flat() : xValues).filter((x) => !Number.isNaN(x)),
@@ -1016,6 +1097,12 @@ const categoryAxis = (spec: ChartLowerSpec, data: SeriesData) => {
     /** Phase 3127 (D91) — for an `Instant` axis ticked within the day, a tick's time and
      * its day apart, so the day can be written once under the ticks it covers. */
     xClock: time?.clock,
+    window,
+    placeOf,
+    places,
+    /** Whether the window holds a row. */
+    holds: (i: number): boolean =>
+      window === undefined || (places[i]![0] >= window[0] && places[i]![1] <= window[1]),
   };
 };
 export type CategoryAxis = ReturnType<typeof categoryAxis>;
@@ -1225,7 +1312,7 @@ const legendLayout = (
   frm: Frame,
   endsAdmitted: boolean,
 ) => {
-  const { categories, withheld, plotted, isPie } = data;
+  const { categories, withheld, plotted, isPie, muted } = data;
   const { canvas, tickSize, lineHeight, widestOf, PLOT_X0, y2Band, pieValues, pieFractions } = frm;
   // The legend's rows in draw order — `[colour, label]`. TWO sources, ONE shape:
   // the cartesian arms legend their SERIES and only when there is more than one
@@ -1244,7 +1331,15 @@ const legendLayout = (
   const lineSwatches =
     !isPie &&
     (new Set(plotted.map((s) => s.kind)).size > 1 || plotted.some((s) => s.role !== 'Actual'));
-  const lineSwatch = (j: number): boolean => lineSwatches && plotted[j]!.kind === 'Line';
+  const lineSwatch = (j: number): boolean =>
+    lineSwatches && !muted[j] && plotted[j]!.kind === 'Line';
+  // Phase 3128 — a muted series' swatch is an outline.
+  const swatchStyle = (s: PlottedSeries, j: number): DrawStyle =>
+    muted[j]
+      ? { ...styleStroke(colourFor(j), 1.0), fill: { kind: 'Static', value: 'none' } }
+      : lineSwatch(j)
+        ? lineStyle(s, colourFor(j))
+        : fillStyle(s, colourFor(j));
   type LegendRow = readonly [string, string, DrawStyle];
   const legendRows: LegendRow[] = isPie
     ? pieFractions.flatMap((f, i): LegendRow[] =>
@@ -1273,14 +1368,7 @@ const legendLayout = (
               ],
       )
     : plotted.length > 1 || plotted.some((s) => s.qualifier !== '')
-      ? plotted.map(
-          (s, j) =>
-            [
-              colourFor(j),
-              s.words,
-              lineSwatch(j) ? lineStyle(s, colourFor(j)) : fillStyle(s, colourFor(j)),
-            ] as const,
-        )
+      ? plotted.map((s, j) => [colourFor(j), s.words, swatchStyle(s, j)] as const)
       : [];
   const legendEntries: (readonly [string, string])[] = legendRows.map(([c, t]) => [c, t] as const);
 
@@ -1411,6 +1499,8 @@ const legendLayout = (
     legendEntries,
     legendLabels,
     lineSwatch: (j: number): boolean => !isPie && lineSwatch(j),
+    /** Phase 3128 — the entries of muted series, drawn hollow and faint. */
+    muted: (j: number): boolean => !isPie && muted[j]!,
     bandPlaces,
     legendTopRowsH: legendPos === 'Top' ? bandRowsH : 0.0,
     bandOverflow,
@@ -1459,13 +1549,22 @@ const plotArea = (
       ? PLOT_W - legendColumnW - AXIS_LABEL_PADDING
       : PLOT_W;
 
-  const bandW = n > 0 ? marksW / n : marksW;
-  const centreX = (i: number): number => r2(PLOT_X0 + bandW * (i + 0.5));
+  // Phase 3128 (D92) — a windowed axis divides the plot among the rows it holds.
+  /** The category at the plot's left edge: 0 unless the axis is windowed. */
+  const firstBand = xAxis.window !== undefined && !xAxis.isContinuousX ? xAxis.window[0] : 0;
+  const held =
+    xAxis.window === undefined
+      ? n
+      : xAxis.isContinuousX
+        ? categories.filter((_, i) => xAxis.holds(i)).length
+        : xAxis.window[1] - firstBand + 1;
+  const bandW = held > 0 ? marksW / held : marksW;
+  const centreX = (i: number): number => r2(PLOT_X0 + bandW * (i - firstBand + 0.5));
 
   /** The `i`th BAND BOUNDARY — `n` bands have `n+1` of them, boundary `0` on the
    * y-axis spine and boundary `n` on the plot's right edge. Phase 903's category
    * tick marks land here, where a label lands at `centreX`. */
-  const boundaryX = (i: number): number => r2(PLOT_X0 + bandW * i);
+  const boundaryX = (i: number): number => r2(PLOT_X0 + bandW * (i - firstBand));
 
   // ── The x-axis-label ANGLE LADDER (Phase 903, correcting Phase 879) ──
   // The BAND arms label categories; Pie has no x axis and Scatter labels numeric
@@ -1636,6 +1735,7 @@ const plotArea = (
     PLOT_X1,
     PLOT_W,
     bandW,
+    firstBand,
     centreX,
     boundaryX,
     tiltDegrees,
@@ -2023,7 +2123,7 @@ const seriesMarks = (
    * `PLOT_X0 + bandW·i` character-for-character, so every band golden is
    * unmoved. */
   const slotOriginX = (i: number): number =>
-    isTemporal ? xScaleRaw(xValues[i]!) - bandW / 2.0 : PLOT_X0 + bandW * i;
+    isTemporal ? xScaleRaw(xValues[i]!) - bandW / 2.0 : PLOT_X0 + bandW * (i - plot.firstBand);
 
   // ── Bar geometry ──
   //
@@ -2447,7 +2547,7 @@ const seriesEnds = (
   { legendEntries, legendTexts, legendLabels }: LegendLayout,
   plot: PlotArea,
   marks: SeriesMarks,
-): Shape[] | undefined => {
+): { readonly shapes: Shape[]; readonly boxes: ChartLegendBox[] } | undefined => {
   const ends = plotted
     .flatMap((s, j) => {
       const scale = s.secondary && vAxis.right !== undefined ? plot.y2Scale : plot.yScale;
@@ -2483,8 +2583,19 @@ const seriesEnds = (
   const top = plot.PLOT_Y0 + pitch / 2.0;
   const lowest = plot.PLOT_Y1 - pitch / 2.0 - (ends.length - 1) * pitch;
 
-  return ends.flatMap((at, k) => {
-    const y = r2(Math.max(top, Math.min(lowest, places[k]!)) + k * pitch);
+  const placed = ends.map((at, k) => ({
+    ...at,
+    named: r2(Math.max(top, Math.min(lowest, places[k]!)) + k * pitch),
+  }));
+  const boxes = placed.map(({ j, named }) => ({
+    series: j,
+    x: labelX,
+    y: r2(named - pitch / 2.0),
+    width: r2(textWidth(TICK_FONT_SIZE, legendTexts[j]!)),
+    height: pitch,
+  }));
+  const shapes = placed.flatMap((at) => {
+    const y = at.named;
     const colour = colourFor(at.j);
     const moved = Math.abs(y - at.y) > pitch / 2.0 || at.x + LEGEND_COLUMN_GAP < labelX;
     const name = label(labelX, r2(y + 4.0), legendLabels[at.j]!, {
@@ -2507,6 +2618,7 @@ const seriesEnds = (
         ]
       : [name];
   });
+  return { shapes, boxes };
 };
 
 /** Every bar's cap: its series, its slot's middle and the value it ends at. A stack
@@ -3094,6 +3206,10 @@ const dataLabels = (
   return { dataLabelShapes };
 };
 
+/** How much of a legend label's strength a muted series keeps (Phase 3128, D92). Its
+ * swatch is hollow as well, so the two are told apart without it. */
+const MUTED_LABEL_SHARE = 0.6;
+
 // Stage 11 (`legendAndTitles`) — the legend shapes and the title and subtitle.
 const legendAndTitles = (
   spec: ChartLowerSpec,
@@ -3103,6 +3219,7 @@ const legendAndTitles = (
 ) => {
   const { canvas, tickSize, titleSize, subtitleBand, PLOT_X0 } = frm;
   const { legendRows, legendEntries, legendLabels, bandPlaces, legendPos, legendBandH } = legendBox;
+  const { legendTexts } = legendBox;
   const { PLOT_X1, PLOT_W, PLOT_Y0 } = plot;
   // ── Legend (Phase 880) — one entry list, four placements ──
   //
@@ -3122,8 +3239,25 @@ const legendAndTitles = (
   // cannot PACK into the plot's width no longer runs off the edge: `bandOverflow`
   // above sends the whole legend to the column instead (operator decision,
   // 2026-08-18), so by the time this arm is reached the entries are known to fit.
-  const legendLabelStyle = textStyle(LABEL_OPACITY, 'Start', tickSize, 'Normal');
+  const legendLabelStyle = (j: number): DrawStyle =>
+    textStyle(
+      legendBox.muted(j) ? LABEL_OPACITY * MUTED_LABEL_SHARE : LABEL_OPACITY,
+      'Start',
+      tickSize,
+      'Normal',
+    );
   const legend: Shape[] = [];
+  /** Where each series' entry stands: the row or the run of the band it was drawn in. */
+  const legendBoxes: ChartLegendBox[] = [];
+  const boxAt = (j: number, x: number, rowTop: number): void => {
+    legendBoxes.push({
+      series: j,
+      x: r2(x),
+      y: r2(rowTop - (LEGEND_ROW_PITCH_Y - LEGEND_SWATCH_SIZE) / 2.0),
+      width: r2(LEGEND_LABEL_OFFSET_X + textWidth(tickSize, legendTexts[j]!)),
+      height: LEGEND_ROW_PITCH_Y,
+    });
+  };
   const legendSwatch = (x: number, y: number, j: number): Shape => {
     const size = LEGEND_SWATCH_SIZE;
     const middle = r2(y + size / 2.0);
@@ -3135,13 +3269,14 @@ const legendAndTitles = (
     const swatchX = PLOT_X1 + frm.y2Band + LEGEND_COLUMN_GAP;
     for (let j = 0; j < legendEntries.length; j++) {
       const rowTop = PLOT_Y0 + LEGEND_ROW_PITCH_Y * j;
+      boxAt(j, swatchX, rowTop);
       legend.push(legendSwatch(r2(swatchX), r2(rowTop), j));
       legend.push(
         label(
           r2(swatchX + LEGEND_LABEL_OFFSET_X),
           r2(rowTop + LEGEND_LABEL_BASELINE_DY),
           legendLabels[j]!,
-          legendLabelStyle,
+          legendLabelStyle(j),
         ),
       );
     }
@@ -3160,13 +3295,14 @@ const legendAndTitles = (
       const [row, x] = bandPlaces[j]!;
       const sx = r2(x);
       const down = LEGEND_ROW_PITCH_Y * row;
+      boxAt(j, x, rowTop + down);
       legend.push(legendSwatch(sx, r2(rowTop + down), j));
       legend.push(
         label(
           r2(sx + LEGEND_LABEL_OFFSET_X),
           r2(baselineY + down),
           legendLabels[j]!,
-          legendLabelStyle,
+          legendLabelStyle(j),
         ),
       );
       // The same `bandEntryWidth` the overflow rule measured against.
@@ -3210,7 +3346,7 @@ const legendAndTitles = (
           ),
         ]
       : [];
-  return { legend, titleShapes, subtitleShapes };
+  return { legend, legendBoxes, titleShapes, subtitleShapes };
 };
 
 /** Why a `Pie` or a `Donut` draws no slices, in words (Phase 3127, D91). Read off the
@@ -3440,21 +3576,31 @@ const accessibleSummaryOf = (
     categories,
     names,
     bins,
-    n,
     withheld,
     shown,
-    m,
+    muted,
     plotted,
     normalized,
     referenceLines,
     valueBands,
     sizeField,
     pathField,
-    referenceLinesX,
   } = data;
   const { yDisplayUnit, yTickText } = vAxis;
-  const { isTemporal, eventMarkers, xBands, isContinuousX, xNiceLo, xNiceHi, xTickText } = xAxis;
+  const { isTemporal, isContinuousX, xNiceLo, xNiceHi, xTickText, window } = xAxis;
   const { pieRefused } = frm;
+  // Phase 3128 (D92) — a view says what it shows: the series that are not muted, and the
+  // stretch of the axis it is drawn over.
+  const drawn = (from: number, till: number): boolean =>
+    window === undefined || (till >= window[0] && from <= window[1]);
+  const eventMarkers = xAxis.eventMarkers.filter(([at]) => drawn(at, at));
+  const xBands = xAxis.xBands.filter(([, a, b]) => drawn(a, b));
+  const referenceLinesX = data.referenceLinesX.filter(([v]) => drawn(v, v));
+  const shownSeries = plotted.filter((_, j) => !muted[j]);
+  const m = shownSeries.length;
+  const held = categories.flatMap((_, i) => (xAxis.holds(i) ? [i] : []));
+  const n = held.length;
+  const [first, last] = [held[0]!, held[n - 1]!];
   // ── The accessible summary (Phase 921) ───────────────────────────────────
   //
   // The grammar is stated at the section head above and normatively in §4i;
@@ -3464,17 +3610,18 @@ const accessibleSummaryOf = (
   // claim about data the drawing declined to show.
   if (pieRefused) return undefined;
 
-  const namedSeries = plotted
+  const namedSeries = shownSeries
     .slice(0, SUMMARY_MAX_SERIES_NAMED)
     .map((s) => clampText(SUMMARY_MAX_NAME_CHARS, s.words))
     .join(', ');
 
+  const counted = m === plotted.length ? `${m} series` : `${m} of ${plotted.length} series shown`;
   const seriesClause =
     m === 0
       ? 'no series'
       : m > SUMMARY_MAX_SERIES_NAMED
-        ? `${m} series: ${namedSeries}, and ${m - SUMMARY_MAX_SERIES_NAMED} more`
-        : `${m} series: ${namedSeries}`;
+        ? `${counted}: ${namedSeries}, and ${m - SUMMARY_MAX_SERIES_NAMED} more`
+        : `${counted}: ${namedSeries}`;
 
   // The extent clause follows the X AXIS's own kind, not the chart's: a band
   // axis states its first and last category, a continuous axis its domain
@@ -3483,7 +3630,7 @@ const accessibleSummaryOf = (
     spec.kind === 'Histogram'
       ? n === 0
         ? 'no bins'
-        : `${n === 1 ? '1 bin: ' : `${n} bins: `}${formatNum(bins[0]![0])} to ${formatNum(bins[n - 1]![1])}`
+        : `${n === 1 ? '1 bin: ' : `${n} bins: `}${formatNum(bins[first]![0])} to ${formatNum(bins[last]![1])}`
       : isContinuousX
         ? n === 0
           ? 'no points'
@@ -3491,10 +3638,10 @@ const accessibleSummaryOf = (
         : n === 0
           ? 'no categories'
           : n === 1
-            ? `1 category: ${clampText(SUMMARY_MAX_NAME_CHARS, categories[0]!)}`
-            : `${n} categories: ${clampText(SUMMARY_MAX_NAME_CHARS, categories[0]!)} to ${clampText(
+            ? `1 category: ${clampText(SUMMARY_MAX_NAME_CHARS, categories[first]!)}`
+            : `${n} categories: ${clampText(SUMMARY_MAX_NAME_CHARS, categories[first]!)} to ${clampText(
                 SUMMARY_MAX_NAME_CHARS,
-                categories[n - 1]!,
+                categories[last]!,
               )}`;
 
   // The peak is the largest SINGLE DATUM — never a stacked total, because the
@@ -3534,8 +3681,8 @@ const accessibleSummaryOf = (
   // writes a value, and a share is a share.
   const pushPeak = (secondary: boolean, tickText: (v: number) => string, suffix: string): void => {
     let best: readonly [number, number, number] | undefined;
-    for (let i = 0; i < n; i++)
-      for (let j = 0; j < m; j++) {
+    for (const i of held)
+      for (let j = 0; j < plotted.length; j++) {
         const v = plotted[j]!.secondary === secondary ? shown[j]![i] : undefined;
         if (v !== undefined && (best === undefined || v > best[2])) best = [i, j, v] as const;
       }
@@ -3554,7 +3701,7 @@ const accessibleSummaryOf = (
 
   // Phase 2809 (D38) — the withheld clause: every series value of a withheld
   // row, counted. A chart with nothing withheld gains no clause.
-  clauses.push(...withheldClause(withheld.filter((w) => w).length * m));
+  clauses.push(...withheldClause(held.filter((i) => withheld[i]).length * m));
 
   // ── The annotation clauses (Phase 1494 — §4i, extended) ──
   //
@@ -3658,8 +3805,158 @@ const accessibleSummaryOf = (
 
   // Phase 2843 (D86) — the layout members' clauses.
   clauses.push(...layoutClauses);
+  if (window !== undefined) clauses.push('Zoomed to part of the axis');
 
   return clampText(SUMMARY_MAX_CHARS, `${clauses.join(SUMMARY_CLAUSE_SEPARATOR)}.`);
+};
+
+/** What a client reads the vertical frame by (Phase 3128, D92), from the very values its
+ * marks were placed and its tips were written with. */
+const readoutOf = (
+  spec: ChartLowerSpec,
+  data: SeriesData,
+  vAxis: ValueAxis,
+  xAxis: CategoryAxis,
+  frm: Frame,
+  plot: PlotArea,
+  marks: SeriesMarks,
+  legend: readonly ChartLegendBox[],
+): ChartReadout => {
+  const { rows, names, categories, bins, withheld, spans, shown, intervals, sizes } = data;
+  const { isTemporal, isNumericX, isContinuousX, xValues, places } = xAxis;
+  const planar = spec.kind === 'Scatter';
+  const markKey = unfacetedMarkKeyOf(spec);
+  const xOf = (i: number): number =>
+    bins.length > 0 || (planar && !isTemporal) ? plot.xScale(xValues[i]!) : marks.xCentre(i);
+  /** The end of a window a row would be named by: its cell as the data holds it, so what
+   * is written to state compares with the column it came from. */
+  const stopOf = (i: number): ChartStop => {
+    if (isNumericX && !isTemporal) return xValues[i]!;
+    const cell = rows[i]![spec.xField];
+    return typeof cell === 'number' && !isTemporal ? cell : categories[i]!;
+  };
+
+  // One stop a place on the axis, whatever pixel it rounds to: a dense chart draws
+  // several places at one.
+  const stops: ChartReadoutStop[] = [];
+  const held = categories
+    .flatMap((_, i) => (xAxis.holds(i) && !(isContinuousX && Number.isNaN(xValues[i]!)) ? [i] : []))
+    .sort((a, b) => places[a]![0] - places[b]![0] || a - b);
+  for (let k = 0; k < held.length; ) {
+    const i = held[k]!;
+    const [from, till] = places[i]!;
+    const start = k;
+    while (k < held.length && places[held[k]!]![0] === from) k++;
+    stops.push({
+      at: xOf(i),
+      place: from,
+      endPlace: till,
+      words: names[i]!,
+      from: bins.length > 0 ? from : stopOf(i),
+      to: bins.length > 0 ? till : stopOf(i),
+      rows: held.slice(start, k),
+    });
+  }
+
+  const sizeField = scatterChannel(spec, spec.sizeField);
+  const sizeWords = (i: number): string => {
+    const size = sizes[i];
+    return sizeField === undefined || size === undefined
+      ? ''
+      : `${TIP_SEPARATOR}${sizeField} ${formatValue(undefined, 1.0, false, size, size)}`;
+  };
+  const entry = (i: number, j: number): ChartReadoutEntry => {
+    const s = data.plotted[j]!;
+    const right = s.secondary ? vAxis.right : undefined;
+    const axis = right ?? vAxis;
+    const own = { series: j, row: i, markId: `${s.field}|${markKey(rows[i]!)}` };
+    if (withheld[i]) return { ...own, state: 'withheld', words: WITHHELD_WORD };
+    const span = spans[j]![i];
+    const value = shown[j]![i];
+    if (span === undefined || value === undefined)
+      return { ...own, state: 'missing', words: MISSING_WORDS };
+    const ends = intervals[j]![i];
+    const interval =
+      ends === undefined
+        ? ''
+        : ` (${axis.tipValueText(ends[0])}${INTERVAL_DASH}${axis.tipValueText(ends[1])})`;
+    return {
+      ...own,
+      state: 'released',
+      y: (right === undefined ? plot.yScale : plot.y2Scale)(span[1]),
+      value: data.series[j]![i]!,
+      words: axis.tipValueText(value) + interval + sizeWords(i),
+    };
+  };
+  const shownSeries = data.plotted.flatMap((_, j) => (data.muted[j] ? [] : [j]));
+
+  return {
+    x0: r2(frm.PLOT_X0),
+    y0: r2(plot.PLOT_Y0),
+    x1: r2(plot.PLOT_X1),
+    y1: r2(plot.PLOT_Y1),
+    axis: isTemporal ? 'time' : isNumericX ? 'number' : 'category',
+    band: bins.length > 0 ? marks.slotW : isContinuousX ? 0.0 : plot.bandW,
+    stops,
+    series: readoutSeries(data),
+    legend,
+    shares: data.normalized,
+    planar,
+    window: xAxis.window,
+    entries: (k) => stops[k]!.rows.flatMap((i) => shownSeries.map((j) => entry(i, j))),
+    placeOf: xAxis.placeOf,
+    xAt: isContinuousX ? plot.xScale : (place) => plot.centreX(Math.trunc(place)),
+    yAt: plot.yScale,
+    valueWords: vAxis.tipValueText,
+  };
+};
+
+const readoutSeries = ({ plotted, muted }: SeriesData): readonly ChartReadoutSeries[] =>
+  plotted.map((s, j) => ({
+    field: s.field,
+    name: s.words,
+    colour: colourFor(j),
+    shown: !muted[j],
+  }));
+
+/** A chart whose series may be muted and which has no x axis to step along: a horizontal
+ * bar or a grid of panels. */
+const legendReadout = (
+  data: SeriesData,
+  vAxis: ValueAxis,
+  legend: readonly ChartLegendBox[],
+): ChartReadout => ({
+  x0: 0.0,
+  y0: 0.0,
+  x1: 0.0,
+  y1: 0.0,
+  axis: 'category',
+  band: 0.0,
+  stops: [],
+  series: readoutSeries(data),
+  legend,
+  shares: data.normalized,
+  planar: false,
+  window: undefined,
+  entries: () => [],
+  placeOf: () => undefined,
+  xAt: (place) => place,
+  yAt: (value) => value,
+  valueWords: vAxis.tipValueText,
+});
+
+/** `seriesMarks` without the placeholders of muted series: a withheld row draws one for
+ * each series, and a muted series draws nothing (Phase 3128, D92). */
+const shownMarks = ({ plotted, muted }: SeriesData, marks: SeriesMarks): SeriesMarks => {
+  const hidden = plotted.filter((_, j) => muted[j]).map((s) => s.field);
+  return hidden.length === 0
+    ? marks
+    : {
+        ...marks,
+        seriesShapes: marks.seriesShapes.filter(
+          ({ style: { markId = '' } }) => !hidden.includes(markId.split('|', 1)[0]!),
+        ),
+      };
 };
 
 // ─── The staged lowering (Phase 2800) ─────────────────────────────────────────
@@ -3682,18 +3979,20 @@ const lowerSeries = (
   specIn: ChartLowerSpec,
   sourceRows: readonly ChartRow[],
   style: ChartLowerStyle | undefined,
+  muted: readonly number[],
+  window: ChartWindow | undefined,
   shared: SharedScales | undefined,
   layoutClauses: readonly string[],
   canvas: Canvas = DEFAULT_CANVAS,
 ): Lowered => {
   const spec = layoutSpec(specIn);
-  const ownData = seriesData(spec, sourceRows, style);
+  const ownData = seriesData(spec, sourceRows, style, muted);
   const data =
     shared === undefined
       ? ownData
       : { ...ownData, dataMin: shared.dataMin, dataMax: shared.dataMax };
   const vAxis = valueAxis(spec, data);
-  const ownXAxis = categoryAxis(spec, data);
+  const ownXAxis = categoryAxis(spec, data, window);
   const xAxis =
     shared !== undefined && ownXAxis.isContinuousX
       ? {
@@ -3713,12 +4012,14 @@ const lowerSeries = (
   const laidOut = (endsAdmitted: boolean): readonly [LegendLayout, PlotArea, SeriesMarks] => {
     const box = legendLayout(spec, data, frm, endsAdmitted);
     const area = plotArea(spec, data, vAxis, xAxis, frm, box);
-    return [box, area, seriesMarks(spec, data, vAxis, xAxis, frm, area)];
+    return [box, area, shownMarks(data, seriesMarks(spec, data, vAxis, xAxis, frm, area))];
   };
   const tried = laidOut(true);
-  const nameShapes =
-    tried[0].legendPos === 'EndsWithSeries' ? seriesEnds(data, vAxis, frm, ...tried) : [];
-  const [legendBox, plot, marks] = nameShapes === undefined ? laidOut(false) : tried;
+  const atEnds =
+    tried[0].legendPos === 'EndsWithSeries'
+      ? seriesEnds(data, vAxis, frm, ...tried)
+      : { shapes: [], boxes: [] };
+  const [legendBox, plot, marks] = atEnds === undefined ? laidOut(false) : tried;
   const chrome = axisChrome(spec, data, vAxis, xAxis, frm, legendBox, plot);
   const annotations = annotationMarks(data, xAxis, frm, plot);
   const labels = dataLabels(spec, data, vAxis, frm, legendBox, plot, marks, annotations);
@@ -3732,6 +4033,17 @@ const lowerSeries = (
   const { dataLabelShapes } = labels;
   const { legend, titleShapes, subtitleShapes } = titles;
   const { pieShapes } = pie;
+
+  // Phase 3128 (D92) — what lies along a windowed axis is cut at the plot's edges. The
+  // chrome beside the plot does not lie along it, and is left alone.
+  const cut = (shapes: readonly Shape[]): readonly Shape[] =>
+    xAxis.window === undefined
+      ? shapes
+      : shapes.flatMap((shape) => cutToX(r2(frm.PLOT_X0), r2(plot.PLOT_X1), shape));
+  const cutTicks = (shapes: readonly Shape[]): readonly Shape[] =>
+    shapes.flatMap((shape) =>
+      shape.kind === 'Line' && shape.x1 === shape.x2 ? cut([shape]) : [shape],
+    );
 
   // Pie is polar — no axes/gridlines/tick chrome; every other arm assembles
   // the shared cartesian chrome in painter's order: gridlines (h then v), the
@@ -3751,27 +4063,27 @@ const lowerSeries = (
         // could see it. Before the GRID too, not merely before the series — a
         // gridline is chrome for reading positions off the plot, and chrome a
         // band covered would go missing exactly where the band drew attention.
-        ...rangeBandShapes,
+        ...cut(rangeBandShapes),
         ...gridlines,
         ...xGridlines,
         ...zeroLine,
         ...axes,
-        ...tickMarks,
+        ...cutTicks(tickMarks),
         ...yTickLabels,
-        ...xLabels,
+        ...cut(xLabels),
         ...axisTitles,
-        ...seriesShapes,
-        ...(nameShapes ?? []),
+        ...cut(seriesShapes),
+        ...(atEnds?.shapes ?? []),
         // Phase 881 — the values sit ON the series, so they are painted straight
         // after it and before the legend.
-        ...dataLabelShapes,
+        ...cut(dataLabelShapes),
         // Phase 1490 (§4l rung 3) — reference lines in FRONT of the series. A
         // threshold drawn under the bars it measures is a threshold the reader
         // cannot check the bars against.
-        ...referenceLineShapes,
+        ...cut(referenceLineShapes),
         // Phase 1491 (§4l rung 3, beside the reference lines) — the event
         // markers, also in FRONT of the series.
-        ...eventMarkerShapes,
+        ...cut(eventMarkerShapes),
         ...legend,
         ...titleShapes,
         ...subtitleShapes,
@@ -3780,7 +4092,7 @@ const lowerSeries = (
         // the only part of an annotation that carries authored words, and a rung
         // that put it under the legend column would suppress it on exactly the
         // charts that are busiest.
-        ...annotationLabelShapes,
+        ...cut(annotationLabelShapes),
       ];
   const accessibleSummary = accessibleSummaryOf(spec, data, vAxis, xAxis, frm, layoutClauses);
 
@@ -3806,8 +4118,21 @@ const lowerSeries = (
         seriesShapes,
         dataLabelShapes,
         annotationLabelShapes,
-        nameShapes === undefined ? legendBox.legendEntries.length : 0,
+        atEnds === undefined ? legendBox.legendEntries.length : 0,
       ),
+    readout: () =>
+      data.isPie
+        ? undefined
+        : readoutOf(
+            spec,
+            data,
+            vAxis,
+            xAxis,
+            frm,
+            plot,
+            marks,
+            atEnds !== undefined && atEnds.boxes.length > 0 ? atEnds.boxes : titles.legendBoxes,
+          ),
   };
 };
 
@@ -3984,6 +4309,7 @@ const lowerHorizontalBar = (
     PLOT_X1: plotX1,
     PLOT_W: plotW,
     bandW: bandH,
+    firstBand: 0,
     centreX: centreY,
     boundaryX: boundaryY,
     tiltDegrees: 0.0,
@@ -4001,7 +4327,10 @@ const lowerHorizontalBar = (
 
   // The marks, in the transposed plot: the stage lays its slots out from
   // `PLOT_X0`, which here is the plot's top edge.
-  const marks = seriesMarks(spec, data, vAxis, xAxis, { ...frm, PLOT_X0: plotY0 }, plot);
+  const marks = shownMarks(
+    data,
+    seriesMarks(spec, data, vAxis, xAxis, { ...frm, PLOT_X0: plotY0 }, plot),
+  );
 
   const axisStyle = styleStrokeInk(AXIS_OPACITY, 1.0);
   const gridStyle = styleStrokeInk(GRID_OPACITY, 1.0);
@@ -4197,6 +4526,7 @@ const lowerHorizontalBar = (
       xLabelStride: Math.min(1, n),
       truncatedCategoryLabels: truncatedCount(categories, categoryTexts),
     }),
+    readout: () => legendReadout(data, vAxis, titles.legendBoxes),
   };
 };
 
@@ -4206,18 +4536,19 @@ const lowerFaceted = (
   field: string,
   sourceRows: readonly ChartRow[],
   style: ChartLowerStyle | undefined,
+  muted: readonly number[],
 ): Lowered => {
   const spec = layoutSpec(specIn);
   const rows = sortedRows(spec, sourceRows);
   const keys = facetKeysOf(field, rows);
   const count = keys.length;
   const clauses = layoutClausesOf(spec, count);
-  if (count === 0) return lowerSeries(spec, rows, style, undefined, clauses);
+  if (count === 0) return lowerSeries(spec, rows, style, muted, undefined, undefined, clauses);
 
   // The whole chart's stages: the shared scales, the legend and the titles.
-  const data = seriesData(spec, rows, style);
+  const data = seriesData(spec, rows, style, muted);
   const vAxis = valueAxis(spec, data);
-  const xAxis = categoryAxis(spec, data);
+  const xAxis = categoryAxis(spec, data, undefined);
   const frm = frame(spec, data, vAxis, xAxis);
   const legendBox = legendLayout(spec, data, frm, false);
   const plot = plotArea(spec, data, vAxis, xAxis, frm, legendBox);
@@ -4277,7 +4608,16 @@ const lowerFaceted = (
   const panels = keys.map((key, i) => {
     const { subtitle: _subtitle, sortBy: _sortBy, facetField: _facetField, ...kept } = spec;
     const panelSpec: ChartLowerSpec = { ...kept, title: literal(key), legendPosition: 'None' };
-    const panel = lowerSeries(panelSpec, panelRows(key), style, shared, [], panelCanvas);
+    const panel = lowerSeries(
+      panelSpec,
+      panelRows(key),
+      style,
+      muted,
+      undefined,
+      shared,
+      [],
+      panelCanvas,
+    );
     const dx = r2((i % columns) * cellW);
     const dy = r2(gridY0 + Math.floor(i / columns) * cellH);
     return {
@@ -4307,6 +4647,7 @@ const lowerFaceted = (
         sharedMeasures(spec, data, xAxis, frm, legendBox, plot, [], []),
         panels.map((p) => p.measure()),
       ),
+    readout: () => legendReadout(data, vAxis, titles.legendBoxes),
   };
 };
 
