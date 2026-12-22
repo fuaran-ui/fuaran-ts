@@ -13,7 +13,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { encodeNode } from '@fuaran-ui/ops';
+import { decodeNode, encodeNode } from '@fuaran-ui/ops';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -789,6 +789,91 @@ describe('chart lowering — layout members (Phase 2843)', () => {
     const json = encodeNode(lowerNode('c', spec, rows, style));
     expect(json).toContain('"markId":"online|South|Q1"');
     expect(tableModel(spec, rows)?.columns).toEqual(['quarter', 'region', 'online', 'store']);
+  });
+});
+
+// Phase 3126 — the series stated one by one (`chart-lowering/series/`, WIRE_FORMAT
+// §3.6.47, D90). An input is a whole Chart node in canonical JSON beside its rows, so
+// the codec that reads it is the host's own and no member can go unread here; each
+// case has its drawing, its layout diagnostics and its data table.
+describe('chart lowering — the series stated one by one (Phase 3126)', () => {
+  const dir = join(CHART_LOWERING_DIR, 'series');
+  const names = existsSync(dir)
+    ? readdirSync(dir)
+        .filter((f) => f.endsWith('.input.json'))
+        .map((f) => f.slice(0, -'.input.json'.length))
+        .sort()
+    : [];
+  const golden = (name: string, part: string): string =>
+    readFileSync(join(dir, `${name}.${part}.json`), 'utf8');
+  const read = (name: string): { spec: ChartLowerSpec; rows: readonly ChartRow[] } => {
+    const input = JSON.parse(golden(name, 'input')) as { node: unknown; data: ChartRow[] };
+    const decoded = decodeNode(JSON.stringify(input.node));
+    const kind = decoded.ok ? decoded.value.kind : undefined;
+    if (kind?.kind !== 'Visualisation' || kind.visualisation.kind !== 'Chart')
+      throw new Error(`${name}: the input is not a Chart this host decodes`);
+    return { spec: kind.visualisation.spec, rows: input.data };
+  };
+
+  it('every input has its three goldens, and the subfamily is not empty', () => {
+    if (!existsSync(dir)) return;
+    for (const part of ['expected', 'diagnostics', 'table'])
+      expect(
+        readdirSync(dir)
+          .filter((f) => f.endsWith(`.${part}.json`))
+          .map((f) => f.slice(0, -`.${part}.json`.length))
+          .sort(),
+      ).toEqual(names);
+    expect(names.length).toBeGreaterThanOrEqual(26);
+  });
+
+  it.each(names)('%s — the drawing is byte-identical to the golden', (name) => {
+    const { spec, rows } = read(name);
+    expect(encodeNode(lowerNode(`chart-${name}`, spec, rows))).toBe(golden(name, 'expected'));
+  });
+
+  it.each(names)('%s — the diagnostics are byte-identical to the golden', (name) => {
+    const { spec, rows } = read(name);
+    const result = tryLowerWithDiagnostics(spec, rows);
+    const answer = 'refusal' in result ? { refusal: result.refusal } : result.diagnostics;
+    expect(JSON.stringify(answer)).toBe(golden(name, 'diagnostics'));
+  });
+
+  it.each(names)('%s — the table is byte-identical to the golden', (name) => {
+    const { spec, rows } = read(name);
+    expect(tableJson(tableModel(spec, rows))).toBe(golden(name, 'table'));
+  });
+
+  it('a list that says nothing but its columns draws what `yFields` draws', () => {
+    const rows = [
+      { x: 'p', a: 3, b: 5 },
+      { x: 'q', a: 4, b: 2 },
+    ];
+    for (const kind of ['Bar', 'Line', 'Area'] as const)
+      for (const stacked of [false, true]) {
+        const named: ChartLowerSpec = { kind, xField: 'x', yFields: ['a', 'b'], stacked };
+        const stated: ChartLowerSpec = {
+          ...named,
+          yFields: [],
+          series: [{ field: 'a' }, { field: 'b' }],
+        };
+        expect(lower(stated, rows)).toEqual(lower(named, rows));
+        expect(tableModel(stated, rows)).toEqual(tableModel(named, rows));
+      }
+  });
+
+  it('the table reads each column by its field, whatever the header calls it', () => {
+    const table = tableModel(
+      {
+        kind: 'Bar',
+        xField: 'x',
+        yFields: [],
+        series: [{ field: 'a', label: { kind: 'Literal', value: 'Amount' }, role: 'Forecast' }],
+      },
+      [{ x: 'p', a: 3 }],
+    );
+    expect(table?.columns).toEqual(['x', 'Amount (forecast)']);
+    expect(table?.fields).toEqual(['x', 'a']);
   });
 });
 

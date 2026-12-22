@@ -3581,6 +3581,28 @@ titles, the pie, and the accessible summary), composed in that order. The lowere
   rule that keeps a line's shape (`lttb`) or every spike (`envelopeBin`); past 10,000 rows the lowering refuses a
   series. Both are pipeline steps the wire declares and this tier does not evaluate yet, so reduce the rows upstream.
 
+### Unreleased — a chart states its series one by one, and a mark names its fact (Phase 3126, D90)
+
+- **`@fuaran-ui/schema` rides the untagged `0.32.0`**: `ChartSeriesSpec`, and on `ChartSpec` the members `series`,
+  `normalized`, `y2Title`, `y2Format` and `factField`. **`normalized` is a required member of the interface**, as
+  `stacked` is, so a hand-written `ChartSpec` literal states it; a decoded one always does, and the wire omits `false`.
+  `DrawStyle` gains the optional `factId` and `strokeDash`.
+- **`@fuaran-ui/ops` rides the untagged `0.35.3`**: the codec reads and writes all of them, and refuses an unknown
+  kind, axis or role, and a series with no `field`.
+- **`@fuaran-ui/charts` rides the untagged `0.18.1`** (additive): each series of a Bar, a Line or an Area has its own
+  mark, axis, stack, interval, role and label; a right axis is drawn with its own spine, ticks and title on the left
+  axis's gridlines; a stack can be drawn as shares, and a chart of shares holding a negative value is refused
+  (`negative-shares`). A bar, a point, a slice and a heatmap cell carry the id their `factField` column holds. A top or
+  bottom legend that says a role or an axis wraps to at most three rows. `ChartTable` gains `fields`: the column each
+  header reads, now that a header is the series' label.
+- **`@fuaran-ui/renderer` rides the untagged `0.33.1`**: a drawn shape is written with `stroke-dasharray` and
+  `data-fuaran-fact`, and the canvas paints the dash. **A chart painted on a canvas has no element to carry a fact id**;
+  a click still selects the mark's row, which holds the fact column. The reader's export writes the columns a stated
+  series reads.
+- **`@fuaran-ui/ui` rides the untagged `0.30.3`**: `preEmitValidate` judges a stated series' columns with the chart's
+  own.
+- No golden of a chart that states no series moves.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.

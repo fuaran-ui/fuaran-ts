@@ -922,8 +922,10 @@ function runPreEmit<TMsg>(
       }
     }
 
-    for (let i = 0; i < spec.yFields.length; i++) {
-      const yf = spec.yFields[i]!;
+    // Phase 3126 — the series a chart states one by one are its series columns.
+    const series = spec.series?.map((s) => s.field) ?? spec.yFields;
+    for (let i = 0; i < series.length; i++) {
+      const yf = series[i]!;
       if (!schemaHas(yf, produced)) {
         defects.push({ code: 'CHART_FIELD_UNGROUNDED', nodeId, field: yf, schemaColumns });
       } else if (!(spec.kind === 'Heatmap' && i === 0)) {
@@ -2186,13 +2188,18 @@ const referenceSlots = (
   if (reader === 'Chart') {
     const xf = str(kind['xField']);
     const x = xf === undefined ? [] : [{ field: xf, path: `${kindPath}.xField` }];
+    const slot = (v: unknown, path: string): { field: string; path: string }[] => {
+      const field = str(v);
+      return field === undefined ? [] : [{ field, path: `${kindPath}.${path}` }];
+    };
+    // Phase 3126 — a chart that states its series one by one names them there.
+    const seriesRaw = kind['series'];
     const yRaw = kind['yFields'];
-    const ys = Array.isArray(yRaw)
-      ? yRaw.flatMap((y, i) => {
-          const f = str(y);
-          return f === undefined ? [] : [{ field: f, path: `${kindPath}.yFields[${i}]` }];
-        })
-      : [];
+    const ys = Array.isArray(seriesRaw)
+      ? seriesRaw.flatMap((s, i) => (isObject(s) ? slot(s['field'], `series[${i}].field`) : []))
+      : Array.isArray(yRaw)
+        ? yRaw.flatMap((y, i) => slot(y, `yFields[${i}]`))
+        : [];
     const scatter = kind['kind'] === 'Scatter';
     const temporal = kind['xScale'] === 'Temporal';
     if (rule === 'FUARAN097') return x;

@@ -4,6 +4,7 @@
 // package entry (index.ts) re-exports the public surface unchanged.
 
 import { ELLIPSIS } from './textMetrics.js';
+import type { PlottedSeries } from './series.js';
 import type { ChartLowerSpec } from './spec.js';
 import { WITHHELD_WORD } from './spec.js';
 
@@ -56,23 +57,27 @@ export const clampText = (maxChars: number, s: string): string => {
   return s.slice(0, cut) + ELLIPSIS;
 };
 
-/** The chart's kind in words. `stacked` earns a word only on the two arms where
- * it changes the geometry — the same rule the lowering itself applies. */
-export const summaryKindWords = (kind: ChartLowerSpec['kind'], stacked: boolean): string => {
-  switch (kind) {
-    case 'Bar':
-      return stacked ? 'Stacked bar chart' : 'Bar chart';
-    case 'Line':
-      return 'Line chart';
-    case 'Area':
-      return stacked ? 'Stacked area chart' : 'Area chart';
-    case 'Scatter':
-      return 'Scatter chart';
-    case 'Pie':
-      return 'Pie chart';
-    default:
-      return 'Heatmap chart';
-  }
+/** The chart's kind in words. Stacking earns a word only on the marks whose
+ * geometry it changes — the same rule the lowering itself applies.
+ *
+ * Phase 3126 — a chart whose series are of more than one kind names each, in the
+ * order they are painted, and a stack of shares says so. */
+export const summaryKindWords = (
+  kind: ChartLowerSpec['kind'],
+  normalized: boolean,
+  plotted: readonly PlottedSeries[],
+): string => {
+  if (kind !== 'Bar' && kind !== 'Line' && kind !== 'Area') return `${kind} chart`;
+  const marks = (['Area', 'Bar', 'Line'] as const).flatMap((mark) => {
+    const drawn = plotted.filter((s) => s.kind === mark);
+    const stack = drawn.some((s) => s.stacked) ? (normalized ? '100% stacked ' : 'stacked ') : '';
+    return drawn.length === 0 ? [] : [stack + mark.toLowerCase()];
+  });
+  if (marks.length === 0) return `${kind} chart`;
+  const [first] = marks as [string, ...string[]];
+  return marks.length === 1
+    ? `${first[0]!.toUpperCase()}${first.slice(1)} chart`
+    : `Combined ${marks.slice(0, -1).join(', ')} and ${marks[marks.length - 1]!} chart`;
 };
 
 /** Phase 2809 (D38) — the summary clause that counts `k` withheld values: none

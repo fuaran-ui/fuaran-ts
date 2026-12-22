@@ -72,6 +72,7 @@ const chartNode = (exportable: boolean): Node<never> => ({
         sortBy: { field: 'revenue', direction: 'asc' },
         stacked: false,
         orientation: 'Vertical',
+        normalized: false,
         exportable,
       },
     },

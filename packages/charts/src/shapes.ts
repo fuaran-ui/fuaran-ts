@@ -39,6 +39,12 @@ export const withSeriesMark = (seriesField: string, style: DrawStyle): DrawStyle
   markId: seriesField,
 });
 
+/** Phase 3126 (D90) — the fact a mark was drawn from, on the marks that are one
+ * datum each: a bar or a stack's segment, a scatter point, a pie slice, a heatmap
+ * cell. A line or an area is one mark over many facts and carries none. */
+export const withFact = (factId: string | undefined, style: DrawStyle): DrawStyle =>
+  factId === undefined ? style : { ...style, factId };
+
 /** Phase 883 — the separator between the three parts of a hover readout. A
  * middle dot with spaces of its own: not a character a series or category name
  * is likely to contain (a hyphen, a slash and a comma all are), and it reads as

@@ -40,13 +40,15 @@ import type { DrawingSpec } from '@fuaran-ui/schema';
 import { MAX_DERIVED_SERIES, lower, lowerWithFields } from './lower.js';
 import { formatValue } from './numberFormat.js';
 import { literal } from './shapes.js';
+import type { PlottedSeries } from './series.js';
+import { negativeShares, normalizedApplies, plottedSeries, settledSpec } from './series.js';
 import type { ChartLowerSpec, ChartLowerStyle, ChartRow } from './spec.js';
 import {
   MAX_FACETS,
   WITHHELD_WORD,
+  derivesSeries,
   facetApplies,
   facetKeysOf,
-  intervalApplies,
   isWithheldRow,
   presentValueOf,
   scatterChannel,
@@ -60,8 +62,13 @@ import { summaryKindWords } from './summary.js';
 export interface ChartTable {
   /** The chart's `title`, unresolved, or a `Literal` minted from its kind. */
   readonly caption: TextSource;
-  /** One header per plotted field, in its declared name. */
+  /** One header per plotted field, in the name the chart gives it: a series stated
+   * with a label, a role or a right axis (Phase 3126) says so here; anything else is
+   * the field's declared name. */
   readonly columns: readonly string[];
+  /** The field each of `columns` is read from, index-aligned: a row's own column
+   * name, which is what a file of the data is headed by. */
+  readonly fields: readonly string[];
   /** One row per plotted row, in draw order; at most {@link TABLE_ROW_LIMIT}. */
   readonly rows: readonly (readonly string[])[];
   /** How many rows the chart plotted — more than `rows` holds past the limit. */
@@ -84,28 +91,41 @@ const tableCell = (
 ): string =>
   withheld ? WITHHELD_WORD : value !== undefined ? formatValue(fmt, 1.0, false, value, value) : '';
 
-const tableCaption = (spec: ChartLowerSpec, stacked: boolean): TextSource =>
-  spec.title ?? literal(`${summaryKindWords(spec.kind, stacked)} data`);
+const tableCaption = (
+  spec: ChartLowerSpec,
+  normalized: boolean,
+  plotted: readonly PlottedSeries[],
+): TextSource => spec.title ?? literal(`${summaryKindWords(spec.kind, normalized, plotted)} data`);
 
-type Column = readonly [string, (r: ChartRow, i: number) => string];
+/** A field, its cell, and its header where that is not the field's name. */
+type Column = readonly [string, (r: ChartRow, i: number) => string, string?];
 
 /** The table of a series chart (every kind but `Heatmap`), over admitted rows. */
 const seriesTable = (spec: ChartLowerSpec, admitted: readonly ChartRow[]): ChartTable => {
   const rows = sortedRows(spec, admitted);
-  const fmt = spec.valueFormat;
+  const plotted = plottedSeries(spec);
+  // Phase 3126 — each series' values are the rows' own (never a share of a total) in
+  // its own axis's format.
+  const formatOf = (s: PlottedSeries): Format | undefined =>
+    s.secondary ? spec.y2Format : spec.valueFormat;
   const withheld = rows.map((r) => isWithheldRow(spec.withheldField, r));
   // A withheld row reads no value: its interval and size are withheld with it.
   const read = (field: string, r: ChartRow, i: number): number | undefined =>
     withheld[i] ? undefined : presentValueOf(r, field);
 
-  const series: Column[] = spec.yFields.map(
-    (f): Column => [f, (r, i) => tableCell(fmt, withheld[i]!, read(f, r, i))],
+  const series: Column[] = plotted.map(
+    (s): Column => [
+      s.field,
+      (r, i) => tableCell(formatOf(s), withheld[i]!, read(s.field, r, i)),
+      s.words,
+    ],
   );
   // The interval's ends, normalised low to high as the marks draw them, and
   // empty where either end is missing.
-  const interval: Column[] = (() => {
-    const iv = spec.interval;
-    if (iv === undefined || !intervalApplies(spec)) return [];
+  const interval: Column[] = plotted.flatMap((s): Column[] => {
+    const iv = s.interval;
+    if (iv === undefined) return [];
+    const fmt = formatOf(s);
     const ends = (r: ChartRow, i: number): readonly [number, number] | undefined => {
       const lo = read(iv.low, r, i);
       const hi = read(iv.high, r, i);
@@ -117,7 +137,7 @@ const seriesTable = (spec: ChartLowerSpec, admitted: readonly ChartRow[]): Chart
       [iv.low, (r, i) => tableCell(fmt, withheld[i]!, ends(r, i)?.[0])],
       [iv.high, (r, i) => tableCell(fmt, withheld[i]!, ends(r, i)?.[1])],
     ];
-  })();
+  });
   // A size is read where it is present and not negative, as the marks read it.
   const sizeField = scatterChannel(spec, spec.sizeField);
   const size: Column[] =
@@ -157,10 +177,10 @@ const seriesTable = (spec: ChartLowerSpec, admitted: readonly ChartRow[]): Chart
     ...size,
     ...path,
   ];
-  const stacked = (spec.stacked ?? false) && (spec.kind === 'Bar' || spec.kind === 'Area');
   return {
-    caption: tableCaption(spec, stacked),
-    columns: columns.map(([name]) => name),
+    caption: tableCaption(spec, normalizedApplies(spec, plotted), plotted),
+    columns: columns.map(([field, , header]) => header ?? field),
+    fields: columns.map(([field]) => field),
     rows: rows.slice(0, TABLE_ROW_LIMIT).map((r, i) => columns.map(([, cell]) => cell(r, i))),
     rowCount: rows.length,
   };
@@ -183,9 +203,11 @@ const heatmapTable = (spec: ChartLowerSpec, rows: readonly ChartRow[]): ChartTab
     seen.add(key);
     cells.push([x, y, tableCell(spec.valueFormat, grid.withheld.has(key), grid.cells.get(key))]);
   }
+  const fields = [spec.xField, grid.rowField, grid.valueField];
   return {
-    caption: tableCaption(spec, false),
-    columns: [spec.xField, grid.rowField, grid.valueField],
+    caption: tableCaption(spec, false, []),
+    columns: fields,
+    fields,
     rows: cells.slice(0, TABLE_ROW_LIMIT),
     rowCount: cells.length,
   };
@@ -196,8 +218,14 @@ const heatmapTable = (spec: ChartLowerSpec, rows: readonly ChartRow[]): ChartTab
  * or `null` when there are none to read, because the reference host's cost caps
  * refuse the chart (it is drawn as the refusal) or it has no rows.
  */
-export const tableModel = (spec: ChartLowerSpec, rows: readonly ChartRow[]): ChartTable | null =>
-  tableWithFields(spec, spec.kind === 'Heatmap' ? [] : seriesFieldsOf(spec, rows), rows);
+export const tableModel = (spec: ChartLowerSpec, rows: readonly ChartRow[]): ChartTable | null => {
+  const settled = settledSpec(spec);
+  return tableWithFields(
+    settled,
+    spec.kind === 'Heatmap' ? [] : seriesFieldsOf(settled, rows),
+    rows,
+  );
+};
 
 /** {@link tableModel} of a chart whose series `fields` are already read. */
 const tableWithFields = (
@@ -211,7 +239,9 @@ const tableWithFields = (
   // Phase 2843 (D86) — a chart past the facet cap is drawn as the refusal.
   const facetField = facetApplies(spec);
   if (facetField !== undefined && facetKeysOf(facetField, rows).length > MAX_FACETS) return null;
-  return seriesTable({ ...spec, yFields: [...fields] }, rows);
+  const named = { ...spec, yFields: [...fields] };
+  // Phase 3126 — so is a chart of shares holding a negative value.
+  return negativeShares(named, rows) > 0 ? null : seriesTable(named, rows);
 };
 
 // ─── One reading per chart (Phase 3059) ──────────────────────────────────────
@@ -230,7 +260,8 @@ export interface StagedChart {
 }
 
 /** Read a chart once ({@link StagedChart}). Nothing is read until it is asked. */
-export const stage = (spec: ChartLowerSpec, rows: readonly ChartRow[]): StagedChart => {
+export const stage = (declared: ChartLowerSpec, rows: readonly ChartRow[]): StagedChart => {
+  const spec = settledSpec(declared);
   let read: { fields: readonly string[]; sorted: readonly ChartRow[] } | undefined;
   const reading = () =>
     (read ??= {
@@ -247,7 +278,7 @@ export const stage = (spec: ChartLowerSpec, rows: readonly ChartRow[]): StagedCh
       // An authored or a heatmap's fields are lowered as `lower` lowers them;
       // derived ones as it does once it has read them.
       const drawing =
-        spec.kind === 'Heatmap' || spec.yFields.length > 0
+        spec.kind === 'Heatmap' || !derivesSeries(spec)
           ? lower(spec, sorted, style)
           : lowerWithFields(spec, fields, sorted, style);
       drawings.set(style, drawing);

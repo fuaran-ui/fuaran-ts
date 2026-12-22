@@ -186,6 +186,7 @@ const scatter = (
         title: { kind: 'Literal', value: 'Many & more' },
         stacked: false,
         orientation: 'Vertical',
+        normalized: false,
         exportable: false,
         ...change,
       },

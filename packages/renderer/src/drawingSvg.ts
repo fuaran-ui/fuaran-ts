@@ -69,11 +69,24 @@ export interface PaintAttributes {
   readonly opacity: number | undefined;
   readonly stroke: string | undefined;
   readonly strokeWidth: number | undefined;
+  /** The stroke's dash as `stroke-dasharray` writes it (Phase 3126); `undefined`
+   * for a solid stroke, and for a list that is no dash. */
+  readonly strokeDash: string | undefined;
   readonly textAnchor: 'start' | 'middle' | 'end' | undefined;
   readonly fontFamily: string | undefined;
   readonly fontSize: number | undefined;
   readonly fontWeight: '300' | '400' | '700' | undefined;
 }
+
+/** A dash is one to eight finite lengths above zero (WIRE_FORMAT, `strokeDash`);
+ * any other list is painted as no dash at all. */
+const dashText = (lengths: DrawStyle['strokeDash']): string | undefined =>
+  lengths !== undefined &&
+  lengths.length >= 1 &&
+  lengths.length <= 8 &&
+  lengths.every((l) => Number.isFinite(l) && l > 0)
+    ? lengths.map(formatNum).join(' ')
+    : undefined;
 
 /** Read a style. Open shapes default `fill="none"`.
  *
@@ -102,6 +115,7 @@ export const paintAttributes = (
     opacity: number(style.opacity),
     stroke: paint(style.stroke),
     strokeWidth: number(style.strokeWidth),
+    strokeDash: dashText(style.strokeDash),
     textAnchor:
       style.textAnchor === undefined
         ? undefined
@@ -124,7 +138,7 @@ export const paintAttributes = (
 };
 
 /** `DrawStyle` → SVG presentation attributes (canonical order: fill, opacity,
- * stroke, stroke-width, then the text-only attrs text-anchor, font-family,
+ * stroke, stroke-width, stroke-dasharray, then the text-only attrs text-anchor, font-family,
  * font-size, font-weight — Phase 528.1). The text attrs are emitted only when
  * set (no-op on non-text shapes, which never carry them). */
 const styleAttrs = (
@@ -138,14 +152,16 @@ const styleAttrs = (
   if (p.opacity !== undefined) out += ` opacity="${formatNum(p.opacity)}"`;
   if (p.stroke !== undefined) out += ` stroke="${escape(p.stroke)}"`;
   if (p.strokeWidth !== undefined) out += ` stroke-width="${formatNum(p.strokeWidth)}"`;
+  if (p.strokeDash !== undefined) out += ` stroke-dasharray="${p.strokeDash}"`;
   if (p.textAnchor !== undefined) out += ` text-anchor="${p.textAnchor}"`;
   if (p.fontFamily !== undefined) out += ` font-family="${escape(p.fontFamily)}"`;
   if (p.fontSize !== undefined) out += ` font-size="${formatNum(p.fontSize)}px"`;
   if (p.fontWeight !== undefined) out += ` font-weight="${p.fontWeight}"`;
   // Phase 642 — keyed mark identity: a data-bearing shape's derivation-based
-  // id rides into the emitted SVG so marks are addressable (object constancy)
-  // — last in the fixed attribute order.
+  // id rides into the emitted SVG so marks are addressable (object constancy).
   if (style.markId !== undefined) out += ` data-fuaran-mark="${escape(style.markId)}"`;
+  // Phase 3126 — the fact the mark draws, last in the fixed attribute order.
+  if (style.factId !== undefined) out += ` data-fuaran-fact="${escape(style.factId)}"`;
   return out;
 };
 

@@ -80,10 +80,10 @@ export interface ChartLayoutDiagnostics {
   readonly xLabelStride: number;
 }
 
-/** Why a lowering refused: the cap's stable code, the limit it breached and the
- * magnitude observed. */
+/** Why a lowering refused: the stable code, the limit breached and the magnitude
+ * observed. */
 export interface ChartRefusal {
-  readonly code: 'too-many-series' | 'too-many-points' | 'too-many-facets';
+  readonly code: 'too-many-series' | 'too-many-points' | 'too-many-facets' | 'negative-shares';
   readonly limit: number;
   readonly observed: number;
 }
@@ -133,6 +133,10 @@ const refusalText = ({ code, limit, observed }: ChartRefusal): string => {
       return `Chart not rendered: at least ${observed} data points exceeds the limit of ${limit} per series.`;
     case 'too-many-facets':
       return `Chart not rendered: ${observed} facets exceeds the limit of ${limit}.`;
+    case 'negative-shares':
+      return `Chart not rendered: ${observed} negative ${
+        observed === 1 ? 'value' : 'values'
+      }; a share of a total has no meaning below zero.`;
   }
 };
 
@@ -161,16 +165,21 @@ export const plotUnitsOf = (width: number, height: number): number =>
   Math.max(0.0, width) * Math.max(0.0, height);
 
 /** The data labels `dataLabels: 'Ends'` declares for a series chart: a value per
- * bar, a total per stack, the last value of each line or area. */
-const declaredDataLabels = (spec: ChartLowerSpec, { n, series, stacked }: SeriesData): number => {
+ * bar, a total per stack (none for a stack of shares, which ends at 100%), the last
+ * value of each line or area. */
+const declaredDataLabels = (
+  spec: ChartLowerSpec,
+  { n, plotted, slots, spans, normalized }: SeriesData,
+): number => {
   if (spec.dataLabels !== 'Ends') return 0;
-  const present = (i: number): number => series.filter((s) => s[i] !== undefined).length;
-  if (spec.kind === 'Bar') {
-    let count = 0;
-    for (let i = 0; i < n; i++) count += stacked ? Math.min(1, present(i)) : present(i);
-    return count;
-  }
-  return (spec.kind === 'Line' || spec.kind === 'Area') && n > 0 ? present(n - 1) : 0;
+  if (spec.kind !== 'Bar' && spec.kind !== 'Line' && spec.kind !== 'Area') return 0;
+  let count = 0;
+  for (const members of slots)
+    if (!(normalized && plotted[members[0]!]!.stacked))
+      for (let i = 0; i < n; i++) if (members.some((j) => spans[j]![i] !== undefined)) count++;
+  if (n > 0)
+    count += plotted.filter((s, j) => s.kind !== 'Bar' && spans[j]![n - 1] !== undefined).length;
+  return count;
 };
 
 /** The annotation labels a chart declares: one per labelled annotation that
@@ -263,10 +272,12 @@ export const verticalMeasures = (
   );
   // Polar: no axis is drawn, and its categories are its legend's entries.
   if (spec.kind === 'Pie') return shared;
-  const valueTicks = truncatedCount(
-    vAxis.ticks.map(vAxis.yTickText),
-    vAxis.ticks.map(frm.yTickLabelText),
-  );
+  const { right } = vAxis;
+  const valueTicks =
+    truncatedCount(vAxis.ticks.map(vAxis.yTickText), vAxis.ticks.map(frm.yTickLabelText)) +
+    (right === undefined
+      ? 0
+      : truncatedCount(right.ticks.map(right.yTickText), right.ticks.map(frm.y2TickLabelText)));
   if (!xAxis.isContinuousX)
     return {
       ...shared,

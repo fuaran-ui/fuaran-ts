@@ -145,6 +145,9 @@ export const LEGEND_LABEL_BASELINE_DY = 9.0;
  * swatches. The column's trailing clearance to the canvas edge is
  * `MARGIN_RIGHT`, which is what it always was. */
 export const LEGEND_COLUMN_GAP = 16.0;
+/** Phase 3126 — the rows a `Top` or `Bottom` legend may take when its names say a
+ * role or an axis, before it falls back to the column. */
+export const LEGEND_BAND_MAX_ROWS = 3;
 /** Ceiling on the legend column's width as a share of `W` (Phase 880) — the
  * margin autosizes' posture: a pathological series name truncates rather than
  * eating the plot. */

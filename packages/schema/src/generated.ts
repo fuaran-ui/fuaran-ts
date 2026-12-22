@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = '0c215e544ca2db51bfcfaf9130105dcddc05121f27d8f033cf2c65d8191d8d58';
+export const IDL_SHA256 = '56dcdb804418572a8dcacb3369b4561baa877975d01f5cb008bd246c9adfc5b3';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -81,6 +81,14 @@ const T_record_ChartInterval = {
 } as const satisfies IdlType;
 const T_record_ChartSort = { $type: 'record', name: 'ChartSort' } as const satisfies IdlType;
 const T_enum_Orientation = { $type: 'enum', name: 'Orientation' } as const satisfies IdlType;
+const T_record_ChartSeriesSpec = {
+  $type: 'record',
+  name: 'ChartSeriesSpec',
+} as const satisfies IdlType;
+const T_list_record_ChartSeriesSpec = {
+  $type: 'list',
+  of: T_record_ChartSeriesSpec,
+} as const satisfies IdlType;
 const T_int = { $type: 'int' } as const satisfies IdlType;
 const T_list_int = { $type: 'list', of: T_int } as const satisfies IdlType;
 const T_json = { $type: 'json' } as const satisfies IdlType;
@@ -269,6 +277,18 @@ const T_record_AffordanceAlias = {
 const T_list_record_AffordanceAlias = {
   $type: 'list',
   of: T_record_AffordanceAlias,
+} as const satisfies IdlType;
+const T_enum_ChartSeriesKind = {
+  $type: 'enum',
+  name: 'ChartSeriesKind',
+} as const satisfies IdlType;
+const T_enum_ChartSeriesAxis = {
+  $type: 'enum',
+  name: 'ChartSeriesAxis',
+} as const satisfies IdlType;
+const T_enum_ChartSeriesRole = {
+  $type: 'enum',
+  name: 'ChartSeriesRole',
 } as const satisfies IdlType;
 const T_enum_SortDirection = { $type: 'enum', name: 'SortDirection' } as const satisfies IdlType;
 const T_union_CellKindErased = {
@@ -464,6 +484,9 @@ export const ENUM_CASES = {
   ChartDataLabels: ['Off', 'Ends'],
   ChartKind: ['Line', 'Bar', 'Area', 'Pie', 'Scatter', 'Heatmap'],
   ChartLegendPosition: ['Top', 'Right', 'Bottom', 'None'],
+  ChartSeriesAxis: ['Primary', 'Secondary'],
+  ChartSeriesKind: ['Bar', 'Line', 'Area'],
+  ChartSeriesRole: ['Actual', 'Forecast', 'Comparison'],
   ChartXScale: ['Category', 'Temporal'],
   CompareOp: ['eq', 'neq', 'lt', 'lte', 'gt', 'gte'],
   CurveMethod: ['linear', 'step', 'monotoneCubic'],
@@ -743,6 +766,11 @@ export const KIND_FIELDS = {
     },
     { name: 'facetField', opt: 'optional', type: T_str },
     { name: 'exportable', opt: 'omitDefault', type: T_bool, dflt: { $type: 'bool', value: false } },
+    { name: 'series', opt: 'optional', type: T_list_record_ChartSeriesSpec },
+    { name: 'normalized', opt: 'omitDefault', type: T_bool, dflt: { $type: 'bool', value: false } },
+    { name: 'y2Title', opt: 'optional', type: T_union_TextSource },
+    { name: 'y2Format', opt: 'optional', type: T_union_Format },
+    { name: 'factField', opt: 'optional', type: T_str },
     { name: 'onPointClick', opt: 'optional', type: T_fn },
   ],
   CodeBlock: [
@@ -1236,6 +1264,16 @@ export const RECORD_FIELDS = {
     { name: 'low', opt: 'required', type: T_str },
     { name: 'high', opt: 'required', type: T_str },
   ],
+  ChartSeriesSpec: [
+    { name: 'field', opt: 'required', type: T_str },
+    { name: 'label', opt: 'optional', type: T_union_TextSource },
+    { name: 'kind', opt: 'optional', type: T_enum_ChartSeriesKind },
+    { name: 'axis', opt: 'optional', type: T_enum_ChartSeriesAxis },
+    { name: 'stackGroup', opt: 'optional', type: T_str },
+    { name: 'interval', opt: 'optional', type: T_record_ChartInterval },
+    { name: 'role', opt: 'optional', type: T_enum_ChartSeriesRole },
+    { name: 'factField', opt: 'optional', type: T_str },
+  ],
   ChartSort: [
     { name: 'field', opt: 'required', type: T_str },
     { name: 'direction', opt: 'required', type: T_enum_SortDirection },
@@ -1283,6 +1321,7 @@ export const RECORD_FIELDS = {
   ],
   DrawStyle: [
     { name: 'emphasis', opt: 'optional', type: T_enum_Emphasis },
+    { name: 'factId', opt: 'optional', type: T_str },
     { name: 'fill', opt: 'optional', type: T_union_Binding_str },
     { name: 'fontFamily', opt: 'optional', type: T_str },
     { name: 'fontSize', opt: 'optional', type: T_float },
@@ -1290,6 +1329,7 @@ export const RECORD_FIELDS = {
     { name: 'opacity', opt: 'optional', type: T_union_Binding_float },
     { name: 'rotation', opt: 'optional', type: T_float },
     { name: 'stroke', opt: 'optional', type: T_union_Binding_str },
+    { name: 'strokeDash', opt: 'optional', type: T_list_float },
     { name: 'strokeWidth', opt: 'optional', type: T_union_Binding_float },
     { name: 'textAnchor', opt: 'optional', type: T_enum_TextAnchor },
     { name: 'tip', opt: 'optional', type: T_union_TextSource },

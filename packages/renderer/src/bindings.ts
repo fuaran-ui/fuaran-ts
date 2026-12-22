@@ -1236,6 +1236,10 @@ export const withColumnHeaders = <
  * title: x from `xField`, y from the first of `yFields` (the field the
  * capitalised fallback names). A filled title is a STATED one, so it draws on a
  * temporal x axis too. A declared title, whatever its arm, wins.
+ *
+ * Phase 3126 — where the series are stated one by one, each value axis is named
+ * from the first series read against it, whose own label wins as a title does. An
+ * axis of shares measures no column, so none names it.
  */
 export const withAxisTitles = <TMsg>(
   fields: ColumnSchema,
@@ -1247,12 +1251,19 @@ export const withAxisTitles = <TMsg>(
     const title = titleOf(fields, name);
     return title === undefined ? undefined : ({ kind: 'Literal', value: title } as TextSource);
   };
+  const firstOn = (secondary: boolean): string | undefined => {
+    if (spec.series === undefined) return secondary ? undefined : spec.yFields[0];
+    const first = spec.series.find((s) => (s.axis === 'Secondary') === secondary);
+    return first?.label === undefined ? first?.field : undefined;
+  };
   const xTitle = fill(spec.xTitle, spec.xField);
-  const yTitle = fill(spec.yTitle, spec.yFields[0]);
+  const yTitle = fill(spec.yTitle, spec.normalized === true ? undefined : firstOn(false));
+  const y2Title = fill(spec.y2Title, firstOn(true));
   return {
     ...spec,
     ...(xTitle !== undefined ? { xTitle } : {}),
     ...(yTitle !== undefined ? { yTitle } : {}),
+    ...(y2Title !== undefined ? { y2Title } : {}),
   };
 };
 

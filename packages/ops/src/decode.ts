@@ -5163,8 +5163,9 @@ const dialect = (() => {
         // Phase 2571 — a `Select`'s option group; the two cross-member refusals
         // are the `Select`'s (`checkSelectGroups`).
         SelectOptionGroup: recordDecoder('SelectOptionGroup'),
-        // Phase 2654 — the chart channels' two records, generic over the IDL.
+        // Phase 2654 — the chart channels' records, generic over the IDL.
         ChartInterval: recordDecoder('ChartInterval'),
+        ChartSeriesSpec: recordDecoder('ChartSeriesSpec'),
         ChartSort: recordDecoder('ChartSort'),
         ColumnErased: decodeColumnErased,
         ContentHash: decodeContentHash,
@@ -5783,6 +5784,9 @@ const decodeDrawStyle = (w: Walk, path: string, j: JsonAst): R<DrawStyle> => {
   const fontFamily = optField(w, path, f, 'fontFamily', requireString);
   // Phase 642 — keyed mark identity; optional.
   const markId = optField(w, path, f, 'markId', requireString);
+  // Phase 3126 — the fact the mark draws, and the stroke's dash; both optional.
+  const factId = optField(w, path, f, 'factId', requireString);
+  const strokeDash = optField(w, path, f, 'strokeDash', listOf(requireFloat));
   // Phase 877 — Label text rotation in degrees; optional, no default.
   const rotation = optField(w, path, f, 'rotation', requireFloat);
   // Phase 883 — the per-mark hover readout, a full TextSource (so a `Bound`
@@ -5798,6 +5802,8 @@ const decodeDrawStyle = (w: Walk, path: string, j: JsonAst): R<DrawStyle> => {
     !emphasis.ok ||
     !fontFamily.ok ||
     !markId.ok ||
+    !factId.ok ||
+    !strokeDash.ok ||
     !rotation.ok ||
     !tip.ok
   )
@@ -5811,6 +5817,8 @@ const decodeDrawStyle = (w: Walk, path: string, j: JsonAst): R<DrawStyle> => {
       emphasis,
       fontFamily,
       markId,
+      factId,
+      strokeDash,
       rotation,
       tip,
     );
@@ -5826,6 +5834,8 @@ const decodeDrawStyle = (w: Walk, path: string, j: JsonAst): R<DrawStyle> => {
     ...(emphasis.value !== undefined ? { emphasis: emphasis.value } : {}),
     ...(fontFamily.value !== undefined ? { fontFamily: fontFamily.value } : {}),
     ...(markId.value !== undefined ? { markId: markId.value } : {}),
+    ...(factId.value !== undefined ? { factId: factId.value } : {}),
+    ...(strokeDash.value !== undefined ? { strokeDash: strokeDash.value } : {}),
     ...(rotation.value !== undefined ? { rotation: rotation.value } : {}),
     ...(tip.value !== undefined ? { tip: tip.value } : {}),
   });

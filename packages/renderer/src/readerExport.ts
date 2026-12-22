@@ -171,9 +171,9 @@ export type ExportRecords = readonly [readonly string[], readonly (readonly stri
 
 /**
  * A chart's file, or `null` when the chart offers none. `table` is
- * `tableModel(spec, rows)` (its columns are the file's, and its absence is a
- * chart the caps refuse or one with no rows); `sorted` is `sortedRows(spec,
- * rows)`, the rows in drawing order.
+ * `tableModel(spec, rows)` (its fields are the file's columns, under the rows' own
+ * names for them, and its absence is a chart the lowering refuses or one with no
+ * rows); `sorted` is `sortedRows(spec, rows)`, the rows in drawing order.
  */
 export const chartRecords = (
   spec: ChartLowerSpec,
@@ -187,7 +187,7 @@ export const chartRecords = (
     spec.withheldField !== undefined && row[spec.withheldField] === true;
   const valueCell = (row: ChartRow, field: string): string =>
     withheld(row) ? WITHHELD_VALUE : cell(row, field);
-  const columns = table.columns;
+  const columns = table.fields;
   if (spec.kind === 'Heatmap' && columns.length === 3) {
     // One record per drawn cell: the first row of each (x, row) pair, in data
     // order, which is the row the cell draws.
