@@ -139,6 +139,7 @@ const writePaint = (el: Element, paint: PaintAttributes): void => {
   write('opacity', paint.opacity);
   write('stroke', paint.stroke);
   write('stroke-width', paint.strokeWidth);
+  write('stroke-dasharray', paint.strokeDash);
   write('text-anchor', paint.textAnchor);
   write('font-family', paint.fontFamily);
   write('font-size', paint.fontSize !== undefined ? `${paint.fontSize}px` : undefined);

@@ -82,6 +82,25 @@ describe('chartRecords — the plotted columns, every plotted row, in drawing or
     );
   });
 
+  it('heads each series stated one by one with its column, and writes its own values', () => {
+    const spec: ChartLowerSpec = {
+      kind: 'Bar',
+      xField: 'q',
+      yFields: [],
+      normalized: true,
+      stacked: true,
+      y2Format: { kind: 'Percent' },
+      series: [
+        { field: 'a', label: { kind: 'Literal', value: 'First' } },
+        { field: 'b' },
+        { field: 'r', kind: 'Line', axis: 'Secondary', label: { kind: 'Literal', value: 'Rate' } },
+      ],
+    };
+    expect(chartFile(spec, [{ q: 'Q1', a: 30, b: 10, r: 0.25 }])).toBe(
+      `${BOM}q,a,b,r\r\nQ1,30,10,0.25`,
+    );
+  });
+
   it('offers no file for a chart with no rows', () => {
     expect(chartFile({ kind: 'Bar', xField: 'q', yFields: ['rev'] }, [])).toBeNull();
   });

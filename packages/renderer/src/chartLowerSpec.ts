@@ -115,11 +115,19 @@ export const chartLowerSpecOf = <TMsg>(
     // default, as the wire omits it there.
     ...(spec.orientation === 'Horizontal' ? { orientation: spec.orientation } : {}),
     ...(spec.facetField !== undefined ? { facetField: spec.facetField } : {}),
+    // Phase 3126 — the series stated one by one, the right axis's title and format,
+    // the shares and the fact column, carried as declared: the lowering settles
+    // the list, and a label crosses unresolved as every other text does.
+    ...(spec.series !== undefined ? { series: spec.series } : {}),
+    ...(spec.normalized === true ? { normalized: true } : {}),
+    ...(spec.y2Title !== undefined ? { y2Title: spec.y2Title } : {}),
+    ...(spec.y2Format !== undefined ? { y2Format: spec.y2Format } : {}),
+    ...(spec.factField !== undefined ? { factField: spec.factField } : {}),
     // Phase 2976 — not a `ChartSpec` field: the column order the rows' source
     // states, read off the schema they were read from (WIRE_FORMAT §3.6.29). It
     // crosses only where the chart derives its series and a schema was read, so a
     // chart naming its series, or one over row objects, lowers as before.
-    ...(spec.yFields.length === 0 && fields.length > 0
+    ...(spec.series === undefined && spec.yFields.length === 0 && fields.length > 0
       ? { columns: fields.map((field) => field.name) }
       : {}),
   };

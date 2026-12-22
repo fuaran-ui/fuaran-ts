@@ -75,6 +75,7 @@ import {
   styleFill,
   styleStrokeInk,
   textStyle,
+  withFact,
   withMark,
   withTip,
   withheldStyle,
@@ -141,6 +142,8 @@ export interface HeatmapGrid {
   /** Phase 2810 — the `${column},${row}` pairs whose first row is WITHHELD
    * (`isWithheldRow`); their values are never read. */
   readonly withheld: ReadonlySet<string>;
+  /** Phase 3126 — `${column},${row}` → the fact id of the row the cell was read from. */
+  readonly facts: ReadonlyMap<string, string>;
 }
 
 export const at = (i: number, j: number): string => `${i},${j}`;
@@ -170,6 +173,7 @@ export const heatmapGrid = (spec: ChartLowerSpec, rows: readonly ChartRow[]): He
   const rowIndex = new Map(rowKeys.map((k, j) => [k, j] as const));
   const cells = new Map<string, number>();
   const withheld = new Set<string>();
+  const facts = new Map<string, string>();
   const seen = new Set<string>();
   for (const [x, y, r] of keyed) {
     const key = at(xIndex.get(x)!, rowIndex.get(y)!);
@@ -180,9 +184,13 @@ export const heatmapGrid = (spec: ChartLowerSpec, rows: readonly ChartRow[]): He
       continue;
     }
     const v = presentValueOf(r, valueField);
-    if (v !== undefined) cells.set(key, v);
+    if (v === undefined) continue;
+    cells.set(key, v);
+    // Phase 3126 — the fact id of the row a present cell was read from, if it has one.
+    const fact = spec.factField === undefined ? '' : stringOf(r, spec.factField);
+    if (fact !== '') facts.set(key, fact);
   }
-  return { rowField, valueField, xKeys, rowKeys, cells, withheld };
+  return { rowField, valueField, xKeys, rowKeys, cells, withheld, facts };
 };
 
 // ─── The scale ────────────────────────────────────────────────────────────────
@@ -374,7 +382,10 @@ const drawHeatmap = (spec: ChartLowerSpec, grid: HeatmapGrid): Lowered => {
                 xKey +
                 TIP_SEPARATOR +
                 formatValue(spec.valueFormat, 1.0, false, v, v),
-              withMark(grid.valueField, heatmapCellKey(xKey, rowKey), styleFill(fillOf(v))),
+              withFact(
+                grid.facts.get(at(i, j)),
+                withMark(grid.valueField, heatmapCellKey(xKey, rowKey), styleFill(fillOf(v))),
+              ),
             ),
           ),
         );
@@ -535,7 +546,7 @@ const drawHeatmap = (spec: ChartLowerSpec, grid: HeatmapGrid): Lowered => {
   const name = (s: string): string => clampText(SUMMARY_MAX_NAME_CHARS, s);
   const absent = n * m - grid.cells.size - grid.withheld.size;
   const clauses = [
-    `${summaryKindWords('Heatmap', false)} of ${name(grid.valueField)} by ${name(spec.xField)} and ${name(grid.rowField)}`,
+    `${summaryKindWords('Heatmap', false, [])} of ${name(grid.valueField)} by ${name(spec.xField)} and ${name(grid.rowField)}`,
     `${n} columns by ${m} rows`,
     values.length === 0
       ? 'no values'

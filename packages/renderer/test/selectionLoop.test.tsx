@@ -92,6 +92,7 @@ const masterDetailWire = JSON.stringify({
       },
     ],
     orientation: 'Vertical',
+    normalized: false,
     wrap: false,
   },
 });

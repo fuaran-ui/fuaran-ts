@@ -334,6 +334,24 @@ describe('what a scene holds, and what is declined', () => {
     ]);
   });
 
+  it('a dash is part of how an element looks, and a group’s is taken as its stroke is', () => {
+    const scene = sceneOf(
+      drawing([
+        {
+          kind: 'Group',
+          children: [circle({}), circle({ strokeDash: [3] })],
+          style: { ...stroked('blue', 1), strokeDash: [6, 6] },
+        },
+        circle(stroked('blue', 1)),
+      ]),
+    );
+    expect(scene.items.map((i) => scene.looks[i.look]!.paint.strokeDash)).toEqual([
+      '6 6',
+      '3',
+      undefined,
+    ]);
+  });
+
   it('declines what a canvas would composite differently', () => {
     const faint: DrawStyle = { opacity: fixed(0.5) };
     const group = (style: DrawStyle, child: Shape): DrawingSpec =>
@@ -361,6 +379,23 @@ describe('what a scene holds, and what is declined', () => {
       { ...base, kind: 'Scatter', yFields: ['a'], interval: { low: 'lo', high: 'hi' } },
       { ...base, kind: 'Pie', xField: 'c', yFields: ['a'] },
       { ...base, kind: 'Heatmap', xField: 'c', yFields: ['c', 'a'] },
+      // Phase 3126 — every mark in every role, on both axes.
+      {
+        ...base,
+        kind: 'Bar',
+        xField: 'c',
+        yFields: [],
+        withheldField: 'w',
+        series: (['Bar', 'Line', 'Area'] as const).flatMap((kind, k) =>
+          (['Forecast', 'Comparison'] as const).map((role, r) => ({
+            field: ['a', 'b', 's', 'x', 'lo', 'hi'][2 * k + r]!,
+            kind,
+            role,
+            axis: r === 0 ? ('Primary' as const) : ('Secondary' as const),
+            interval: { low: 'lo', high: 'hi' },
+          })),
+        ),
+      },
     ] as const) {
       expect(drawingScene(sources, lower(spec, rows)), spec.kind).toBeDefined();
     }

@@ -347,6 +347,11 @@ export interface ChartSort {
   readonly direction: SortDirection;
 }
 
+/** Phase 3126 (D90) — one series of a chart that states them one by one
+ * (`ChartSpec.series`): its column, and, where they differ from the chart's, its
+ * label, mark, axis, stack, interval, role and fact column. */
+export interface ChartSeriesSpec extends IdlRecord<'ChartSeriesSpec'> {}
+
 /**
  * Phase 2655 — a chart's DECLARED colour scale (`ChartSpec.scale`), closing the
  * "Gap 6" deferral as a scale rather than a per-cell colour. `Sequential` runs
@@ -2188,6 +2193,19 @@ export interface DrawStyle {
    */
   readonly markId?: string;
   /**
+   * Phase 3126 — the fact the shape draws, as the chart's `factField` names it: an
+   * identifier from the data, so a reader or a tool can go from the mark to its
+   * source. Renderers emit it as `data-fuaran-fact`, straight after
+   * `data-fuaran-mark`. The chart lowering puts it on marks that are one datum each.
+   */
+  readonly factId?: string;
+  /**
+   * Phase 3126 — the stroke's dash: one to eight lengths above zero, of ink and of
+   * gap in turn, in the drawing's units. Renderers emit `stroke-dasharray`; any
+   * other list is painted as a solid stroke.
+   */
+  readonly strokeDash?: readonly number[];
+  /**
    * Phase 877 — clockwise text rotation in DEGREES about the label's own
    * anchor point (`Shape.Label`'s `x` / `y`). Renderers emit
    * `transform="rotate(θ x y)"` on the `<text>` element, so the anchor is the
@@ -3376,6 +3394,7 @@ export interface RecordTypes<TMsg> {
     { kind: 'ButtonGroup' }
   >['buttons'][number];
   readonly ChartInterval: ChartInterval;
+  readonly ChartSeriesSpec: ChartSeriesSpec;
   readonly ChartSort: ChartSort;
   readonly ColumnErased: ColumnErased<TMsg>;
   readonly CompareRule: CompareRule;

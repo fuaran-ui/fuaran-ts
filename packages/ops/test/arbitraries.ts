@@ -27,6 +27,7 @@ import type {
   AriaRole,
   Binding,
   CellFormat,
+  ChartSeriesSpec,
   ColumnErased,
   CellKindErased,
   DisplayKind,
@@ -732,6 +733,20 @@ const gridColumnsArb: fc.Arbitrary<readonly ColumnErased<unknown>[]> = textSourc
   },
 );
 
+const chartSeriesArb: fc.Arbitrary<ChartSeriesSpec> = fc.record(
+  {
+    field: nonEmptyStrArb,
+    label: textSourceArb,
+    kind: fc.constantFrom('Bar' as const, 'Line' as const, 'Area' as const),
+    axis: fc.constantFrom('Primary' as const, 'Secondary' as const),
+    stackGroup: nonEmptyStrArb,
+    interval: fc.record({ low: nonEmptyStrArb, high: nonEmptyStrArb }),
+    role: fc.constantFrom('Actual' as const, 'Forecast' as const, 'Comparison' as const),
+    factField: nonEmptyStrArb,
+  },
+  { requiredKeys: ['field'] },
+);
+
 const visKindArb: fc.Arbitrary<VisKind<unknown>> = fc.oneof(
   fc.record({ columns: gridColumnsArb, editable: boolArb }).map(
     (r) =>
@@ -759,9 +774,25 @@ const visKindArb: fc.Arbitrary<VisKind<unknown>> = fc.oneof(
         stacked: boolArb,
         orientation: fc.constantFrom('Vertical', 'Horizontal'),
         facetField: nonEmptyStrArb,
+        // Phase 3126 — a stated list, and what is read beside it.
+        series: fc.array(chartSeriesArb, { minLength: 1, maxLength: 3 }),
+        normalized: boolArb,
+        y2Title: textSourceArb,
+        y2Format: fc.constant({ kind: 'Percent' }),
+        factField: nonEmptyStrArb,
         exportable: boolArb,
       },
-      { requiredKeys: ['kind', 'xField', 'yFields', 'stacked', 'orientation', 'exportable'] },
+      {
+        requiredKeys: [
+          'kind',
+          'xField',
+          'yFields',
+          'stacked',
+          'orientation',
+          'normalized',
+          'exportable',
+        ],
+      },
     )
     .map(
       (spec) =>

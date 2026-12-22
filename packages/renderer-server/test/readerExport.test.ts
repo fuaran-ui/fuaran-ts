@@ -33,6 +33,7 @@ const chart = (exportable: boolean): Node<never> =>
       yFields: ['revenue'],
       stacked: false,
       orientation: 'Vertical',
+      normalized: false,
       exportable,
     },
   });

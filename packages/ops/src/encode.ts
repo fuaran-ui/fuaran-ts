@@ -1303,8 +1303,9 @@ const encDialect = (() => {
       records: {
         Affordance: affordanceRecord as Enc,
         AffordanceAlias: affordanceAlias as Enc,
-        // Phase 2654 — the chart channels' two records, generic over the IDL.
+        // Phase 2654 — the chart channels' records, generic over the IDL.
         ChartInterval: chartInterval as Enc,
+        ChartSeriesSpec: chartSeriesSpec as Enc,
         ChartSort: chartSort as Enc,
         ColumnErased: columnErased as Enc,
         DefaultSort: defaultSortJson as Enc,
@@ -1623,6 +1624,9 @@ const drawStyle = (s: DrawStyle): string => {
   if (s.fontFamily !== undefined) fields.push(['fontFamily', str(s.fontFamily)]);
   // Phase 642 — keyed mark identity; omitted when unset.
   if (s.markId !== undefined) fields.push(['markId', str(s.markId)]);
+  // Phase 3126 — the fact the mark draws, and the stroke's dash; omitted when unset.
+  if (s.factId !== undefined) fields.push(['factId', str(s.factId)]);
+  if (s.strokeDash !== undefined) fields.push(['strokeDash', jArray(s.strokeDash.map(num))]);
   // Phase 877 — Label text rotation (degrees). `!== undefined`, NOT a
   // truthiness test: an explicit 0 is a present value and a distinct wire
   // shape from absent, so omitting it would round-trip to different bytes.
@@ -2580,6 +2584,7 @@ const markdownCitation = recordEncoder('MarkdownCitation');
 // Phase 2517 — the operable-surface declaration on a form field (WIRE_FORMAT §31.1);
 // `Select` / `Button` carry it through their spec tables.
 const chartInterval = recordEncoder('ChartInterval');
+const chartSeriesSpec = recordEncoder('ChartSeriesSpec');
 const chartSort = recordEncoder('ChartSort');
 const affordanceRecord = recordEncoder('Affordance');
 const affordanceAlias = recordEncoder('AffordanceAlias');

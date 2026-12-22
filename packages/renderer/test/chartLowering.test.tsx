@@ -39,6 +39,7 @@ const chartNode = (
         title: { kind: 'Literal', value: 'Revenue by quarter' },
         stacked: false,
         orientation: 'Vertical',
+        normalized: false,
         exportable: false,
       },
     },
@@ -156,6 +157,13 @@ const BRIDGE_DISPOSITIONS: Record<keyof ChartSpec<never>, BridgeDisposition> = {
   pathField: 'threaded',
   orientation: 'threaded',
   facetField: 'threaded',
+  // Phase 3126 — the series stated one by one cross as declared, a series' label
+  // unresolved as an annotation's is.
+  series: 'threaded',
+  normalized: 'threaded',
+  y2Title: 'threaded-text-source',
+  y2Format: 'threaded',
+  factField: 'threaded',
 };
 
 const currencyRows = [
@@ -175,6 +183,7 @@ const baseSpec: ChartSpec<never> = {
   yFields: ['revenue', 'cost'],
   stacked: false,
   orientation: 'Vertical',
+  normalized: false,
   exportable: false,
 };
 
@@ -189,6 +198,11 @@ const nodeOf = (spec: ChartSpec<never>): Node<never> => ({
 // data table (Phase 2804, on by default) states the values the picture may not.
 const renderSpec = (spec: ChartSpec<never>): string =>
   renderToStaticMarkup(<FuaranRenderer tree={nodeOf(spec)} chartTable="Off" />);
+
+const onTwoAxes = [
+  { field: 'revenue' },
+  { field: 'cost', kind: 'Line', axis: 'Secondary' },
+] as const;
 
 /** One case per declared, lowering-bound field: the spec override that sets it,
  * and the key it must appear under in the projected `ChartLowerSpec`. */
@@ -289,6 +303,20 @@ const fieldCases: ReadonlyArray<
   // Phase 2843 — the layout members.
   ['orientation', { orientation: 'Horizontal' }, 'Horizontal'],
   ['facetField', { facetField: 'quarter' }, 'quarter'],
+  // Phase 3126 — the series stated one by one, and what reads against them.
+  ['series', { yFields: [], series: onTwoAxes }, onTwoAxes],
+  ['normalized', { stacked: true, normalized: true }, true],
+  [
+    'y2Title',
+    { yFields: [], series: onTwoAxes, y2Title: { kind: 'Literal', value: 'Spend' } },
+    { kind: 'Literal', value: 'Spend' },
+  ],
+  [
+    'y2Format',
+    { yFields: [], series: onTwoAxes, y2Format: { kind: 'Currency', isoCode: 'GBP' } },
+    { kind: 'Currency', isoCode: 'GBP' },
+  ],
+  ['factField', { factField: 'quarter' }, 'quarter'],
 ];
 
 describe('the node → lowering bridge threads every declared chart field', () => {
@@ -383,6 +411,38 @@ describe('the threaded fields reach the drawing with their declared meaning', ()
     expect(renderSpec({ ...baseSpec, legendPosition: 'None' })).not.toContain(legendEntry);
   });
 
+  it('names each value axis from the first series read against it (Phase 3126)', () => {
+    const named = renderSpec({
+      ...baseSpec,
+      yFields: [],
+      series: [
+        { field: 'revenue' },
+        { field: 'cost', axis: 'Secondary', label: { kind: 'Literal', value: 'Spend' } },
+      ],
+    });
+    expect(named).toContain('>Revenue<');
+    expect(named).toContain('>Spend<');
+    // An axis of shares measures no column, so none names it.
+    const shares = renderSpec({ ...baseSpec, stacked: true, normalized: true });
+    expect(shares).toContain('>Share of total<');
+    expect(shares).toContain('>100%<');
+    expect(shares).not.toContain('>Revenue<');
+  });
+
+  it('puts the fact id on each mark, escaped, and on none that has no fact (Phase 3126)', () => {
+    const html = renderSpec({
+      ...baseSpec,
+      yFields: ['revenue'],
+      source: {
+        kind: 'Static',
+        value: [{ ...currencyRows[0]!, fact: 'a"b<c&d' }, currencyRows[1]!],
+      },
+      factField: 'fact',
+    });
+    expect(html).toContain('data-fuaran-mark="revenue|Q1" data-fuaran-fact="a&quot;b&lt;c&amp;d"');
+    expect(html.match(/data-fuaran-fact/g)).toHaveLength(1);
+  });
+
   it('reads the x column on a temporal scale when declared (Phase 882)', () => {
     const asCategories: ChartSpec<never> = {
       source: { kind: 'Static', value: temporalRows },
@@ -391,6 +451,7 @@ describe('the threaded fields reach the drawing with their declared meaning', ()
       yFields: ['sessions'],
       stacked: false,
       orientation: 'Vertical',
+      normalized: false,
       exportable: false,
     };
     // A temporal axis draws its own calendar tick format; a category band axis

@@ -11,6 +11,7 @@ import type {
   DrawPoint,
   DrawStyle,
   DrawingSpec,
+  Format,
   Node,
   Shape,
   TextAnchor,
@@ -23,7 +24,6 @@ import {
   ANNOTATION_LABEL_NUDGE_Y,
   ANNOTATION_LABEL_OFFSET_X,
   ANNOTATION_LABEL_PADDING,
-  AREA_FILL_OPACITY,
   AXIS_LABEL_PADDING,
   AXIS_OPACITY,
   AXIS_TITLE_BOTTOM_OFFSET,
@@ -42,6 +42,7 @@ import {
   INK,
   LABEL_OPACITY,
   LABEL_TILT_DEGREES,
+  LEGEND_BAND_MAX_ROWS,
   LEGEND_COLUMN_GAP,
   LEGEND_COLUMN_MAX_SHARE,
   LEGEND_ENTRY_GAP,
@@ -116,6 +117,7 @@ import {
   styleStroke,
   styleStrokeInk,
   textStyle,
+  withFact,
   withMark,
   withSeriesMark,
   withTip,
@@ -132,6 +134,16 @@ import {
   verticalMeasures,
 } from './diagnostics.js';
 import { lowerHeatmap } from './heatmap.js';
+import type { PlottedSeries } from './series.js';
+import {
+  fillStyle,
+  lineStyle,
+  negativeShares,
+  normalizedApplies,
+  plottedSeries,
+  settledSpec,
+  washStyle,
+} from './series.js';
 import type { ChartLowerSpec, ChartLowerStyle, ChartRow } from './spec.js';
 import {
   MAX_FACETS,
@@ -142,13 +154,13 @@ import {
   INTERVAL_CAP_WIDTH,
   INTERVAL_DASH,
   INTERVAL_WORD,
+  derivesSeries,
   SCATTER_MAX_RADIUS,
   SCATTER_MIN_RADIUS,
   WITHHELD_MARK_SIZE,
   WITHHELD_WORD,
   capitalise,
   derivedSeriesFields,
-  intervalApplies,
   isWithheldRow,
   presentValueOf,
   scatterChannel,
@@ -235,9 +247,10 @@ const lowering = (
   style: ChartLowerStyle | undefined,
 ): Lowering => {
   if (spec.kind === 'Heatmap') return lowerHeatmap(spec, rows);
-  if (spec.yFields.length > 0) return lowerAdmitted(spec, rows, style);
+  const settled = settledSpec(spec);
+  if (!derivesSeries(settled)) return lowerAdmitted(settled, rows, style);
   return loweringWithFields(
-    spec,
+    settled,
     derivedSeriesFields(spec.xField, rows, spec.columns),
     rows,
     style,
@@ -270,18 +283,25 @@ const loweringWithFields = (
     : lowerAdmitted({ ...spec, yFields: [...fields] }, rows, style);
 
 /** Phase 2843 (D86) — an admitted series chart: past the facet cap it is the
- * refusal drawing, never truncated; faceted it is the grid; else one chart. */
+ * refusal drawing, never truncated, as is a chart of shares holding a negative
+ * value (Phase 3126); faceted it is the grid; else one chart. */
 const lowerAdmitted = (
   spec: ChartLowerSpec,
   rows: readonly ChartRow[],
   style: ChartLowerStyle | undefined,
 ): Lowering => {
+  const negatives = negativeShares(spec, rows);
   const field = facetApplies(spec);
-  if (field === undefined) return lowerSeries(spec, rows, style, undefined, layoutClausesOf(spec));
+  if (field === undefined)
+    return negatives > 0
+      ? refused(spec, { code: 'negative-shares', limit: 0, observed: negatives })
+      : lowerSeries(spec, rows, style, undefined, layoutClausesOf(spec));
   const count = facetKeysOf(field, rows).length;
   return count > MAX_FACETS
     ? refused(spec, { code: 'too-many-facets', limit: MAX_FACETS, observed: count })
-    : lowerFaceted(spec, field, rows, style);
+    : negatives > 0
+      ? refused(spec, { code: 'negative-shares', limit: 0, observed: negatives })
+      : lowerFaceted(spec, field, rows, style);
 };
 
 /**
@@ -327,29 +347,67 @@ const seriesData = (
   // missing ones as `undefined` here and every reader below treats them alike;
   // only the placeholder marks and the summary ask which of the two it was.
   const withheld = rows.map((r) => isWithheldRow(spec.withheldField, r));
-  const series: (number | undefined)[][] = spec.yFields.map((yf) =>
-    rows.map((r, i) => (withheld[i] ? undefined : presentValueOf(r, yf))),
+  const plotted = plottedSeries(spec);
+  const normalized = normalizedApplies(spec, plotted);
+  const series: (number | undefined)[][] = plotted.map((s) =>
+    rows.map((r, i) => (withheld[i] ? undefined : presentValueOf(r, s.field))),
   );
   const m = series.length;
 
-  // Stacking applies to Bar + Area only (Phase 637). Values stack as-is by
-  // plain cumulative sum per category — deterministic and total; a negative
-  // value simply lowers the running sum (mixed-sign stacks are a validation
-  // concern, not a lowering one).
-  const stacked = (spec.stacked ?? false) && (spec.kind === 'Bar' || spec.kind === 'Area');
-
-  /** Per-category running sums across the series, INCLUDING the leading 0
-   * baseline: `cumsFor(i)` has length m+1. A missing or withheld value adds
-   * nothing (Phase 2809): the stack is a sum of what is drawn. */
-  const cumsFor = (i: number): number[] => {
-    const out = [0.0];
-    let acc = 0.0;
-    for (let j = 0; j < m; j++) {
-      acc += series[j]![i] ?? 0.0;
-      out.push(acc);
+  // Stacking applies to bars and areas only (Phase 637), and a stack is one
+  // mark's, on one axis, in one group (Phase 3126): series that name no group
+  // share the unnamed one. Values stack as-is by plain cumulative sum per
+  // category — deterministic and total; a negative value simply lowers the
+  // running sum (mixed-sign stacks are a validation concern, not a lowering one).
+  const stacks: number[][] = [];
+  /** The bar slots of a category, in first-appearance order: the series of one
+   * stack share one, and any other bar series has its own. */
+  const slots: number[][] = [];
+  const stackOf = new Map<string, number[]>();
+  plotted.forEach((s, j) => {
+    const key = JSON.stringify([s.kind, s.secondary, s.stackGroup ?? null]);
+    const held = s.stacked ? stackOf.get(key) : undefined;
+    if (held !== undefined) {
+      held.push(j);
+      return;
     }
-    return out;
-  };
+    const members = [j];
+    if (s.stacked) {
+      stackOf.set(key, members);
+      stacks.push(members);
+    }
+    if (s.kind === 'Bar') slots.push(members);
+  });
+
+  /** Where each value is drawn from and to: `0` to the value, or its stack's
+   * running sums either side of it, a share of the stack's total under
+   * `normalized`. `undefined` draws nothing: a value missing or withheld, and a
+   * share of a total of zero. */
+  const spans: (readonly [number, number] | undefined)[][] = series.map((values) =>
+    values.map((v) => (v === undefined ? undefined : ([0.0, v] as const))),
+  );
+  /** The number each value is read out as: itself, or its share. */
+  const shown: (number | undefined)[][] = series.map((values) => [...values]);
+
+  // Per stack and category, the running sums across its series, from 0. A missing
+  // or withheld value adds nothing (Phase 2809): the stack is a sum of what is
+  // drawn. Under `normalized` every sum is taken over the stack's total, so the
+  // last is 1 exactly, and a total of zero has no shares to draw.
+  for (const stack of stacks)
+    for (let i = 0; i < n; i++) {
+      const sums = [0.0];
+      for (const j of stack) sums.push(sums[sums.length - 1]! + (series[j]![i] ?? 0.0));
+      const total = sums[stack.length]!;
+      stack.forEach((j, k) => {
+        const v = series[j]![i];
+        if (v === undefined) return;
+        if (!normalized) spans[j]![i] = [sums[k]!, sums[k + 1]!];
+        else {
+          spans[j]![i] = total > 0.0 ? [sums[k]! / total, sums[k + 1]! / total] : undefined;
+          shown[j]![i] = total > 0.0 ? v / total : undefined;
+        }
+      });
+    }
 
   // Hoisted here (Phase 1490): the annotation slots below are neutralised on the
   // polar arm, so the answer is needed before the value domain rather than after
@@ -369,12 +427,16 @@ const seriesData = (
   // arrive from the wire (the decoder refuses it) and it is refused pre-emit on
   // the authoring path, so this filter is the third gate and not the first: what
   // it buys is that a lowering handed one anyway draws the chart it can rather
-  // than taking the nice-domain, every gridline and every mark to NaN.
+  // than taking the nice-domain, every gridline and every mark to NaN. Phase 3126
+  // — an axis of shares runs from 0 to 1, so an address outside it names no place
+  // on the chart and is dropped with the non-finite ones.
+  const addressable = (v: number): boolean =>
+    Number.isFinite(v) && (!normalized || (v >= 0.0 && v <= 1.0));
   const annotationsDeclared = spec.annotations ?? [];
   const referenceLines: readonly (readonly [number, TextSource | undefined])[] = isPie
     ? []
     : annotationsDeclared.flatMap((a) =>
-        a.kind === 'ReferenceLine' && Number.isFinite(a.value) ? [[a.value, a.label] as const] : [],
+        a.kind === 'ReferenceLine' && addressable(a.value) ? [[a.value, a.label] as const] : [],
       );
 
   // ── Range bands (Phase 1492 — §4l) ─────────────────────────────────────────
@@ -405,7 +467,7 @@ const seriesData = (
    * band is not a smaller claim, it is a different one. */
   const valueBands: readonly (readonly [number, number, number, TextSource | undefined])[] =
     rangeBandsDeclared.flatMap(([i, range, lbl]) =>
-      range.kind === 'ValueRange' && Number.isFinite(range.from) && Number.isFinite(range.to)
+      range.kind === 'ValueRange' && addressable(range.from) && addressable(range.to)
         ? [[i, Math.min(range.from, range.to), Math.max(range.from, range.to), lbl] as const]
         : [],
     );
@@ -417,17 +479,27 @@ const seriesData = (
   // read below on its own terms).
   const readChannel = (field: string): (number | undefined)[] =>
     rows.map((r, i) => (withheld[i] ? undefined : presentValueOf(r, field)));
-  const intervals: (readonly [number, number] | undefined)[] = (() => {
-    if (spec.interval === undefined || !intervalApplies(spec)) return rows.map(() => undefined);
-    const los = readChannel(spec.interval.low);
-    const his = readChannel(spec.interval.high);
+  const intervals: (readonly [number, number] | undefined)[][] = plotted.map((s) => {
+    if (s.interval === undefined) return rows.map(() => undefined);
+    const los = readChannel(s.interval.low);
+    const his = readChannel(s.interval.high);
     return los.map((lo, i) => {
       const hi = his[i];
       return lo !== undefined && hi !== undefined
         ? ([Math.min(lo, hi), Math.max(lo, hi)] as const)
         : undefined;
     });
-  })();
+  });
+  // Phase 3126 — a drawn value's fact id: its fact cell as the text a category is
+  // read as. An empty cell names no fact, and a value with no mark of its own
+  // (missing, withheld, a share of nothing) carries none.
+  const facts: (string | undefined)[][] = plotted.map(({ factField }, j) =>
+    rows.map((r, i) =>
+      factField === undefined || spans[j]![i] === undefined
+        ? undefined
+        : stringOf(r, factField) || undefined,
+    ),
+  );
   const sizeField = scatterChannel(spec, spec.sizeField);
   const sizes: (number | undefined)[] =
     sizeField === undefined
@@ -448,10 +520,17 @@ const seriesData = (
         )
       : [];
 
+  /** What the series of one axis are drawn across: both ends of every value, and —
+   * Phase 2654 — of every interval, on the rule the annotations below state. */
+  const drawnOn = (secondary: boolean): number[] =>
+    plotted.flatMap((s, j) =>
+      s.secondary === secondary
+        ? [...spans[j]!, ...intervals[j]!].flatMap((ends) => (ends === undefined ? [] : [...ends]))
+        : [],
+    );
+
   const allValuesRaw = [
-    ...(stacked
-      ? Array.from({ length: n }, (_, i) => cumsFor(i)).flat()
-      : series.flat().filter((v): v is number => v !== undefined)),
+    ...drawnOn(false),
     // §4l rule 3 — AN ADDRESS PARTICIPATES IN THE DOMAIN IT ADDRESSES, on the
     // same terms the series data does, and BEFORE the axis is nice-d. A
     // threshold above every bar is still drawn, and the axis says so; clamping
@@ -462,11 +541,13 @@ const seriesData = (
     // rule. Clipping it at the data's own maximum would draw a band that ends
     // where the author did not end it.
     ...valueBands.flatMap(([, lo, hi]) => [lo, hi]),
-    // Phase 2654 — an interval's ends join the domain on the same rule.
-    ...intervals.flatMap((iv) => (iv !== undefined ? [iv[0], iv[1]] : [])),
   ];
   const values = allValuesRaw.length > 0 ? allValuesRaw : [0.0];
   const [dataMin, dataMax] = extentOf(values);
+  // The right axis spans its own series alone: an annotation addresses the left.
+  const rightExtent = plotted.some((s) => s.secondary)
+    ? extentOf([0.0, ...drawnOn(true)])
+    : undefined;
   return {
     rows,
     axisUnitMode,
@@ -476,8 +557,12 @@ const seriesData = (
     withheld,
     series,
     m,
-    stacked,
-    cumsFor,
+    plotted,
+    normalized,
+    slots,
+    spans,
+    shown,
+    facts,
     isPie,
     annotationsDeclared,
     referenceLines,
@@ -491,30 +576,72 @@ const seriesData = (
     referenceLinesX,
     dataMin,
     dataMax,
+    rightExtent,
   };
 };
 export type SeriesData = ReturnType<typeof seriesData>;
 
+type Domain = ReturnType<typeof niceDomain>;
+
+/** Phase 3126 (D90) — two axes on one set of gridlines. Each keeps its own nice
+ * step, and both take the larger count of steps above zero and the larger count
+ * below it, so zero is at one height and every tick of either is level with a
+ * tick of the other. The ticks are whole steps, unrounded: a rate's step is often
+ * finer than the two decimals `niceDomain` rounds its own to. */
+const levelledDomains = (left: Domain, right: Domain): readonly [Domain, Domain] => {
+  const steps = (end: number, step: number): number => Math.round(end / step);
+  const below = Math.max(steps(-left.niceLo, left.step), steps(-right.niceLo, right.step));
+  const above = Math.max(steps(left.niceHi, left.step), steps(right.niceHi, right.step));
+  const levelled = ({ step }: Domain): Domain => ({
+    niceLo: -below * step,
+    niceHi: above * step,
+    step,
+    ticks: Array.from({ length: below + above + 1 }, (_, i) => (i - below) * step),
+  });
+  return [levelled(left), levelled(right)];
+};
+
 // Stage 2 (`valueAxis`) — the nice value domain, its ticks, the display unit and
-// the tick text and tooltips that format a value.
+// the tick text and tooltips that format a value; and the same again for the right
+// axis, where a series is read against one.
 const valueAxis = (spec: ChartLowerSpec, data: SeriesData) => {
-  const { axisUnitMode, minUnitExponent, dataMin, dataMax } = data;
+  const { normalized, dataMin, dataMax, rightExtent } = data;
   // Bars + lines share a zero-anchored domain — deterministic + honest for
   // bars. Stacked domains come from the cumulative partial sums, so the axis
-  // covers the stack totals, never a single series' range.
-  const {
-    niceLo,
-    niceHi,
-    step: yStep,
-    ticks,
-  } = niceDomain(Math.min(0.0, dataMin), Math.max(0.0, dataMax));
+  // covers the stack totals, never a single series' range. An axis of shares is 0
+  // to 1 whatever was drawn on it.
+  const nice = (lo: number, hi: number): Domain => niceDomain(Math.min(0.0, lo), Math.max(0.0, hi));
+  const domain = normalized ? nice(0.0, 1.0) : nice(dataMin, dataMax);
+  const format: Format | undefined = normalized ? { kind: 'Percent' } : spec.valueFormat;
+  if (rightExtent === undefined)
+    return { ...axisOver(data, format, normalized, domain), right: undefined };
+  const [left, right] = levelledDomains(domain, nice(...rightExtent));
+  return {
+    ...axisOver(
+      data,
+      format,
+      normalized,
+      // No tick, and so no gridline, stands for a share that cannot be.
+      normalized ? { ...left, ticks: left.ticks.filter((t) => t >= 0.0 && t <= 1.0) } : left,
+    ),
+    right: axisOver(data, spec.y2Format, false, right),
+  };
+};
+export type ValueAxis = ReturnType<typeof valueAxis>;
 
+/** One value axis over a settled domain, writing through `valueFormat`. With
+ * `shares` it measures them, and a readout gives one to a tenth of a percent. */
+const axisOver = (
+  { axisUnitMode, minUnitExponent }: Pick<SeriesData, 'axisUnitMode' | 'minUnitExponent'>,
+  valueFormat: Format | undefined,
+  shares: boolean,
+  { niceLo, niceHi, step: yStep, ticks }: Domain,
+) => {
   // ── Value-axis number formatting (Phase 876) ──
-  // The declared meaning (`spec.valueFormat`) chooses the arms; the style
+  // The declared meaning (`valueFormat`) chooses the arms; the style
   // chooses whether a large magnitude is stated once as a display unit; the
   // tick STEP chooses the precision. The unit is resolved from the PRINTED
   // magnitude, so a `Percent` axis is measured after its x100.
-  const valueFormat = spec.valueFormat;
   const yDisplayUnit = resolveDisplayUnit(
     axisUnitMode,
     minUnitExponent,
@@ -540,13 +667,17 @@ const valueAxis = (spec: ChartLowerSpec, data: SeriesData) => {
   // Passing `v` as the step is what selects the datum's own precision:
   // `formatValue` derives decimals from the step when no explicit precision is
   // declared, so step = value gives the fewest decimals that reproduce it.
-  const tipValueText = (v: number): string => formatValue(valueFormat, 1.0, false, v, v);
+  //
+  // Phase 3126 — a SHARE is a quotient, with no precision of its own to give, so
+  // its readout states one: a tenth of a percent.
+  const tipFormat: Format | undefined = shares ? { kind: 'Percent', decimals: 1 } : valueFormat;
+  const tipValueText = (v: number): string => formatValue(tipFormat, 1.0, false, v, v);
 
   /** The readout for a PER-DATUM mark (bar, stack segment, wedge, scatter
    * point): "Series · Category · value". Both leading parts are untrusted
    * strings straight off the data feed — the renderer's XML escape is what
-   * makes that safe. The series name is the FIELD name, matching the legend
-   * and `markId` rather than the capitalised axis title. */
+   * makes that safe. The series name is the one the LEGEND gives it
+   * (`PlottedSeries.words`), not the capitalised axis title. */
   const datumTip = (
     seriesField: string,
     categoryKey: string,
@@ -603,7 +734,6 @@ const valueAxis = (spec: ChartLowerSpec, data: SeriesData) => {
     intervalTip,
   };
 };
-export type ValueAxis = ReturnType<typeof valueAxis>;
 
 // Stage 3 (`categoryAxis`) — scatter and temporal detection, the x annotation
 // positions, and the continuous x domain with its ticks.
@@ -807,8 +937,8 @@ const frame = (
   xAxis: CategoryAxis,
   canvas: Canvas = DEFAULT_CANVAS,
 ) => {
-  const { series, m, isPie } = data;
-  const { ticks, yTickText } = vAxis;
+  const { plotted, normalized, series, m, isPie } = data;
+  const { ticks, yTickText, right } = vAxis;
   const { isTemporal } = xAxis;
   const tickSize = TICK_FONT_SIZE;
   const titleSize = canvas.titleSize;
@@ -860,8 +990,20 @@ const frame = (
     isTemporal && spec.xTitle === undefined ? undefined : axisTitleOf(spec.xTitle, spec.xField);
   // The y fallback is the capitalised FIRST y-field — the honest answer to
   // "what is on this axis", where the retired `"Value"` literal named neither
-  // the measure nor its unit.
-  const yTitle = axisTitleOf(spec.yTitle, spec.yFields[0] ?? '');
+  // the measure nor its unit. Phase 3126: the first series read against that axis,
+  // by its label where it has one; and on an axis of shares, which measures no
+  // series, what it does measure.
+  const titleOn = (
+    secondary: boolean,
+    declared: TextSource | undefined,
+  ): TextSource | undefined => {
+    const first = plotted.find((s) => s.secondary === secondary);
+    return first === undefined ? declared : axisTitleOf(declared ?? first.label, first.field);
+  };
+  const yTitle = normalized
+    ? axisTitleOf(spec.yTitle, 'Share of total')
+    : titleOn(false, spec.yTitle);
+  const y2Title = right !== undefined ? titleOn(true, spec.y2Title) : undefined;
 
   // ── Top margin ──
   // A subtitle takes one line under the title, and everything below it in the
@@ -881,18 +1023,41 @@ const frame = (
   // it) is reserved: the title is rotated, so its LENGTH runs vertically and is
   // bounded against the plot height further down, which is what keeps this
   // acyclic.
-  const yTitleBand = yTitle !== undefined ? lineHeight + AXIS_LABEL_PADDING : 0.0;
-  const tickTextBudget = Math.max(
-    0.0,
-    leftCeiling - TICK_LABEL_GAP - AXIS_LABEL_PADDING - yTitleBand,
-  );
-  const yTickLabelText = (v: number): string =>
-    truncateToWidth(tickSize, tickTextBudget, yTickText(v));
+  const titleBandOf = (title: TextSource | undefined): number =>
+    title !== undefined ? lineHeight + AXIS_LABEL_PADDING : 0.0;
+  const yTitleBand = titleBandOf(yTitle);
+  const boundedTickText = (
+    titleBand: number,
+    tickText: (v: number) => string,
+  ): ((v: number) => string) => {
+    const budget = Math.max(0.0, leftCeiling - TICK_LABEL_GAP - AXIS_LABEL_PADDING - titleBand);
+    return (v) => truncateToWidth(tickSize, budget, tickText(v));
+  };
+  const yTickLabelText = boundedTickText(yTitleBand, yTickText);
   const requiredLeft =
     TICK_LABEL_GAP + widestOf(ticks.map(yTickLabelText)) + AXIS_LABEL_PADDING + yTitleBand;
   const marginLeft = r2(Math.max(MARGIN_LEFT, Math.min(leftCeiling, requiredLeft)));
 
   const PLOT_X0 = marginLeft;
+
+  // ── The right axis's band (Phase 3126, D90) ──
+  // The left margin's own rule turned: the ticks clear the spine and the outer
+  // edge by the same constants, the title takes one line outboard of them, and
+  // the same ceiling truncates a column that would eat the plot.
+  const y2TitleBand = titleBandOf(y2Title);
+  const y2TickLabelText = boundedTickText(y2TitleBand, right?.yTickText ?? (() => ''));
+  const y2Band =
+    right === undefined
+      ? 0.0
+      : r2(
+          Math.min(
+            leftCeiling,
+            TICK_LABEL_GAP +
+              widestOf(right.ticks.map(y2TickLabelText)) +
+              AXIS_LABEL_PADDING +
+              y2TitleBand,
+          ),
+        );
 
   // ── Legend placement (Phase 880; BAND overflow fallback 2026-08-18) ──
   //
@@ -931,6 +1096,9 @@ const frame = (
     marginTop,
     yTickLabelText,
     PLOT_X0,
+    y2Title,
+    y2TickLabelText,
+    y2Band,
     pieValues,
     pieRefused,
     pieFractions,
@@ -940,8 +1108,8 @@ export type Frame = ReturnType<typeof frame>;
 
 // Stage 5 (`legendLayout`) — the legend's entries, placement and measured band.
 const legendLayout = (spec: ChartLowerSpec, data: SeriesData, frm: Frame) => {
-  const { categories, withheld, m, isPie } = data;
-  const { canvas, tickSize, lineHeight, widestOf, PLOT_X0, pieValues, pieFractions } = frm;
+  const { categories, withheld, plotted, isPie } = data;
+  const { canvas, tickSize, lineHeight, widestOf, PLOT_X0, y2Band, pieValues, pieFractions } = frm;
   // The legend's rows in draw order — `[colour, label]`. TWO sources, ONE shape:
   // the cartesian arms legend their SERIES and only when there is more than one
   // (with a single series the title already names it — the pre-880 rule), while
@@ -952,6 +1120,14 @@ const legendLayout = (spec: ChartLowerSpec, data: SeriesData, frm: Frame) => {
   // entry would be the zero the gap rule removes), and a WITHHELD one has the
   // entry `name (withheld)`, whose outlined swatch IS the datum's placeholder.
   // Each entry carries its swatch's paint beside its colour and label.
+  //
+  // Phase 3126 — a series is legended when there is another beside it, or when its
+  // name must say a role or an axis. Where the chart draws more than one kind of
+  // mark, or a role a line shows by its stroke, a line's swatch is a line.
+  const lineSwatches =
+    !isPie &&
+    (new Set(plotted.map((s) => s.kind)).size > 1 || plotted.some((s) => s.role !== 'Actual'));
+  const lineSwatch = (j: number): boolean => lineSwatches && plotted[j]!.kind === 'Line';
   type LegendRow = readonly [string, string, DrawStyle];
   const legendRows: LegendRow[] = isPie
     ? pieFractions.flatMap((f, i): LegendRow[] =>
@@ -961,9 +1137,9 @@ const legendLayout = (spec: ChartLowerSpec, data: SeriesData, frm: Frame) => {
                 colourFor(i),
                 `${categories[i]!} (${WITHHELD_WORD})`,
                 withheldTip(
-                  spec.yFields[0]!,
+                  plotted[0]!.words,
                   categories[i]!,
-                  withMark(spec.yFields[0]!, categories[i]!, withheldStyle()),
+                  withMark(plotted[0]!.field, categories[i]!, withheldStyle()),
                 ),
               ] as const,
             ]
@@ -979,8 +1155,15 @@ const legendLayout = (spec: ChartLowerSpec, data: SeriesData, frm: Frame) => {
                 ] as const,
               ],
       )
-    : m > 1
-      ? spec.yFields.map((yf, j) => [colourFor(j), yf, styleFill(colourFor(j))] as const)
+    : plotted.length > 1 || plotted.some((s) => s.qualifier !== '')
+      ? plotted.map(
+          (s, j) =>
+            [
+              colourFor(j),
+              s.words,
+              lineSwatch(j) ? lineStyle(s, colourFor(j)) : fillStyle(s, colourFor(j)),
+            ] as const,
+        )
       : [];
   const legendEntries: (readonly [string, string])[] = legendRows.map(([c, t]) => [c, t] as const);
 
@@ -992,10 +1175,7 @@ const legendLayout = (spec: ChartLowerSpec, data: SeriesData, frm: Frame) => {
     legendEntries.length === 0 ? 'None' : (spec.legendPosition ?? LEGEND_POSITION);
 
   /** A BAND entry's PITCH: the swatch's label offset, the label's own natural
-   * width, and the gap before the next entry. Read by the overflow predicate AND
-   * by the band emitter far below — one expression, so the rule can never decide
-   * against geometry the drawing does not use. The name is the untruncated one,
-   * because a band never truncates. */
+   * width, and the gap before the next entry. */
   const bandEntryWidth = (t: string): number =>
     LEGEND_LABEL_OFFSET_X + textWidth(tickSize, t) + LEGEND_ENTRY_GAP;
 
@@ -1005,7 +1185,21 @@ const legendLayout = (spec: ChartLowerSpec, data: SeriesData, frm: Frame) => {
    * by construction. So the term is not circular, and it is the PLOT's width
    * rather than canvas-minus-declared-margins: the band packs from `PLOT_X0`, the
    * AUTOSIZED left margin, not from `MARGIN_LEFT`. */
-  const bandAvailableW = canvas.width - MARGIN_RIGHT - PLOT_X0;
+  const bandAvailableW = canvas.width - Math.max(MARGIN_RIGHT, y2Band) - PLOT_X0;
+
+  /** A name cut to `budget`. Phase 3126 — it is the NAME that is cut: what follows
+   * it says which axis or role the colour stands for, and nothing else in the
+   * legend does. */
+  const boundedName = (budget: number, j: number, t: string): string => {
+    const qualifier = isPie ? '' : plotted[j]!.qualifier;
+    return qualifier === '' || textWidth(tickSize, t) <= budget
+      ? truncateToWidth(tickSize, budget, t)
+      : truncateToWidth(
+          tickSize,
+          Math.max(0.0, budget - textWidth(tickSize, qualifier)),
+          t.slice(0, t.length - qualifier.length),
+        ) + qualifier;
+  };
 
   /** **The BAND overflow rule (operator decision, 2026-08-18).** An explicit
    * `Top` or `Bottom` legend whose entries do not pack into one band row FALLS
@@ -1025,9 +1219,32 @@ const legendLayout = (spec: ChartLowerSpec, data: SeriesData, frm: Frame) => {
    * The comparison INCLUDES the last entry's trailing `LEGEND_ENTRY_GAP`, exactly
    * as the emitter computes it — that gap is the clearance to the right margin.
    * Strict `>`, so an exact fit stays a band. And the fallback is UNIFORM: the
-   * whole legend moves, never a split across two edges. */
+   * whole legend moves, never a split across two edges.
+   *
+   * Phase 3126 — a legend whose names say a role or an axis wraps before it falls
+   * back: such names are long, and the column they would need takes the room a
+   * right axis has already taken from the plot. The entries fill each row in turn,
+   * up to `LEGEND_BAND_MAX_ROWS`; a name longer than a row is cut to it. */
+  const wraps = !isPie && plotted.some((s) => s.qualifier !== '');
+  const bandNames = legendEntries.map(([, t], j) =>
+    wraps ? boundedName(bandAvailableW - LEGEND_LABEL_OFFSET_X, j, t) : t,
+  );
+  /** Each entry's row and x in a band. */
+  const bandPlaces: (readonly [number, number])[] = [];
+  let bandRow = 0;
+  let bandX = 0.0;
+  for (const t of bandNames) {
+    const w = bandEntryWidth(t);
+    if (wraps && bandX > 0.0 && bandX + w > bandAvailableW) {
+      bandRow++;
+      bandX = 0.0;
+    }
+    bandPlaces.push([bandRow, PLOT_X0 + bandX]);
+    bandX += w;
+  }
+  const bandWraps = wraps && bandRow < LEGEND_BAND_MAX_ROWS;
   const bandOverflow = ((): readonly [number, number] | undefined => {
-    if (requestedPos !== 'Top' && requestedPos !== 'Bottom') return undefined;
+    if ((requestedPos !== 'Top' && requestedPos !== 'Bottom') || bandWraps) return undefined;
     const packed = legendEntries.reduce((acc, [, t]) => acc + bandEntryWidth(t), 0.0);
     return packed > bandAvailableW ? [packed, bandAvailableW] : undefined;
   })();
@@ -1044,9 +1261,12 @@ const legendLayout = (spec: ChartLowerSpec, data: SeriesData, frm: Frame) => {
     0.0,
     LEGEND_COLUMN_MAX_SHARE * canvas.width - LEGEND_LABEL_OFFSET_X - LEGEND_COLUMN_GAP,
   );
-  const legendTexts = legendEntries.map(([, t]) =>
-    legendPos === 'Right' ? truncateToWidth(tickSize, legendNameBudget, t) : t,
-  );
+  const legendTexts =
+    legendPos === 'Right'
+      ? legendEntries.map(([, t], j) => boundedName(legendNameBudget, j, t))
+      : bandNames;
+  /** The height of a band's rows past the first. */
+  const bandRowsH = LEGEND_ROW_PITCH_Y * bandRow;
   const legendColumnW =
     legendPos === 'Right'
       ? r2(LEGEND_COLUMN_GAP + LEGEND_LABEL_OFFSET_X + widestOf(legendTexts))
@@ -1054,11 +1274,21 @@ const legendLayout = (spec: ChartLowerSpec, data: SeriesData, frm: Frame) => {
   // The `Bottom` band's height — one line plus its padding, reserved BELOW
   // everything the bottom margin's autosize already accounts for, so the two
   // never contend. The exact mirror of `subtitleBand` at the top.
-  const legendBandH = legendPos === 'Bottom' ? r2(lineHeight + AXIS_LABEL_PADDING) : 0.0;
+  const legendBandH =
+    legendPos === 'Bottom' ? r2(lineHeight + AXIS_LABEL_PADDING + bandRowsH) : 0.0;
+  /** Phase 3126 — the entries drawn as a label whose text is not known here (a
+   * bound or a translated one): drawn as authored, measured by the column's name. */
+  const legendLabels = legendTexts.map((text, j): TextSource => {
+    const authored = isPie || plotted[j]!.qualifier !== '' ? undefined : plotted[j]!.label;
+    return authored === undefined || authored.kind === 'Literal' ? literal(text) : authored;
+  });
   return {
     legendRows,
     legendEntries,
-    bandEntryWidth,
+    legendLabels,
+    lineSwatch: (j: number): boolean => !isPie && lineSwatch(j),
+    bandPlaces,
+    legendTopRowsH: legendPos === 'Top' ? bandRowsH : 0.0,
     bandOverflow,
     legendPos,
     legendTexts,
@@ -1079,15 +1309,21 @@ const plotArea = (
   legendBox: LegendLayout,
 ) => {
   const { categories, n } = data;
-  const { niceLo, niceHi } = vAxis;
+  const { niceLo, niceHi, right } = vAxis;
   const { isScatter, isTemporal, xNiceLo, xNiceHi, xTicks, xTickText } = xAxis;
-  const { canvas, tickSize, lineHeight, widestOf, marginTop, PLOT_X0 } = frm;
-  const { legendColumnW, legendBandH } = legendBox;
+  const { canvas, tickSize, lineHeight, widestOf, marginTop, PLOT_X0, y2Band } = frm;
+  const { legendPos, legendColumnW, legendBandH, legendTopRowsH } = legendBox;
   // Phase 880 — a `Right` legend takes its column off the PLOT, not off the
   // right margin: the margin stays the clearance between the legend's widest
   // label and the canvas edge, exactly as it was the clearance to the plot
   // before. Every other placement leaves `legendColumnW = 0`.
-  const PLOT_X1 = canvas.width - MARGIN_RIGHT - legendColumnW;
+  //
+  // Phase 3126 — a right axis's band sits between the plot and that column, or,
+  // with no column, takes the place of the margin it is wider than.
+  const PLOT_X1 =
+    legendPos === 'Right'
+      ? canvas.width - MARGIN_RIGHT - y2Band - legendColumnW
+      : canvas.width - Math.max(MARGIN_RIGHT, y2Band);
   const PLOT_W = PLOT_X1 - PLOT_X0;
 
   const bandW = n > 0 ? PLOT_W / n : PLOT_W;
@@ -1207,11 +1443,17 @@ const plotArea = (
     legendBandH + Math.max(MARGIN_BOTTOM, Math.min(bottomCeiling, requiredBottom)),
   );
 
-  const PLOT_Y0 = marginTop;
+  const PLOT_Y0 = r2(marginTop + legendTopRowsH);
   const PLOT_Y1 = canvas.height - marginBottom;
   const PLOT_H = PLOT_Y1 - PLOT_Y0;
 
-  const yScale = (v: number): number => r2(PLOT_Y1 - ((v - niceLo) / (niceHi - niceLo)) * PLOT_H);
+  const scaleOver =
+    (lo: number, hi: number) =>
+    (v: number): number =>
+      r2(PLOT_Y1 - ((v - lo) / (hi - lo)) * PLOT_H);
+  const yScale = scaleOver(niceLo, niceHi);
+  /** Phase 3126 — the right axis's scale; the left's own with no right axis. */
+  const y2Scale = right === undefined ? yScale : scaleOver(right.niceLo, right.niceHi);
 
   /** The x-scale before rounding. Split out by Phase 882 so the bar arms can
    * derive an UNROUNDED slot origin from it: rounding a centre and then
@@ -1232,6 +1474,7 @@ const plotArea = (
     PLOT_Y1,
     PLOT_H,
     yScale,
+    y2Scale,
     xScaleRaw,
     xScale,
   };
@@ -1250,10 +1493,10 @@ const axisChrome = (
   plot: PlotArea,
 ) => {
   const { n } = data;
-  const { niceLo, niceHi, ticks, yDisplayUnit } = vAxis;
+  const { niceLo, niceHi, ticks, yDisplayUnit, right } = vAxis;
   const { isScatter, isTemporal, isContinuousX, xTicks, xTickText } = xAxis;
-  const { canvas, tickSize, xTitle, yTitle, yTickLabelText, PLOT_X0 } = frm;
-  const { legendBandH } = legendBox;
+  const { canvas, tickSize, xTitle, yTitle, y2Title, y2Band, yTickLabelText, PLOT_X0 } = frm;
+  const { legendPos, legendBandH } = legendBox;
   const {
     PLOT_X1,
     PLOT_W,
@@ -1265,6 +1508,7 @@ const axisChrome = (
     PLOT_Y1,
     PLOT_H,
     yScale,
+    y2Scale,
     xScale,
   } = plot;
   // ── Chrome (assembled in painter's order below) ──
@@ -1289,10 +1533,17 @@ const axisChrome = (
     ? xTicks.map((t) => line(xScale(t), r2(PLOT_Y0), xScale(t), r2(PLOT_Y1), gridStyle))
     : [];
 
+  // Phase 3126 (D90) — the right axis has a spine, ticks, labels and a title of its
+  // own, and no gridline: a reader traces every mark on the left axis's, and the
+  // two sets of ticks are level (`levelledDomains`).
   const axes: Shape[] = [
     line(r2(PLOT_X0), r2(PLOT_Y0), r2(PLOT_X0), r2(PLOT_Y1), axisStyle),
     line(r2(PLOT_X0), r2(PLOT_Y1), r2(PLOT_X1), r2(PLOT_Y1), axisStyle),
+    ...(right !== undefined
+      ? [line(r2(PLOT_X1), r2(PLOT_Y0), r2(PLOT_X1), r2(PLOT_Y1), axisStyle)]
+      : []),
   ];
+  const rightTicks = right?.ticks ?? [];
 
   // Zero baseline (Phase 875) — only when the domain CROSSES zero, where the
   // sign of a value is a reading of the chart and the zero line is what the
@@ -1331,20 +1582,33 @@ const axisChrome = (
       : n === 0
         ? []
         : Array.from({ length: n + 1 }, (_, i) => xAt(boundaryX(i)));
-    return [...yMarks, ...xMarks];
+    const y2Marks = rightTicks.map((t) =>
+      line(r2(PLOT_X1), y2Scale(t), r2(PLOT_X1 + TICK_MARK_LENGTH), y2Scale(t), axisStyle),
+    );
+    return [...yMarks, ...xMarks, ...y2Marks];
   })();
 
   // y-axis tick labels — right-anchored (End) in the left margin. The text is
   // the margin-bounded one (Phase 879): whatever the margin was sized for is
   // exactly what gets drawn.
-  const yTickLabels: Shape[] = ticks.map((t) =>
-    label(
-      r2(PLOT_X0 - TICK_LABEL_GAP),
-      r2(yScale(t) + 4.0),
-      literal(yTickLabelText(t)),
-      textStyle(LABEL_OPACITY, 'End', tickSize, 'Normal'),
+  const yTickLabels: Shape[] = [
+    ...ticks.map((t) =>
+      label(
+        r2(PLOT_X0 - TICK_LABEL_GAP),
+        r2(yScale(t) + 4.0),
+        literal(yTickLabelText(t)),
+        textStyle(LABEL_OPACITY, 'End', tickSize, 'Normal'),
+      ),
     ),
-  );
+    ...rightTicks.map((t) =>
+      label(
+        r2(PLOT_X1 + TICK_LABEL_GAP),
+        r2(y2Scale(t) + 4.0),
+        literal(frm.y2TickLabelText(t)),
+        textStyle(LABEL_OPACITY, 'Start', tickSize, 'Normal'),
+      ),
+    ),
+  ];
 
   // x-axis labels — band arms label each category under its band centre;
   // Scatter labels its numeric x-ticks along the linear axis (Phase 636).
@@ -1467,6 +1731,33 @@ const axisChrome = (
       ),
     );
   }
+  // Phase 3126 — the right axis's title and unit mirror the left's about the plot:
+  // the title turned the other way, so its glyphs stand towards the canvas edge as
+  // the left's do, and the unit ending where the left's begins. A subtitle does not
+  // suppress THIS unit: it states the chart's one unit, and a chart with a right
+  // axis has two.
+  const outerX = legendPos === 'Right' ? PLOT_X1 + y2Band : canvas.width;
+  if (y2Title !== undefined)
+    axisTitles.push(
+      label(
+        r2(outerX - Y_AXIS_TITLE_OFFSET_X),
+        r2((PLOT_Y0 + PLOT_Y1) / 2.0),
+        boundText(tickSize, PLOT_H, y2Title),
+        {
+          ...textStyle(undefined, 'Middle', tickSize, 'Normal'),
+          rotation: r2(Y_AXIS_TITLE_DEGREES),
+        },
+      ),
+    );
+  if (right !== undefined && right.yDisplayUnit.label !== '')
+    axisTitles.push(
+      label(
+        r2(outerX - 8.0),
+        r2(PLOT_Y0 - 12.0),
+        literal(right.yDisplayUnit.label),
+        textStyle(undefined, 'End', tickSize, 'Normal'),
+      ),
+    );
   return {
     gridlines,
     xGridlines,
@@ -1497,14 +1788,17 @@ const seriesMarks = (
     withheld,
     series,
     m,
-    stacked,
-    cumsFor,
+    plotted,
+    slots,
+    spans,
+    shown,
+    facts,
     intervals,
     sizeField,
     sizes,
     pathKeys,
   } = data;
-  const { datumTip, seriesTip, datumTipWith, intervalTip } = vAxis;
+  const { datumTip, seriesTip, datumTipWith } = vAxis;
   const { isTemporal, xValues } = xAxis;
   const { PLOT_X0 } = frm;
   const { bandW, centreX, yScale, xScaleRaw, xScale } = plot;
@@ -1535,25 +1829,21 @@ const seriesMarks = (
 
   // ── Bar geometry ──
   //
-  // Hoisted out of the two Bar arms (Phase 881) because the cap labels have to
-  // land on the SAME caps the rectangles draw: one expression per quantity, so a
-  // label and its bar cannot disagree about where the bar is. The arithmetic is
-  // character-for-character what the arms computed inline before, which is why
-  // every golden is unmoved.
+  // Stated once (Phase 881) because the cap labels have to land on the SAME caps
+  // the rectangles draw: one expression per quantity, so a label and its bar cannot
+  // disagree about where the bar is. A category's bars stand in SLOTS (Phase 3126,
+  // `SeriesData.slots`), the group's width split between them; a chart whose only
+  // slot is a stack has no group to split.
   const barGroupW = bandW * 0.7;
-  const stackedBarW = r2(Math.min(barGroupW * 0.9, BAR_MAX_THICKNESS));
-  const stackedBarX = (i: number): number => r2(slotOriginX(i) + (bandW - stackedBarW) / 2.0);
-  const groupedSubW = m > 0 ? barGroupW / m : barGroupW;
-  const groupedBarW = r2(Math.min(groupedSubW * 0.9, BAR_MAX_THICKNESS));
+  const oneStack = slots.length === 1 && plotted[slots[0]![0]!]!.stacked;
+  const slotSubW = slots.length > 0 ? barGroupW / slots.length : barGroupW;
+  const slotW = r2(Math.min(slotSubW * 0.9, BAR_MAX_THICKNESS));
   // Centre the (possibly capped) bar in its own sub-slot, so a cap takes air off
   // BOTH sides and the group stays symmetric about the band centre.
-  const groupedBarX = (i: number, j: number): number =>
-    r2(
-      slotOriginX(i) +
-        (bandW - barGroupW) / 2.0 +
-        j * groupedSubW +
-        (groupedSubW - groupedBarW) / 2.0,
-    );
+  const slotX = (i: number, slot: number): number =>
+    oneStack
+      ? r2(slotOriginX(i) + (bandW - slotW) / 2.0)
+      : r2(slotOriginX(i) + (bandW - barGroupW) / 2.0 + slot * slotSubW + (slotSubW - slotW) / 2.0);
 
   // ── The WITHHELD placeholder (Phase 2809, D38) ──────────────────────────────
   //
@@ -1563,17 +1853,28 @@ const seriesMarks = (
   // square per series side by side on the point arms. It carries the datum's OWN
   // mark identity, so a click on it resolves the withheld row.
   const zeroY = yScale(0.0);
-  const withheldMark = (x: number, w: number, seriesField: string, categoryKey: string): Shape =>
+  const withheldMark = (
+    x: number,
+    y: number,
+    w: number,
+    s: PlottedSeries,
+    categoryKey: string,
+  ): Shape =>
     rectangle(
       r2(x),
-      r2(zeroY - WITHHELD_MARK_SIZE / 2.0),
+      r2(y - WITHHELD_MARK_SIZE / 2.0),
       r2(w),
       WITHHELD_MARK_SIZE,
       undefined,
-      withheldTip(seriesField, categoryKey, withMark(seriesField, categoryKey, withheldStyle())),
+      withheldTip(s.words, categoryKey, withMark(s.field, categoryKey, withheldStyle())),
     );
+  /** The series with no bar slot, whose placeholders stand at the point. */
+  const pointSeries = plotted.filter((s) => s.kind !== 'Bar');
+  // Phase 3126 — beside bars, whose own placeholders are on the zero line, the
+  // point placeholders stand one square above it, so neither hides the other.
+  const stripY = slots.length === 0 ? zeroY : zeroY - WITHHELD_MARK_SIZE - STACK_SEGMENT_GAP;
   /** The point arms' placeholders, after their series (painter's order): one
-   * square per series, side by side and centred on the datum's x. */
+   * square per such series, side by side and centred on the datum's x. */
   const pushWithheldStrips = (
     centreOf: (i: number) => number | undefined,
     keyOf: (i: number) => string,
@@ -1582,240 +1883,197 @@ const seriesMarks = (
       if (!withheld[i]) continue;
       const cx = centreOf(i);
       if (cx === undefined) continue;
-      for (let j = 0; j < m; j++)
+      pointSeries.forEach((s, j) =>
         seriesShapes.push(
           withheldMark(
-            cx - (m * WITHHELD_MARK_SIZE) / 2.0 + j * WITHHELD_MARK_SIZE,
+            cx - (pointSeries.length * WITHHELD_MARK_SIZE) / 2.0 + j * WITHHELD_MARK_SIZE,
+            stripY,
             WITHHELD_MARK_SIZE,
-            spec.yFields[j]!,
+            s,
             keyOf(i),
-          ),
-        );
-    }
-  };
-
-  // ── The interval (Phase 2654, D39) ──
-  //
-  // An ERROR BAR on the per-datum arms (Bar, Scatter): a stem from the low end to
-  // the high end and a cap at each, in the axis ink, after the mark it qualifies.
-  // A BAND on the series arms (Line, Area): one translucent polygon per run of
-  // present intervals, in the series colour, BEHIND the series.
-  const intervalInk = styleStrokeInk(AXIS_OPACITY, REFERENCE_STROKE_WIDTH);
-  const pushErrorBar = (cx: number, i: number): void => {
-    const iv = intervals[i];
-    if (iv === undefined) return;
-    const [lo, hi] = iv;
-    const x = r2(cx);
-    const yLo = yScale(lo);
-    const yHi = yScale(hi);
-    const half = INTERVAL_CAP_WIDTH / 2.0;
-    const ink = intervalTip(spec.yFields[0]!, categories[i]!, lo, hi, intervalInk);
-    seriesShapes.push(
-      line(x, yHi, x, yLo, ink),
-      line(r2(cx - half), yLo, r2(cx + half), yLo, ink),
-      line(r2(cx - half), yHi, r2(cx + half), yHi, ink),
-    );
-  };
-  const pushIntervalBands = (): void => {
-    if (m !== 1 || n === 0) return;
-    const yf = spec.yFields[0]!;
-    for (const [first, last] of presentRuns(n, (i) => intervals[i] !== undefined)) {
-      const upper: DrawPoint[] = [];
-      for (let i = first; i <= last; i++)
-        upper.push({ x: xCentre(i), y: yScale(intervals[i]![1]) });
-      const lowerBoundary: DrawPoint[] = [];
-      for (let i = last; i >= first; i--)
-        lowerBoundary.push({ x: xCentre(i), y: yScale(intervals[i]![0]) });
-      seriesShapes.push(
-        polygon(
-          [...upper, ...lowerBoundary],
-          withTip(
-            `${yf}${TIP_SEPARATOR}${INTERVAL_WORD}`,
-            styleFillOpacity(colourFor(0), INTERVAL_BAND_OPACITY),
           ),
         ),
       );
     }
   };
 
+  /** Phase 3126 — the scale and the readouts of the axis a series is read against. */
+  const scaleOf = (j: number): ((v: number) => number) =>
+    plotted[j]!.secondary ? plot.y2Scale : yScale;
+  const axisOf = (j: number): Pick<ValueAxis, 'datumTip' | 'intervalTip'> =>
+    plotted[j]!.secondary && vAxis.right !== undefined ? vAxis.right : vAxis;
+
+  // ── The interval (Phase 2654, D39) ──
+  //
+  // An ERROR BAR on the per-datum marks (Bar, Scatter): a stem from the low end to
+  // the high end and a cap at each, in the axis ink, after the mark it qualifies.
+  // A BAND on the series marks (Line, Area): one translucent polygon per run of
+  // present intervals, in the series colour, behind the one series of a chart that
+  // declares it, and over the lines where a series states its own (Phase 3126).
+  const intervalInk = styleStrokeInk(AXIS_OPACITY, REFERENCE_STROKE_WIDTH);
+  const pushErrorBar = (j: number, cx: number, i: number): void => {
+    const iv = intervals[j]![i];
+    if (iv === undefined) return;
+    const [lo, hi] = iv;
+    const x = r2(cx);
+    const yLo = scaleOf(j)(lo);
+    const yHi = scaleOf(j)(hi);
+    const half = INTERVAL_CAP_WIDTH / 2.0;
+    const ink = axisOf(j).intervalTip(plotted[j]!.words, categories[i]!, lo, hi, intervalInk);
+    seriesShapes.push(
+      line(x, yHi, x, yLo, ink),
+      line(r2(cx - half), yLo, r2(cx + half), yLo, ink),
+      line(r2(cx - half), yHi, r2(cx + half), yHi, ink),
+    );
+  };
+  /** One end of a run of spans on their series' axis, in row order. */
+  const boundary = (
+    j: number,
+    ends: readonly (readonly [number, number] | undefined)[],
+    end: 0 | 1,
+    first: number,
+    last: number,
+  ): DrawPoint[] => {
+    const points: DrawPoint[] = [];
+    for (let i = first; i <= last; i++)
+      points.push({ x: xCentre(i), y: scaleOf(j)(ends[i]![end]) });
+    return points;
+  };
+  const pushIntervalBands = (): void =>
+    plotted.forEach((s, j) => {
+      if (s.kind === 'Bar') return;
+      const ends = intervals[j]!;
+      for (const [first, last] of presentRuns(n, (i) => ends[i] !== undefined))
+        seriesShapes.push(
+          polygon(
+            [...boundary(j, ends, 1, first, last), ...boundary(j, ends, 0, first, last).reverse()],
+            withTip(
+              `${s.words}${TIP_SEPARATOR}${INTERVAL_WORD}`,
+              styleFillOpacity(colourFor(j), INTERVAL_BAND_OPACITY),
+            ),
+          ),
+        );
+    });
+
+  // ── Bars (Phase 637, 875; by slot since Phase 3126) ──
+  //
+  // A bar runs from its span's start to its end: zero to the value, or a stack's
+  // running sums either side of it. In a stack each segment is shortened by
+  // STACK_SEGMENT_GAP on the side facing the next one, so the boundaries read as
+  // gaps rather than colour changes (Phase 875) — and only where another DRAWN
+  // segment follows (Phase 2809: a missing one draws nothing), so the stack's outer
+  // tip keeps its full height and the total stays honest. Math.max(0, …) covers a
+  // segment thinner than the gap. A withheld category's slot is split evenly
+  // between its series (Phase 2809).
+  const pushBars = (): void =>
+    slots.forEach((members, slot) => {
+      for (let i = 0; i < n; i++) {
+        const bx = slotX(i, slot);
+        members.forEach((j, k) => {
+          const s = plotted[j]!;
+          if (withheld[i]) {
+            seriesShapes.push(
+              withheldMark(
+                bx + (k * slotW) / members.length,
+                zeroY,
+                slotW / members.length,
+                s,
+                categories[i]!,
+              ),
+            );
+            return;
+          }
+          const span = spans[j]![i];
+          if (span === undefined) return;
+          const y0 = scaleOf(j)(span[0]);
+          const y1 = scaleOf(j)(span[1]);
+          const followed = members.slice(k + 1).some((next) => spans[next]![i] !== undefined);
+          const gap = followed ? STACK_SEGMENT_GAP : 0.0;
+          seriesShapes.push(
+            rectangle(
+              bx,
+              r2(Math.min(y0, y1) + (y1 < y0 ? gap : 0.0)),
+              slotW,
+              r2(Math.max(0.0, Math.abs(y1 - y0) - gap)),
+              undefined,
+              // Phase 883 — a stack SEGMENT's tip carries its OWN series value,
+              // never the running total. This is where an interior segment gets
+              // its readout: Phase 881 prints the stack TOTAL at the cap and
+              // nothing else, and pointed here for the rest.
+              axisOf(j).datumTip(
+                s.words,
+                categories[i]!,
+                shown[j]![i] ?? 0.0,
+                withFact(
+                  facts[j]![i],
+                  withMark(s.field, categories[i]!, fillStyle(s, colourFor(j))),
+                ),
+              ),
+            ),
+          );
+        });
+      }
+    });
+
+  const pushLine = (j: number, points: DrawPoint[]): void => {
+    const s = plotted[j]!;
+    seriesShapes.push(
+      polyline(points, seriesTip(s.words, withSeriesMark(s.field, lineStyle(s, colourFor(j))))),
+    );
+  };
+
+  // ── Areas (Phase 637) ──
+  //
+  // One band per run of present values (Phase 2809), under a full-strength edge:
+  // closed on the baseline, or in a stack on the boundary below it. Painted in
+  // series order, later over earlier; the translucent fill keeps an overlap
+  // legible, and the edge keeps each series distinct.
+  const pushAreas = (): void =>
+    plotted.forEach((s, j) => {
+      if (s.kind !== 'Area') return;
+      for (const [first, last] of presentRuns(n, (i) => spans[j]![i] !== undefined)) {
+        const edge = boundary(j, spans[j]!, 1, first, last);
+        const band = s.stacked
+          ? [...edge, ...boundary(j, spans[j]!, 0, first, last).reverse()]
+          : [{ x: xCentre(first), y: zeroY }, ...edge, { x: xCentre(last), y: zeroY }];
+        seriesShapes.push(
+          polygon(band, seriesTip(s.words, withSeriesMark(s.field, washStyle(s, colourFor(j))))),
+        );
+        pushLine(j, edge);
+      }
+    });
+
+  // ── Lines ──
+  //
+  // One polyline per run of present values (Phase 2809): a gap BREAKS the line
+  // rather than dropping it to zero.
+  const pushLines = (): void =>
+    plotted.forEach((s, j) => {
+      if (s.kind !== 'Line') return;
+      for (const [first, last] of presentRuns(n, (i) => spans[j]![i] !== undefined))
+        pushLine(j, boundary(j, spans[j]!, 1, first, last));
+    });
+
   // ── Series geometry ──
   const seriesShapes: Shape[] = [];
-  if (spec.kind === 'Bar' && stacked) {
-    // One capped bar per category, centred in its band; series stack as
-    // segments between consecutive cumulative sums (Phase 637), each
-    // shortened by STACK_SEGMENT_GAP on the side facing the next segment so
-    // the boundaries read as gaps rather than colour changes (Phase 875).
-    const bw = stackedBarW;
-    for (let i = 0; i < n; i++) {
-      const bx = stackedBarX(i);
-      if (withheld[i]) {
-        // Phase 2809 — the stack's slot split evenly between its series.
-        for (let j = 0; j < m; j++)
-          seriesShapes.push(
-            withheldMark(bx + (j * bw) / m, bw / m, spec.yFields[j]!, categories[i]!),
-          );
-        continue;
-      }
-      const cums = cumsFor(i);
-      for (let j = 0; j < m; j++) {
-        const v = series[j]![i];
-        if (v === undefined) continue;
-        const y0 = yScale(cums[j]!);
-        const y1 = yScale(cums[j + 1]!);
-        // The gap comes off the far side from the baseline, and only where
-        // another DRAWN segment follows (Phase 2809: a missing one draws
-        // nothing) — so the stack's outer tip keeps its full height and the
-        // total stays honest. Math.max(0, …) covers a segment thinner than the
-        // gap.
-        let followed = false;
-        for (let k = j + 1; k < m; k++) if (series[k]![i] !== undefined) followed = true;
-        const gap = followed ? STACK_SEGMENT_GAP : 0.0;
-        const top = r2(Math.min(y0, y1) + (y1 < y0 ? gap : 0.0));
-        const hgt = r2(Math.max(0.0, Math.abs(y1 - y0) - gap));
-        seriesShapes.push(
-          rectangle(
-            bx,
-            top,
-            bw,
-            hgt,
-            undefined,
-            // Phase 883 — a stack SEGMENT's tip carries its OWN series value,
-            // never the running total. This is where an interior segment gets
-            // its readout: Phase 881 prints the stack TOTAL at the cap and
-            // nothing else, and pointed here for the rest.
-            datumTip(
-              spec.yFields[j]!,
-              categories[i]!,
-              v,
-              withMark(spec.yFields[j]!, categories[i]!, styleFill(colourFor(j))),
-            ),
-          ),
-        );
-      }
-    }
-    // Phase 2654 — the error bars, after every bar (one series).
-    for (let i = 0; i < n; i++) pushErrorBar(stackedBarX(i) + bw / 2.0, i);
-  } else if (spec.kind === 'Bar') {
-    const bw = groupedBarW;
-    const baseY = yScale(0.0);
-    for (let j = 0; j < m; j++) {
-      const colour = colourFor(j);
-      const seriesValues = series[j]!;
-      for (let i = 0; i < n; i++) {
-        if (withheld[i]) {
-          seriesShapes.push(withheldMark(groupedBarX(i, j), bw, spec.yFields[j]!, categories[i]!));
-          continue;
-        }
-        const v = seriesValues[i];
-        if (v === undefined) continue;
-        const bx = groupedBarX(i, j);
-        const vy = yScale(v);
-        const top = Math.min(vy, baseY);
-        const hgt = r2(Math.abs(vy - baseY));
-        seriesShapes.push(
-          rectangle(
-            bx,
-            top,
-            bw,
-            hgt,
-            undefined,
-            datumTip(
-              spec.yFields[j]!,
-              categories[i]!,
-              v,
-              withMark(spec.yFields[j]!, categories[i]!, styleFill(colour)),
-            ),
-          ),
-        );
-      }
-    }
-    // Phase 2654 — the error bars, after every bar (one series).
-    for (let i = 0; i < n; i++) pushErrorBar(groupedBarX(i, 0) + bw / 2.0, i);
-  } else if (spec.kind === 'Area' && stacked) {
-    // Cumulative bands, bottom band first (painter's order): band j fills
-    // between boundary j (below) and boundary j+1 (above); its upper boundary
-    // carries the full-strength series edge (Phase 637). Phase 2809 — one band
-    // per run of present values.
-    if (n > 0) {
-      const cums = Array.from({ length: n }, (_, i) => cumsFor(i));
-      pushIntervalBands();
-      for (let j = 0; j < m; j++) {
-        const colour = colourFor(j);
-        const yf = spec.yFields[j]!;
-        for (const [first, last] of presentRuns(n, (i) => series[j]![i] !== undefined)) {
-          const upper: DrawPoint[] = [];
-          for (let i = first; i <= last; i++)
-            upper.push({ x: xCentre(i), y: yScale(cums[i]![j + 1]!) });
-          const lowerBoundary: DrawPoint[] = [];
-          for (let i = last; i >= first; i--)
-            lowerBoundary.push({ x: xCentre(i), y: yScale(cums[i]![j]!) });
-          seriesShapes.push(
-            polygon(
-              [...upper, ...lowerBoundary],
-              seriesTip(yf, withSeriesMark(yf, styleFillOpacity(colour, AREA_FILL_OPACITY))),
-            ),
-          );
-          seriesShapes.push(
-            polyline(upper, seriesTip(yf, withSeriesMark(yf, styleStroke(colour, 2.0)))),
-          );
-        }
-      }
-      pushWithheldStrips(xCentre, (i) => categories[i]!);
-    }
-  } else if (spec.kind === 'Area') {
-    // Overlaid baseline-closed bands in palette order (painter's order: later
-    // series draw over earlier); the translucent fill keeps the overlap
-    // legible, the Polyline edge keeps each series distinct. Phase 2809 — one
-    // band per run of present values.
-    if (n > 0) {
-      const baseY = yScale(0.0);
-      pushIntervalBands();
-      for (let j = 0; j < m; j++) {
-        const colour = colourFor(j);
-        const seriesValues = series[j]!;
-        const yf = spec.yFields[j]!;
-        for (const [first, last] of presentRuns(n, (i) => seriesValues[i] !== undefined)) {
-          const points: DrawPoint[] = [];
-          for (let i = first; i <= last; i++)
-            points.push({ x: xCentre(i), y: yScale(seriesValues[i]!) });
-          const band: DrawPoint[] = [
-            { x: xCentre(first), y: baseY },
-            ...points,
-            { x: xCentre(last), y: baseY },
-          ];
-          seriesShapes.push(
-            polygon(
-              band,
-              seriesTip(yf, withSeriesMark(yf, styleFillOpacity(colour, AREA_FILL_OPACITY))),
-            ),
-          );
-          seriesShapes.push(
-            polyline(points, seriesTip(yf, withSeriesMark(yf, styleStroke(colour, 2.0)))),
-          );
-        }
-      }
-      pushWithheldStrips(xCentre, (i) => categories[i]!);
-    }
-  } else if (spec.kind === 'Line') {
-    // Phase 2809 — one polyline per run of present values: a gap BREAKS the line
-    // rather than dropping it to zero.
-    pushIntervalBands();
-    for (let j = 0; j < m; j++) {
-      const colour = colourFor(j);
-      const seriesValues = series[j]!;
-      for (const [first, last] of presentRuns(n, (i) => seriesValues[i] !== undefined)) {
-        const points: DrawPoint[] = [];
-        for (let i = first; i <= last; i++)
-          points.push({ x: xCentre(i), y: yScale(seriesValues[i]!) });
-        seriesShapes.push(
-          polyline(
-            points,
-            seriesTip(spec.yFields[j]!, withSeriesMark(spec.yFields[j]!, styleStroke(colour, 2.0))),
-          ),
-        );
-      }
-    }
+  if (spec.kind === 'Bar' || spec.kind === 'Line' || spec.kind === 'Area') {
+    // Phase 3126 (D90) — ONE painter's order whatever the chart draws: areas, then
+    // bars, then lines, then the placeholders of the series that have no bar slot.
+    // A bar never hides a line and an area never washes over a bar, however the
+    // list was written; within a kind the list's own order holds. The intervals
+    // follow, except that a band the CHART declares (`interval` over `yFields`)
+    // stays behind its one series.
+    if (spec.series === undefined) pushIntervalBands();
+    pushAreas();
+    pushBars();
+    pushLines();
     pushWithheldStrips(xCentre, (i) => categories[i]!);
+    if (spec.series !== undefined) pushIntervalBands();
+    // Phase 2654 — the error bars, after every bar.
+    slots.forEach((members, slot) => {
+      for (const j of members)
+        for (let i = 0; i < n; i++) pushErrorBar(j, slotX(i, slot) + slotW / 2.0, i);
+    });
   } else if (spec.kind === 'Scatter') {
     // Fixed-radius point marks per datum (Phase 636). A missing x or y cell draws
     // NO point (Phase 2809, D38) — a point at 0.0 would be a datum the table never
@@ -1849,7 +2107,7 @@ const seriesMarks = (
     for (let j = 0; j < m; j++) {
       const colour = colourFor(j);
       const seriesValues = series[j]!;
-      const yf = spec.yFields[j]!;
+      const yf = plotted[j]!.field;
       const vertex = (k: number): boolean =>
         xPresent(pathOrder[k]!) && seriesValues[pathOrder[k]!] !== undefined;
       for (const [first, last] of presentRuns(pathOrder.length, vertex)) {
@@ -1867,12 +2125,15 @@ const seriesMarks = (
     for (let j = 0; j < m; j++) {
       const colour = colourFor(j);
       const seriesValues = series[j]!;
-      const yf = spec.yFields[j]!;
+      const yf = plotted[j]!.field;
       for (let i = 0; i < n; i++) {
         const v = seriesValues[i];
         const radius = radiusOf(i);
         if (v === undefined || !xPresent(i) || radius === undefined) continue;
-        const markStyle = withMark(yf, formatNum(xValues[i]!), styleFill(colour));
+        const markStyle = withFact(
+          facts[j]![i],
+          withMark(yf, formatNum(xValues[i]!), styleFill(colour)),
+        );
         const size = sizes[i];
         seriesShapes.push(
           circle(
@@ -1896,8 +2157,9 @@ const seriesMarks = (
         );
       }
     }
-    // Phase 2654 — the error bars, after the points (one series).
-    for (let i = 0; i < n; i++) if (xPresent(i)) pushErrorBar(xScale(xValues[i]!), i);
+    // Phase 2654 — the error bars, after the points.
+    for (let j = 0; j < m; j++)
+      for (let i = 0; i < n; i++) if (xPresent(i)) pushErrorBar(j, xScale(xValues[i]!), i);
     // A withheld row keys its placeholder as its point would have been keyed, and
     // a row with no x has no position to draw one at.
     pushWithheldStrips(
@@ -1905,9 +2167,46 @@ const seriesMarks = (
       (i) => formatNum(xValues[i]!),
     );
   }
-  return { xCentre, stackedBarW, stackedBarX, groupedSubW, groupedBarW, groupedBarX, seriesShapes };
+  return {
+    xCentre,
+    /** Whether the chart's bars are one stack to a category, which takes the band's
+     * middle rather than a slot of a group. */
+    oneStack,
+    /** The distance between two slots' centres: the band's own for `oneStack`. */
+    slotPitch: oneStack ? bandW : slotSubW,
+    slotW,
+    slotX,
+    seriesShapes,
+  };
 };
 type SeriesMarks = ReturnType<typeof seriesMarks>;
+
+/** Every bar's cap: its series, its slot's middle and the value it ends at. A stack
+ * has one, its TOTAL — the value the whole bar's height means — and a category with
+ * no drawn segment (Phase 2809) has none. A stack of shares always ends at 100%, so
+ * it has no cap to write (Phase 3126). */
+const barCaps = (
+  { slots, spans, plotted, normalized, n }: SeriesData,
+  marks: SeriesMarks,
+): (readonly [number, number, number])[] =>
+  slots.flatMap((members, slot) => {
+    if (normalized && plotted[members[0]!]!.stacked) return [];
+    return Array.from({ length: n }, (_, i) => i).flatMap((i) => {
+      const drawn = members.flatMap((j) => (spans[j]![i] === undefined ? [] : [spans[j]![i]!]));
+      return drawn.length === 0
+        ? []
+        : [
+            [
+              members[0]!,
+              marks.slotX(i, slot) + marks.slotW / 2.0,
+              drawn[drawn.length - 1]![1],
+            ] as const,
+          ];
+    });
+  });
+
+/** The box a drawn label occupies: `[x0, y0, x1, y1]`. */
+type LabelBox = readonly [number, number, number, number];
 
 // Stage 9 (`annotationMarks`) — reference lines, range bands, event markers and
 // the annotation labels, whose boxes the data labels then yield to.
@@ -1918,7 +2217,7 @@ const annotationMarks = (data: SeriesData, xAxis: CategoryAxis, frm: Frame, plot
   const { PLOT_X1, centreX, boundaryX, PLOT_Y0, PLOT_Y1, yScale, xScale } = plot;
   /** `[x0, y0, x1, y1]` of every admitted annotation label, filled by the
    * annotation pass below, which runs before the data labels are placed. */
-  const annotationLabelBoxes: [number, number, number, number][] = [];
+  const annotationLabelBoxes: LabelBox[] = [];
 
   // ── Annotations (Phase 1490 — §4l) — the marks, then the labels ────────────
   //
@@ -2216,13 +2515,19 @@ const dataLabels = (
   marks: SeriesMarks,
   annotations: AnnotationMarks,
 ) => {
-  const { n, series, m, stacked, cumsFor } = data;
-  const { yDisplayUnit, yTickText } = vAxis;
+  const { n, plotted, spans, shown, normalized, slots } = data;
+  const { yDisplayUnit, right } = vAxis;
   const { canvas, subtitleBand, PLOT_X0 } = frm;
-  const { legendPos } = legendBox;
-  const { PLOT_X1, bandW, PLOT_Y0, PLOT_Y1, yScale } = plot;
-  const { xCentre, stackedBarW, stackedBarX, groupedSubW, groupedBarW, groupedBarX } = marks;
+  const { legendPos, legendTopRowsH } = legendBox;
+  const { PLOT_X1, PLOT_Y0, PLOT_Y1 } = plot;
+  const { xCentre, oneStack, slotPitch, seriesShapes } = marks;
   const { annotationLabelBoxes } = annotations;
+  /** Phase 3126 — the scale and the tick text of the axis a series is read against:
+   * a label is written as its own axis writes a value. */
+  const axisOf = (j: number): readonly [(v: number) => number, (v: number) => string] =>
+    plotted[j]!.secondary && right !== undefined
+      ? [plot.y2Scale, right.yTickText]
+      : [plot.yScale, vAxis.yTickText];
   // ── Data labels (Phase 881) — the values, written selectively ───────────────
   //
   // Two states and no third: `Off` (the default, and what an absent field means)
@@ -2273,99 +2578,120 @@ const dataLabels = (
   if (spec.title !== undefined) topBandEdges.push(canvas.titleBaselineY);
   if (spec.subtitle !== undefined) topBandEdges.push(SUBTITLE_BASELINE_Y);
   if (legendPos === 'Top')
-    topBandEdges.push(Math.max(34.0 + subtitleBand + 10.0, 43.0 + subtitleBand));
-  if (yDisplayUnit.label !== '' && spec.subtitle === undefined) topBandEdges.push(PLOT_Y0 - 12.0);
+    topBandEdges.push(legendTopRowsH + subtitleBand + Math.max(34.0 + 10.0, 43.0));
+  if (
+    (yDisplayUnit.label !== '' && spec.subtitle === undefined) ||
+    (right !== undefined && right.yDisplayUnit.label !== '')
+  )
+    topBandEdges.push(PLOT_Y0 - 12.0);
   const topBandBottom = topBandEdges.reduce((acc, e) => Math.max(acc, e), 0.0);
   const ceiling = r2(Math.min(topBandBottom, PLOT_Y0) + DATA_LABEL_PADDING);
 
-  /** Whether a label's box, grown by the padding, meets an annotation label's. */
-  const meetsAnnotation = (
-    anchor: TextAnchor,
-    x: number,
-    baseline: number,
-    text: string,
-  ): boolean => {
+  /** The box a label occupies, grown by the padding. */
+  const paddedBox = (anchor: TextAnchor, x: number, baseline: number, text: string): LabelBox => {
     const w = textWidth(DATA_LABEL_FONT_SIZE, text);
     const x0 = anchor === 'Middle' ? x - w / 2.0 : anchor === 'End' ? x - w : x;
     const pad = DATA_LABEL_PADDING;
-    const bx0 = x0 - pad;
-    const bx1 = x0 + w + pad;
-    const by0 = baseline - dataLabelLine - pad;
-    const by1 = baseline + pad;
-    return annotationLabelBoxes.some(
-      ([ax0, ay0, ax1, ay1]) => bx0 < ax1 && ax0 < bx1 && by0 < ay1 && ay0 < by1,
-    );
+    return [x0 - pad, baseline - dataLabelLine - pad, x0 + w + pad, baseline + pad];
   };
 
+  const meetsAny = (obstacles: readonly LabelBox[], [x0, y0, x1, y1]: LabelBox): boolean =>
+    obstacles.some(([bx0, by0, bx1, by1]) => x0 < bx1 && bx0 < x1 && y0 < by1 && by0 < y1);
+
+  // Phase 3126 — on a chart that draws more than one kind of mark, or measures
+  // against two axes, a label yields in the same way to every line, and an END
+  // label to every bar and every cap label too.
+  const mixed = new Set(plotted.map((s) => s.kind)).size > 1 || plotted.some((s) => s.secondary);
+  /** Whether a line or an area edge runs through the box: its height at the two
+   * ends of the box's width, or of its own where it is the shorter, spans it. */
+  const crossed = ([x0, y0, x1, y1]: LabelBox): boolean =>
+    mixed &&
+    seriesShapes.some(
+      (shape) =>
+        shape.kind === 'Polyline' &&
+        shape.points.slice(1).some((q, k) => {
+          const p = shape.points[k]!;
+          const [a, b] = p.x <= q.x ? [p, q] : [q, p];
+          const from = Math.max(a.x, x0);
+          const to = Math.min(b.x, x1);
+          if (from >= to) return false;
+          const height = (x: number): number => a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x);
+          return Math.min(height(from), height(to)) < y1 && Math.max(height(from), height(to)) > y0;
+        }),
+    );
+
+  /** The boxes an end label must clear besides the annotation labels'. */
+  const obstacles: LabelBox[] = [...annotationLabelBoxes];
+
   /** The single fit gate: `fitsBox` against the room the placement actually has,
-   * and no annotation label met. */
+   * no obstacle met and no line crossed. Answers the box of a label drawn. */
   const pushDataLabel = (
+    clearOf: readonly LabelBox[],
     anchor: TextAnchor,
     x: number,
     baseline: number,
     maxWidth: number,
     maxHeight: number,
     text: string,
-  ): boolean => {
+  ): LabelBox | undefined => {
     const lx = r2(x);
     const lb = r2(baseline);
-    if (!textFitsBox(DATA_LABEL_FONT_SIZE, TEXT_LINE_HEIGHT_FACTOR, maxWidth, maxHeight, text))
-      return false;
-    if (meetsAnnotation(anchor, lx, lb, text)) return false;
+    const box = paddedBox(anchor, lx, lb, text);
+    if (
+      !textFitsBox(DATA_LABEL_FONT_SIZE, TEXT_LINE_HEIGHT_FACTOR, maxWidth, maxHeight, text) ||
+      meetsAny(clearOf, box) ||
+      crossed(box)
+    )
+      return undefined;
     dataLabelShapes.push(label(lx, lb, literal(text), dataLabelStyleFor(anchor)));
-    return true;
+    return box;
   };
 
-  /** A value at a bar's cap, centred on `cx`. `pitch` is the distance to the NEXT
-   * label's centre — the neighbouring bar's slot — so the budget is what
-   * separates two labels rather than what fits one bar. */
-  const pushCapLabel = (cx: number, pitch: number, v: number): void => {
-    const capY = yScale(v);
-    const maxWidth = Math.max(0.0, pitch - 2.0 * DATA_LABEL_PADDING);
-    if (v < 0.0) {
-      pushDataLabel(
-        'Middle',
-        cx,
-        capY + DATA_LABEL_OFFSET_Y + DATA_LABEL_FONT_SIZE,
-        maxWidth,
-        PLOT_Y1 - capY - DATA_LABEL_OFFSET_Y - DATA_LABEL_PADDING,
-        yTickText(v),
-      );
-    } else {
-      pushDataLabel(
-        'Middle',
-        cx,
-        capY - DATA_LABEL_OFFSET_Y,
-        maxWidth,
-        capY - DATA_LABEL_OFFSET_Y - ceiling,
-        yTickText(v),
-      );
-    }
+  /** A value at a bar's cap, centred on `cx`. The slot pitch is the distance to the
+   * NEXT label's centre, so the budget is what separates two labels rather than
+   * what fits one bar. */
+  const pushCapLabel = (j: number, cx: number, v: number): LabelBox | undefined => {
+    const [scale, text] = axisOf(j);
+    const capY = scale(v);
+    const maxWidth = Math.max(0.0, slotPitch - 2.0 * DATA_LABEL_PADDING);
+    return v < 0.0
+      ? pushDataLabel(
+          annotationLabelBoxes,
+          'Middle',
+          cx,
+          capY + DATA_LABEL_OFFSET_Y + DATA_LABEL_FONT_SIZE,
+          maxWidth,
+          PLOT_Y1 - capY - DATA_LABEL_OFFSET_Y - DATA_LABEL_PADDING,
+          text(v),
+        )
+      : pushDataLabel(
+          annotationLabelBoxes,
+          'Middle',
+          cx,
+          capY - DATA_LABEL_OFFSET_Y,
+          maxWidth,
+          capY - DATA_LABEL_OFFSET_Y - ceiling,
+          text(v),
+        );
   };
 
-  /** The series-endpoint labels, in series order. Two gates, the second the
+  /** The series-endpoint labels, in series order, each a baseline and its text. Two gates, the second the
    * vertical analogue of the cap labels' pitch: every endpoint label shares one
    * x, so the thing they collide with is each other. A label is admitted only
    * when its line clears every ALREADY-ADMITTED one — series order decides who
    * yields, which makes the outcome deterministic. */
-  const pushEndpointLabels = (valueAt: (j: number) => number | undefined): void => {
+  const pushEndpointLabels = (ends: readonly (readonly [number, string])[]): void => {
     if (n === 0) return;
     const px = xCentre(n - 1);
     // Phase 2809 — a series whose LAST value is missing or withheld has no
     // endpoint to label: a number there would belong to no mark.
-    const values: number[] = [];
-    for (let j = 0; j < m; j++) {
-      const v = valueAt(j);
-      if (v !== undefined) values.push(v);
-    }
     const admitInOrder = (admit: (baseline: number, text: string) => boolean): void => {
       const admitted: number[] = [];
-      for (const v of values) {
-        const baseline = yScale(v) - DATA_LABEL_END_NUDGE_Y;
+      for (const [baseline, text] of ends) {
         const separated = admitted.every(
           (b) => Math.abs(b - baseline) >= dataLabelLine + DATA_LABEL_PADDING,
         );
-        if (separated && admit(baseline, yTickText(v))) admitted.push(baseline);
+        if (separated && admit(baseline, text)) admitted.push(baseline);
       }
     };
     // Rule 2 — THE SIDE, one decision per chart, on the widest label the vertical
@@ -2389,47 +2715,53 @@ const dataLabels = (
       widest <= rightRoom
         ? ['Start', rightX, rightRoom]
         : ['End', leftX, Math.max(0.0, leftX - PLOT_X0 - DATA_LABEL_PADDING)];
-    admitInOrder((baseline, text) =>
-      pushDataLabel(anchor, labelX, baseline, maxWidth, baseline - ceiling, text),
+    admitInOrder(
+      (baseline, text) =>
+        pushDataLabel(obstacles, anchor, labelX, baseline, maxWidth, baseline - ceiling, text) !==
+        undefined,
     );
   };
 
   // Phase 3194 — the data labels are placed once the annotation labels are known,
   // so they can yield to them; they are still DRAWN in their own slot.
-  if (dataLabelsOn) {
-    if (spec.kind === 'Bar' && stacked) {
-      // The TOTAL at the stack cap, once per category.
-      // A category with no drawn segment (Phase 2809) has no cap.
-      for (let i = 0; i < n; i++)
-        if (series.some((sv) => sv[i] !== undefined))
-          pushCapLabel(stackedBarX(i) + stackedBarW / 2.0, bandW, cumsFor(i)[m]!);
-    } else if (spec.kind === 'Bar') {
-      // Rule 3 — ONE WIDTH DECISION for the grouped caps, on the widest label of
-      // the chart against the slot pitch: every cap label passes the width test,
-      // or none is drawn. The height test stays per label.
-      let widestCap = 0.0;
-      for (let j = 0; j < m; j++)
-        for (let i = 0; i < n; i++) {
-          const v = series[j]![i];
-          if (v !== undefined)
-            widestCap = Math.max(widestCap, textWidth(DATA_LABEL_FONT_SIZE, yTickText(v)));
-        }
-      if (widestCap <= Math.max(0.0, groupedSubW - 2.0 * DATA_LABEL_PADDING))
-        for (let j = 0; j < m; j++)
-          for (let i = 0; i < n; i++) {
-            const v = series[j]![i];
-            if (v !== undefined)
-              pushCapLabel(groupedBarX(i, j) + groupedBarW / 2.0, groupedSubW, v);
-          }
-    } else if (spec.kind === 'Area' && stacked) {
-      // The band's own UPPER boundary is the edge that was drawn, so it is the
-      // cumulative value there — not the series' own datum, which is nowhere on
-      // the picture.
-      const lastCums = n > 0 ? cumsFor(n - 1) : [];
-      pushEndpointLabels((j) => (series[j]![n - 1] !== undefined ? lastCums[j + 1]! : undefined));
-    } else if (spec.kind === 'Line' || spec.kind === 'Area') {
-      pushEndpointLabels((j) => series[j]![n - 1]);
-    }
+  if (dataLabelsOn && (spec.kind === 'Bar' || spec.kind === 'Line' || spec.kind === 'Area')) {
+    // Rule 3 — ONE width decision for the grouped caps, made on the widest label of
+    // the chart against the slot pitch: either every cap label passes the width
+    // test or none is drawn; the height test stays per label. One stack to a
+    // category is not a group: its labels are a band apart, and each is tested.
+    const caps = barCaps(data, marks);
+    const widestCap = caps.reduce(
+      (acc, [j, , v]) => Math.max(acc, textWidth(DATA_LABEL_FONT_SIZE, axisOf(j)[1](v))),
+      0.0,
+    );
+    if (oneStack || widestCap <= Math.max(0.0, slotPitch - 2.0 * DATA_LABEL_PADDING))
+      for (const [j, cx, v] of caps) {
+        const box = pushCapLabel(j, cx, v);
+        if (box !== undefined) obstacles.push(box);
+      }
+    // The placeholders stand with the bars here; with no bar drawn an end label
+    // reads against the annotation labels alone, as it always has.
+    if (slots.length > 0)
+      for (const shape of seriesShapes)
+        if (shape.kind === 'Rectangle')
+          obstacles.push([shape.x, shape.y, shape.x + shape.width, shape.y + shape.height]);
+
+    // Each line's and each area's label at the last row, on its own drawn edge. A
+    // stacked area's is the cumulative value there — the edge that was drawn, not
+    // the series' own datum, which is nowhere on the picture — and a share's is the
+    // share itself, at the middle of its band (Phase 3126). A series whose LAST
+    // value is missing or withheld has no endpoint to label (Phase 2809).
+    pushEndpointLabels(
+      plotted.flatMap((s, j): (readonly [number, string])[] => {
+        const span = spans[j]![n - 1];
+        const share = shown[j]![n - 1];
+        if (s.kind === 'Bar' || span === undefined || share === undefined) return [];
+        const [scale, text] = axisOf(j);
+        return normalized && s.stacked
+          ? [[scale((span[0] + span[1]) / 2.0) + 4.0, text(share)]]
+          : [[scale(span[1]) - DATA_LABEL_END_NUDGE_Y, text(span[1])]];
+      }),
+    );
   }
   return { dataLabelShapes };
 };
@@ -2443,8 +2775,7 @@ const legendAndTitles = (
   chrome: AxisChrome,
 ) => {
   const { canvas, tickSize, titleSize, subtitleBand, PLOT_X0 } = frm;
-  const { legendRows, legendEntries, bandEntryWidth, legendPos, legendTexts, legendBandH } =
-    legendBox;
+  const { legendRows, legendEntries, legendLabels, bandPlaces, legendPos, legendBandH } = legendBox;
   const { PLOT_X1, PLOT_W, PLOT_Y0 } = plot;
   const { boundText } = chrome;
   // ── Legend (Phase 880) — one entry list, four placements ──
@@ -2467,25 +2798,23 @@ const legendAndTitles = (
   // 2026-08-18), so by the time this arm is reached the entries are known to fit.
   const legendLabelStyle = textStyle(LABEL_OPACITY, 'Start', tickSize, 'Normal');
   const legend: Shape[] = [];
+  const legendSwatch = (x: number, y: number, j: number): Shape => {
+    const size = LEGEND_SWATCH_SIZE;
+    const middle = r2(y + size / 2.0);
+    return legendBox.lineSwatch(j)
+      ? line(x, middle, r2(x + size), middle, legendRows[j]![2])
+      : rectangle(x, y, size, size, 2.0, legendRows[j]![2]);
+  };
   if (legendPos === 'Right') {
-    const swatchX = PLOT_X1 + LEGEND_COLUMN_GAP;
+    const swatchX = PLOT_X1 + frm.y2Band + LEGEND_COLUMN_GAP;
     for (let j = 0; j < legendEntries.length; j++) {
       const rowTop = PLOT_Y0 + LEGEND_ROW_PITCH_Y * j;
-      legend.push(
-        rectangle(
-          r2(swatchX),
-          r2(rowTop),
-          LEGEND_SWATCH_SIZE,
-          LEGEND_SWATCH_SIZE,
-          2.0,
-          legendRows[j]![2],
-        ),
-      );
+      legend.push(legendSwatch(r2(swatchX), r2(rowTop), j));
       legend.push(
         label(
           r2(swatchX + LEGEND_LABEL_OFFSET_X),
           r2(rowTop + LEGEND_LABEL_BASELINE_DY),
-          literal(legendTexts[j]!),
+          legendLabels[j]!,
           legendLabelStyle,
         ),
       );
@@ -2498,24 +2827,23 @@ const legendAndTitles = (
     const rowTop = legendPos === 'Bottom' ? canvas.height - legendBandH : 34.0 + subtitleBand;
     const baselineY =
       legendPos === 'Bottom' ? rowTop + LEGEND_LABEL_BASELINE_DY : 43.0 + subtitleBand;
-    let lx = PLOT_X0;
+    // Entry j starts where every earlier entry of its row ended.
     for (let j = 0; j < legendEntries.length; j++) {
       // The label offsets from the ROUNDED swatch x, exactly as the reference
       // does — rounding the sum instead can differ in the last 2 dp.
-      const sx = r2(lx);
-      legend.push(
-        rectangle(sx, r2(rowTop), LEGEND_SWATCH_SIZE, LEGEND_SWATCH_SIZE, 2.0, legendRows[j]![2]),
-      );
+      const [row, x] = bandPlaces[j]!;
+      const sx = r2(x);
+      const down = LEGEND_ROW_PITCH_Y * row;
+      legend.push(legendSwatch(sx, r2(rowTop + down), j));
       legend.push(
         label(
           r2(sx + LEGEND_LABEL_OFFSET_X),
-          r2(baselineY),
-          literal(legendTexts[j]!),
+          r2(baselineY + down),
+          legendLabels[j]!,
           legendLabelStyle,
         ),
       );
       // The same `bandEntryWidth` the overflow rule measured against.
-      lx += bandEntryWidth(legendTexts[j]!);
     }
   }
 
@@ -2560,13 +2888,7 @@ const legendAndTitles = (
 };
 
 // Stage 12 (`pieMarks`) — the wedges, deferred: only the Pie arm calls them.
-const pieMarks = (
-  spec: ChartLowerSpec,
-  data: SeriesData,
-  vAxis: ValueAxis,
-  frm: Frame,
-  plot: PlotArea,
-) => {
+const pieMarks = (data: SeriesData, vAxis: ValueAxis, frm: Frame, plot: PlotArea) => {
   const { categories, n } = data;
   const { datumTip } = vAxis;
   const { PLOT_X0, pieValues, pieRefused, pieFractions } = frm;
@@ -2632,7 +2954,7 @@ const pieMarks = (
     const halfGap = (WEDGE_GAP_DEGREES * Math.PI) / 360.0;
 
     const segs: Shape[] = [];
-    const yf = spec.yFields[0]!;
+    const yf = data.plotted[0]!.field;
     for (let i = 0; i < n; i++) {
       const f = pieFractions[i]!;
       if (f > 0.0) {
@@ -2645,7 +2967,7 @@ const pieMarks = (
           yf,
           categories[i]!,
           pieValues[i] ?? 0.0,
-          withMark(yf, categories[i]!, styleFill(colour)),
+          withFact(data.facts[0]![i], withMark(yf, categories[i]!, styleFill(colour))),
         );
         if (f >= 1.0 - 1e-9) {
           // A lone 100% category is a circle — there is no neighbour to
@@ -2688,9 +3010,10 @@ const accessibleSummaryOf = (
     categories,
     n,
     withheld,
-    series,
+    shown,
     m,
-    stacked,
+    plotted,
+    normalized,
     referenceLines,
     valueBands,
     sizeField,
@@ -2709,9 +3032,9 @@ const accessibleSummaryOf = (
   // claim about data the drawing declined to show.
   if (pieRefused) return undefined;
 
-  const namedSeries = spec.yFields
+  const namedSeries = plotted
     .slice(0, SUMMARY_MAX_SERIES_NAMED)
-    .map((f) => clampText(SUMMARY_MAX_NAME_CHARS, f))
+    .map((s) => clampText(SUMMARY_MAX_NAME_CHARS, s.words))
     .join(', ');
 
   const seriesClause =
@@ -2748,28 +3071,36 @@ const accessibleSummaryOf = (
   // The unit suffix is hoisted out of that clause (Phase 1494) because the
   // annotation clauses below print numbers on the same axis and must say the
   // same thing about their magnitude.
-  const unitSuffix = yDisplayUnit.label === '' ? '' : ` ${yDisplayUnit.label}`;
+  const unitSuffixOf = (unit: string): string => (unit === '' ? '' : ` ${unit}`);
+  const unitSuffix = unitSuffixOf(yDisplayUnit.label);
 
-  const clauses = [summaryKindWords(spec.kind, stacked), seriesClause, extentClause];
+  const clauses = [summaryKindWords(spec.kind, normalized, plotted), seriesClause, extentClause];
 
   // Phase 2809 — over PRESENT values only: a missing or withheld value is no
   // datum, and a chart with none has no peak clause.
-  let best: readonly [number, number, number] | undefined;
-  for (let i = 0; i < n; i++) {
-    for (let j = 0; j < m; j++) {
-      const v = series[j]![i];
-      if (v !== undefined && (best === undefined || v > best[2])) best = [i, j, v] as const;
-    }
-  }
-  if (best !== undefined) {
+  //
+  // Phase 3126 — one peak an AXIS: two axes measure two things, and the larger of a
+  // revenue and a rate says nothing. The right axis's peak is written as that axis
+  // writes a value, and a share is a share.
+  const pushPeak = (secondary: boolean, tickText: (v: number) => string, suffix: string): void => {
+    let best: readonly [number, number, number] | undefined;
+    for (let i = 0; i < n; i++)
+      for (let j = 0; j < m; j++) {
+        const v = plotted[j]!.secondary === secondary ? shown[j]![i] : undefined;
+        if (v !== undefined && (best === undefined || v > best[2])) best = [i, j, v] as const;
+      }
+    if (best === undefined) return;
     const [bi, bj, bv] = best;
     clauses.push(
-      `Peak ${clampText(SUMMARY_MAX_NAME_CHARS, spec.yFields[bj]!)} at ${clampText(
+      `Peak ${clampText(SUMMARY_MAX_NAME_CHARS, plotted[bj]!.words)} at ${clampText(
         SUMMARY_MAX_NAME_CHARS,
         categories[bi]!,
-      )}, ${yTickText(bv)}${unitSuffix}`,
+      )}, ${tickText(bv)}${suffix}`,
     );
-  }
+  };
+  pushPeak(false, yTickText, unitSuffix);
+  if (vAxis.right !== undefined)
+    pushPeak(true, vAxis.right.yTickText, unitSuffixOf(vAxis.right.yDisplayUnit.label));
 
   // Phase 2809 (D38) — the withheld clause: every series value of a withheld
   // row, counted. A chart with nothing withheld gains no clause.
@@ -2860,8 +3191,13 @@ const accessibleSummaryOf = (
 
   // Phase 2654 (D39) — each channel read names its column.
   const named = (f: string): string => clampText(SUMMARY_MAX_NAME_CHARS, f);
-  if (spec.interval !== undefined && intervalApplies(spec))
-    clauses.push(`Interval ${named(spec.interval.low)} to ${named(spec.interval.high)}`);
+  for (const { interval, words } of plotted)
+    if (interval !== undefined)
+      clauses.push(
+        `Interval ${named(interval.low)} to ${named(interval.high)}${
+          spec.series !== undefined ? ` on ${named(words)}` : ''
+        }`,
+      );
   if (sizeField !== undefined) clauses.push(`Sized by ${named(sizeField)}`);
   if (pathField !== undefined) clauses.push(`Path in ${named(pathField)} order`);
   const sort = sortApplies(spec);
@@ -2928,7 +3264,7 @@ const lowerSeries = (
   const annotations = annotationMarks(data, xAxis, frm, plot);
   const labels = dataLabels(spec, data, vAxis, frm, legendBox, plot, marks, annotations);
   const titles = legendAndTitles(spec, frm, legendBox, plot, chrome);
-  const pie = pieMarks(spec, data, vAxis, frm, plot);
+  const pie = pieMarks(data, vAxis, frm, plot);
   const { gridlines, xGridlines, axes, zeroLine, tickMarks, yTickLabels, xLabels, axisTitles } =
     chrome;
   const { seriesShapes } = marks;
@@ -3142,7 +3478,7 @@ const lowerHorizontalBar = (
   frmIn: Frame,
   layoutClauses: readonly string[],
 ): Lowered => {
-  const { n, m, series, categories, cumsFor } = data;
+  const { n, categories } = data;
   const { niceLo, niceHi, ticks, yDisplayUnit, yTickText } = vAxis;
   const { canvas, tickSize, lineHeight, widestOf, xTitle, yTitle } = frmIn;
 
@@ -3171,7 +3507,7 @@ const lowerHorizontalBar = (
     legendBandH +
       Math.max(MARGIN_BOTTOM, Math.min(MARGIN_BOTTOM_MAX_SHARE * canvas.height, requiredBottom)),
   );
-  const plotY0 = frm.marginTop;
+  const plotY0 = r2(frm.marginTop + legendBox.legendTopRowsH);
   const plotY1 = canvas.height - marginBottom;
   const plotH = plotY1 - plotY0;
   const bandH = n > 0 ? plotH / n : plotH;
@@ -3193,6 +3529,7 @@ const lowerHorizontalBar = (
     PLOT_Y1: plotY1,
     PLOT_H: plotH,
     yScale: valueX,
+    y2Scale: valueX,
     xScaleRaw: valueXRaw,
     xScale: valueX,
   };
@@ -3354,18 +3691,7 @@ const lowerHorizontalBar = (
           ),
         );
     };
-    if (data.stacked) {
-      for (let i = 0; i < n; i++)
-        if (series.some((s) => s[i] !== undefined))
-          push(cumsFor(i)[m]!, marks.stackedBarX(i) + marks.stackedBarW / 2.0, bandH);
-    } else {
-      for (let j = 0; j < m; j++)
-        for (let i = 0; i < n; i++) {
-          const v = series[j]![i];
-          if (v !== undefined)
-            push(v, marks.groupedBarX(i, j) + marks.groupedBarW / 2.0, marks.groupedSubW);
-        }
-    }
+    for (const [, cy, v] of barCaps(data, marks)) push(v, cy, marks.slotPitch);
   }
 
   const titles = legendAndTitles(spec, frm, legendBox, plot, chrome);
@@ -3449,7 +3775,9 @@ const lowerFaceted = (
   const gridRows = Math.ceil(count / columns);
   const headed =
     spec.title !== undefined || spec.subtitle !== undefined || legendBox.legendPos === 'Top';
-  const gridY0 = headed ? r2(frm.subtitleBand + 43.0 + AXIS_LABEL_PADDING) : 0.0;
+  const gridY0 = headed
+    ? r2(frm.subtitleBand + legendBox.legendTopRowsH + 43.0 + AXIS_LABEL_PADDING)
+    : 0.0;
   const cellW = r2((W - legendBox.legendColumnW) / columns);
   const cellH = r2((H - legendBox.legendBandH - gridY0) / gridRows);
   const panelTitleBaseline = r2(TICK_FONT_SIZE + AXIS_LABEL_PADDING);

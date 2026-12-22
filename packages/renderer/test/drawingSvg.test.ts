@@ -76,6 +76,26 @@ describe('drawing root a11y wiring (Phase 921)', () => {
     expect(out).not.toContain('<script>');
   });
 
+  it('writes a dash after the stroke, and the fact after the mark, escaped as the mark is', () => {
+    const styled = (style: Shape['style']): string =>
+      drawingSvg(emptySources, {
+        ...drawing(),
+        shapes: [{ kind: 'Line', x1: 0, y1: 0, x2: 9, y2: 0, style }],
+      });
+    const stroke = {
+      stroke: { kind: 'Static', value: 'red' },
+      strokeWidth: { kind: 'Static', value: 2 },
+    } as const;
+    expect(styled({ ...stroke, strokeDash: [6, 2.5], markId: 'm"<&', factId: `f"<&'` })).toContain(
+      'x2="9" y2="0" stroke="red" stroke-width="2" ' +
+        'stroke-dasharray="6 2.5" data-fuaran-mark="m&quot;&lt;&amp;" ' +
+        'data-fuaran-fact="f&quot;&lt;&amp;&#39;"',
+    );
+    // A list that is no dash paints a solid stroke.
+    for (const strokeDash of [[], [0], [4, -1], [Number.NaN], Array<number>(9).fill(1)])
+      expect(styled({ ...stroke, strokeDash })).not.toContain('dasharray');
+  });
+
   it('caps Shape.Group nesting at MAX_NODE_DEPTH = 24 with depth-exceeded marker', () => {
     const nestedGroup = (depth: number): Shape => {
       let sh: Shape = { kind: 'Rectangle', x: 0, y: 0, width: 10, height: 10, style: {} };

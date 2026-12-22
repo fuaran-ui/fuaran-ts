@@ -10,6 +10,7 @@ import type {
   ChartKind,
   ChartLegendPosition,
   ChartScale,
+  ChartSeriesSpec,
   ChartXScale,
   Format,
   TextSource,
@@ -158,6 +159,18 @@ export interface ChartLowerSpec {
   readonly orientation?: 'Vertical' | 'Horizontal';
   readonly facetField?: string;
   /**
+   * Phase 3126 (D90, WIRE_FORMAT §3.6.47) — the series stated one by one, in place
+   * of `yFields`: each with its own mark, axis, stack, interval, role, label and
+   * fact column. `y2Title` and `y2Format` describe the right axis; `normalized`
+   * draws the left axis's stacks as shares; `factField` is the column of the
+   * identifier a mark carries. What a chart cannot draw is NEUTRALISED.
+   */
+  readonly series?: readonly ChartSeriesSpec[];
+  readonly normalized?: boolean;
+  readonly y2Title?: TextSource;
+  readonly y2Format?: Format;
+  readonly factField?: string;
+  /**
    * Phase 2976 — the column order the rows' SOURCE states: the schema names of
    * the table the rows were read off (WIRE_FORMAT §3.6.29). Never an authored
    * member of the chart — a renderer fills it from the resolved schema, and it is
@@ -250,9 +263,14 @@ export const INTERVAL_CAP_WIDTH = 8.0;
 /** The fill opacity of an interval BAND on a Line or an Area. `ChartStyle.IntervalBandOpacity`. */
 export const INTERVAL_BAND_OPACITY = 0.2;
 
+/** Whether the chart reads its series off its rows: it states them nowhere. */
+export const derivesSeries = (spec: ChartLowerSpec): boolean =>
+  spec.series === undefined && spec.yFields.length === 0;
+
 /** Whether the chart's `interval` is read: one series on a Bar, Line, Area or Scatter. */
 export const intervalApplies = (spec: ChartLowerSpec): boolean =>
   spec.interval !== undefined &&
+  spec.series === undefined &&
   spec.yFields.length === 1 &&
   (spec.kind === 'Bar' || spec.kind === 'Line' || spec.kind === 'Area' || spec.kind === 'Scatter');
 
@@ -272,9 +290,13 @@ export const sortApplies = (spec: ChartLowerSpec): ChartLowerSpec['sortBy'] =>
       : undefined;
 
 /** Phase 2843 (D86) — whether a HORIZONTAL frame is drawn: a `Bar` declaring
- * `'Horizontal'` over a category axis. A temporal Bar is drawn vertical. */
+ * `'Horizontal'` over a category axis. A temporal Bar is drawn vertical, as is a
+ * stated list that is not all bars on one axis (Phase 3126). */
 export const horizontalApplies = (spec: ChartLowerSpec): boolean =>
-  spec.kind === 'Bar' && spec.orientation === 'Horizontal' && spec.xScale !== 'Temporal';
+  spec.kind === 'Bar' &&
+  spec.orientation === 'Horizontal' &&
+  spec.xScale !== 'Temporal' &&
+  (spec.series ?? []).every((s) => (s.kind ?? 'Bar') === 'Bar' && s.axis !== 'Secondary');
 
 /** Phase 2843 (D86) — the facet column, where the kind draws a facet grid. */
 export const facetApplies = (spec: ChartLowerSpec): string | undefined =>
@@ -358,12 +380,13 @@ export const derivedSeriesFields = (
   return [...listed, ...[...series].filter((c) => !stated.has(c)).sort(ordinal)];
 };
 
-/** The series a chart plots: its authored `yFields`, or the columns derived from `rows`. */
+/** The series a settled chart plots: its authored `yFields`, or the columns derived
+ * from `rows`. */
 export const seriesFieldsOf = (
   spec: ChartLowerSpec,
   rows: readonly ChartRow[],
 ): readonly string[] =>
-  spec.yFields.length > 0 ? spec.yFields : derivedSeriesFields(spec.xField, rows, spec.columns);
+  derivesSeries(spec) ? derivedSeriesFields(spec.xField, rows, spec.columns) : spec.yFields;
 
 export const stringOf = (row: ChartRow, field: string): string => {
   const v = row[field];
