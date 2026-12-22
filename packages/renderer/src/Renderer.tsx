@@ -31,6 +31,7 @@ import { type BehindView, withSelectionSeeds, withStateSeeds } from '@fuaran-ui/
 
 import type { BindingSources } from './bindings.js';
 import { renderText } from './bindings.js';
+import { createTransformCache, type TransformCache } from './transformCache.js';
 import type { GridDragCell, RenderContext } from './context.js';
 import { collectFragments, createRenderBudget } from './context.js';
 import { customHashFloorOf } from './customHash.js';
@@ -287,15 +288,41 @@ export function FuaranRenderer<TMsg>(props: FuaranRendererProps<TMsg>): ReactEle
   // deriving over the same key read the same rows. The host's map wins on
   // every key it names (charter §4). The seed walk itself is cached per tree.
   const hostSources = props.sources ?? noSources;
+  // Phase 1765 — per-renderer bounded Transform site cache (used whenever the
+  // caller omits `sources.transformCache`), isolated per mounted instance like
+  // `gridDrag` below so two renderers on one page never evict each other.
+  const defaultTransformCacheRef = useRef<TransformCache | undefined>(undefined);
+  if (defaultTransformCacheRef.current === undefined) {
+    defaultTransformCacheRef.current = createTransformCache();
+  }
+  const defaultTransformCache = defaultTransformCacheRef.current;
+  // Memoise seeded `state` on `(tree, hostSources.state)` alone so a filter,
+  // selection or query write never allocates a fresh `state` wrapper when state
+  // itself is untouched.
+  const stateWithSeeds = useMemo(
+    () =>
+      withStateSeeds(
+        props.tree,
+        hostSources.state !== undefined ? { state: hostSources.state } : {},
+      ).state,
+    [props.tree, hostSources.state],
+  );
   // Phase 2474 — and a static table's designed selection under `selections`
   // (`withSelectionSeeds`), so the selected row is marked from the first frame.
-  const sources = useMemo(
-    () =>
-      withSelectionSeeds(props.tree, withStateSeeds(props.tree, hostSources), (s, cell) =>
-        renderText(s, cell as Parameters<typeof renderText>[1]),
-      ),
-    [props.tree, hostSources],
-  );
+  const sources = useMemo(() => {
+    const withState: BindingSources =
+      stateWithSeeds === hostSources.state
+        ? hostSources
+        : stateWithSeeds !== undefined
+          ? { ...hostSources, state: stateWithSeeds }
+          : hostSources;
+    const seeded = withSelectionSeeds(props.tree, withState, (s, cell) =>
+      renderText(s, cell as Parameters<typeof renderText>[1]),
+    );
+    return seeded.transformCache !== undefined
+      ? seeded
+      : { ...seeded, transformCache: defaultTransformCache };
+  }, [props.tree, hostSources, stateWithSeeds, defaultTransformCache]);
   const fragments = useMemo(
     () => collectFragments(new Map<string, Node<TMsg>>(), props.tree),
     [props.tree],

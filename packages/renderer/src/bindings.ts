@@ -55,6 +55,12 @@ import {
 } from '@fuaran-ui/ops';
 
 import type { FieldDecoder } from './fieldValue.js';
+import {
+  getInternalTransformCache,
+  siteChannelOf,
+  type TransformCache,
+  type TransformCacheSource,
+} from './transformCache.js';
 
 /**
  * Coerce a resolved scalar to a `Cell` for a `Transform` param env (Phase 424). Every numeric arm
@@ -143,6 +149,13 @@ export interface BindingSources {
    * `BindingResolver.BindingSources.CapabilityInvoker`.
    */
   readonly capabilityInvoker?: CapabilityInvoker;
+  /**
+   * Phase 1765 — bounded per-site `Binding.Transform` reuse store, keyed on the
+   * effective pipeline closed over its bound parameters. `<FuaranRenderer>`
+   * furnishes one per mounted instance when omitted; pass an explicit cache to
+   * share or observe reuse across direct `resolve` calls.
+   */
+  readonly transformCache?: TransformCache;
 }
 
 export const emptySources: BindingSources = {};
@@ -223,6 +236,9 @@ const resolveAt = <T>(
     case 'Static':
       return { kind: 'Resolved', value: binding.value };
     case 'Query': {
+      if (binding.dependsOn !== undefined) {
+        for (const dep of binding.dependsOn) ownValue(sources.filters, dep);
+      }
       if (binding.name === NOT_PROVIDED_SENTINEL) return { kind: 'NotResolved' };
       const raw = ownValue(sources.queryResults, binding.name);
       if (raw === undefined) return { kind: 'NotResolved' };
@@ -365,7 +381,13 @@ const resolveAt = <T>(
       // through `resolveScalarWith` instead.
       const frame = evalTransformFrame(sources, binding, depth);
       if (!frame.ok) return { kind: 'Errored', message: frame.error };
-      return { kind: 'Resolved', value: tableToRows(frame.value) as T };
+      const cache =
+        sources.transformCache !== undefined
+          ? getInternalTransformCache(sources.transformCache)
+          : undefined;
+      const rows =
+        cache !== undefined ? cache.toRows(frame.value, tableToRows) : tableToRows(frame.value);
+      return { kind: 'Resolved', value: rows as T };
     }
     case 'Expr': {
       // Phase 1534 - the scalar expression. This is the GENERIC arm, for a slot
@@ -429,6 +451,7 @@ const evalTransformFrame = (
   sources: BindingSources,
   binding: Extract<Binding<unknown>, { kind: 'Transform' }>,
   depth = 1,
+  useCache = true,
 ):
   | { readonly ok: true; readonly value: Table }
   | { readonly ok: false; readonly error: string } => {
@@ -438,6 +461,10 @@ const evalTransformFrame = (
       error: `Binding nesting depth ${depth} exceeds MAX_NODE_DEPTH = ${MAX_NODE_DEPTH}`,
     };
   }
+  const cache =
+    useCache && sources.transformCache !== undefined
+      ? getInternalTransformCache(sources.transformCache)
+      : undefined;
   const refs = sources.transformRefs ?? {};
   const resolveRef: SourceResolver = (name) => {
     const t = ownValue(refs, name);
@@ -452,6 +479,7 @@ const evalTransformFrame = (
   // is what keeps output byte-identical to the snapshot era. Non-tabular live
   // values error loudly, never silently.
   let inputTable: Table | undefined;
+  let cacheSource: TransformCacheSource;
   if (binding.source.kind === 'Live') {
     const live = binding.source;
     const r = resolveAt<JsonValue>(sources, live.binding, depth + 1);
@@ -475,7 +503,7 @@ const evalTransformFrame = (
       }
       inputTable = live.initial.table;
     } else if (r.kind === 'Resolved') {
-      const t = liveValueToTable(r.value);
+      const t = cache !== undefined ? cache.toLiveTable(r.value) : liveValueToTable(r.value);
       if (!t.ok) return { ok: false, error: `Transform live source: ${t.error}` };
       inputTable = t.value;
     } else if (r.kind === 'Errored') {
@@ -483,6 +511,11 @@ const evalTransformFrame = (
     } else {
       return { ok: false, error: `Transform live source is an unresolved i18n key '${r.key}'` };
     }
+    cacheSource = {
+      kind: 'Live',
+      channel: siteChannelOf(live.binding),
+      table: inputTable,
+    };
   } else {
     const ds = binding.source.source;
     inputTable = ds.kind === 'Embedded' ? ds.table : ownValue(refs, ds.name);
@@ -490,6 +523,10 @@ const evalTransformFrame = (
       const refName = ds.kind === 'Ref' ? ds.name : '';
       return { ok: false, error: `Transform source ref '${refName}' not provided` };
     }
+    cacheSource =
+      ds.kind === 'Embedded'
+        ? { kind: 'Embedded', table: inputTable }
+        : { kind: 'Ref', name: ds.name, table: inputTable };
   }
   const params = binding.params ?? [];
   const env = nullProtoRecord<Cell>();
@@ -534,12 +571,19 @@ const evalTransformFrame = (
   const pipeline = substituted.filter(
     (step) => step.kind !== 'filter' || stepParams(step).every((pn) => !unbound.has(pn)),
   );
-  const out =
-    params.length > 0
-      ? evalPipelineWithInEnv(resolveRef, env, pipeline, inputTable)
-      : evalPipelineWith(resolveRef, pipeline, inputTable);
-  if (!out.ok) return { ok: false, error: `Transform evaluation failed: ${out.error.kind}` };
-  return { ok: true, value: out.value };
+  const runUncached = ():
+    | { readonly ok: true; readonly value: Table }
+    | { readonly ok: false; readonly error: string } => {
+    const out =
+      params.length > 0
+        ? evalPipelineWithInEnv(resolveRef, env, pipeline, inputTable)
+        : evalPipelineWith(resolveRef, pipeline, inputTable);
+    if (!out.ok) return { ok: false, error: `Transform evaluation failed: ${out.error.kind}` };
+    return { ok: true, value: out.value };
+  };
+  return cache !== undefined
+    ? cache.evaluate(cacheSource, env, pipeline, refs, runUncached)
+    : runUncached();
 };
 
 /**
@@ -587,7 +631,7 @@ const evalExprCell = (
     ],
     ...(binding.params !== undefined ? { params: binding.params } : {}),
   };
-  const frame = evalTransformFrame(sources, asTransform, depth);
+  const frame = evalTransformFrame(sources, asTransform, depth, false);
   if (!frame.ok) {
     // `evalTransformFrame`'s messages say "Transform"; an author looking at an
     // `Expr` binding has no Transform to look for.
