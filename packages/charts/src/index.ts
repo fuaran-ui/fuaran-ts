@@ -43,7 +43,14 @@ export {
   // written in; one definition with the marks.
   sortedRows,
 } from './spec.js';
-export { lower, lowerNode } from './lower.js';
+export { lower, lowerNode, tryLowerWithDiagnostics } from './lower.js';
+// Phase 3124 — what a lowering measured of its own legibility.
+export type {
+  ChartLayoutDiagnostics,
+  ChartLayoutFinding,
+  ChartLoweringResult,
+  ChartRefusal,
+} from './diagnostics.js';
 export {
   type ChartTable,
   TABLE_ROW_LIMIT,

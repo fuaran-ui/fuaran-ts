@@ -29,6 +29,23 @@ const drawing = lower(spec, rows); // a DrawingSpec
 const wire = encodeNode(lowerNode('chart-revenue', spec, rows)); // canonical JSON
 ```
 
+## Layout diagnostics
+
+`tryLowerWithDiagnostics(spec, rows, style?)` is `lower` with an account of the layout: the same drawing, and a
+`ChartLayoutDiagnostics` whose `findings` name each legibility threshold the chart breached. An author, or a
+model repairing its own chart, reads them instead of looking at the picture.
+
+```ts
+import { tryLowerWithDiagnostics } from '@fuaran-ui/charts';
+
+const result = tryLowerWithDiagnostics(spec, rows);
+if ('refusal' in result) {
+  result.refusal; // { code: 'too-many-facets', limit: 12, observed: 13 }
+} else {
+  result.diagnostics.findings; // [{ code: 'x-labels-vertical', threshold: 30, value: 90 }]
+}
+```
+
 ## Sparkline
 
 A `Sparkline` carries a bare bound series and nothing else, so every host that

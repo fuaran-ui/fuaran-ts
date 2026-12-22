@@ -217,7 +217,7 @@ const UNIT_WORDS: Readonly<Record<number, string>> = {
 const UNIT_SI: Readonly<Record<number, string>> = { 3: 'k', 6: 'M', 9: 'G', 12: 'T', 15: 'P' };
 const UNIT_COMPACT: Readonly<Record<number, string>> = { 3: 'K', 6: 'M', 9: 'B', 12: 'T', 15: 'Q' };
 
-interface DisplayUnit {
+export interface DisplayUnit {
   readonly divisor: number;
   readonly tickSuffix: string;
   readonly dropSymbol: boolean;

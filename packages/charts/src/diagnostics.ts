@@ -1,0 +1,385 @@
+// @fuaran-ui/charts — what a chart's layout cost its reader (Phase 3124).
+//
+// One module of the package split along its section boundaries (Phase 2076); the
+// package entry (index.ts) re-exports the public surface.
+//
+// NORMATIVE CROSS-HOST SPEC (WIRE_FORMAT §3.6.46): each metric's formula, unit
+// and rounding, and each threshold, reproduced from the reference host's
+// `ChartLayoutDiagnostics`; the `chart-lowering/diagnostics/` subfamily pins them.
+//
+// The diagnostics OBSERVE. No mark moves for them, and none is computed unless
+// `tryLowerWithDiagnostics` asks: a lowering hands back its drawing and a closure
+// over the stage records it already holds (`Lowering`), so the two are one pass
+// and `lower` / `stage` run no part of this.
+
+import type { ChartLegendPosition, DrawingSpec, Shape } from '@fuaran-ui/schema';
+
+import {
+  H,
+  LABEL_TILT_DEGREES,
+  LEGEND_ROW_PITCH_Y,
+  LEGEND_SWATCH_SIZE,
+  SCATTER_POINT_RADIUS,
+  VERTICAL_TILT_DEGREES,
+  W,
+  r2,
+} from './layout.js';
+import type {
+  CategoryAxis,
+  Frame,
+  LegendLayout,
+  PlotArea,
+  SeriesData,
+  ValueAxis,
+} from './lower.js';
+import { literal } from './shapes.js';
+import type { ChartLowerSpec } from './spec.js';
+
+// ─── The public answer ────────────────────────────────────────────────────────
+
+/** One breached threshold of a chart's layout: what a caller repairs from. */
+export interface ChartLayoutFinding {
+  /** The stable code naming what was breached, e.g. `x-labels-vertical`. */
+  readonly code: string;
+  readonly threshold: number;
+  readonly value: number;
+}
+
+/** What a chart's lowering measured of its own legibility. Its canonical JSON is
+ * `JSON.stringify` of the value: the members are declared in canonical order. */
+export interface ChartLayoutDiagnostics {
+  /** Every breached threshold, in a fixed order; empty for a clean chart. */
+  readonly findings: readonly ChartLayoutFinding[];
+  /** Legend entries below the canvas's bottom edge, where they are clipped. */
+  readonly hiddenLegendEntries: number;
+  /** Whether a declared top or bottom legend did not fit its band and is drawn as
+   * the right-hand column instead. */
+  readonly legendBandOverflowed: boolean;
+  /** Where the legend is drawn; `None` when there is none. */
+  readonly legendPlacement: ChartLegendPosition;
+  /** The share of a scatter's marks drawn in a square another mark already holds. */
+  readonly overplotRatio: number;
+  /** The plot rectangle's share of the canvas. */
+  readonly plotAreaFraction: number;
+  /** Declared annotation labels that did not fit and are not drawn. */
+  readonly suppressedAnnotationLabels: number;
+  /** Declared data labels that did not fit and are not drawn. */
+  readonly suppressedDataLabels: number;
+  /** Category labels drawn cut short. */
+  readonly truncatedCategoryLabels: number;
+  /** Legend labels drawn cut short. */
+  readonly truncatedLegendLabels: number;
+  /** Value and date tick labels drawn cut short. */
+  readonly truncatedTickLabels: number;
+  /** The x labels' turn from horizontal, in degrees. */
+  readonly xLabelDegrees: number;
+  /** How the x labels are set: `horizontal`, `tilted`, `vertical`, or `none` when
+   * none is drawn. */
+  readonly xLabelRung: string;
+  /** The data's x positions to one drawn label, rounded up. */
+  readonly xLabelStride: number;
+}
+
+/** Why a lowering refused: the cap's stable code, the limit it breached and the
+ * magnitude observed. */
+export interface ChartRefusal {
+  readonly code: 'too-many-series' | 'too-many-points' | 'too-many-facets';
+  readonly limit: number;
+  readonly observed: number;
+}
+
+/** A drawing with its diagnostics, or the refusal drawing with its refusal: a
+ * chart the cost caps refuse has no layout to measure. */
+export type ChartLoweringResult =
+  | { readonly drawing: DrawingSpec; readonly diagnostics: ChartLayoutDiagnostics }
+  | { readonly drawing: DrawingSpec; readonly refusal: ChartRefusal };
+
+// ─── What a lowering hands back ───────────────────────────────────────────────
+
+/** What one lowering measured of its own picture, before any threshold. */
+export interface LayoutMeasures {
+  /** The turn of the x labels, or `undefined` when none is drawn. */
+  readonly xLabelDegrees: number | undefined;
+  readonly xLabelStride: number;
+  readonly truncatedCategoryLabels: number;
+  readonly truncatedTickLabels: number;
+  readonly truncatedLegendLabels: number;
+  readonly suppressedDataLabels: number;
+  readonly suppressedAnnotationLabels: number;
+  readonly legendPlacement: ChartLegendPosition;
+  readonly legendBandOverflow: readonly [number, number] | undefined;
+  readonly hiddenLegendEntries: number;
+  /** The plot rectangle's area, in square canvas units. */
+  readonly plotUnits: number;
+  readonly scatterMarks: number;
+  readonly scatterCells: number;
+}
+
+/** A chart lowered: its drawing, and what the lowering measured — read only when
+ * asked. */
+export interface Lowered {
+  readonly drawing: DrawingSpec;
+  readonly measure: () => LayoutMeasures;
+}
+
+/** What lowering a chart gives: the chart lowered, or the refusal drawing. */
+export type Lowering = Lowered | { readonly drawing: DrawingSpec; readonly refusal: ChartRefusal };
+
+const refusalText = ({ code, limit, observed }: ChartRefusal): string => {
+  switch (code) {
+    case 'too-many-series':
+      return `Chart not rendered: ${observed} series exceeds the limit of ${limit}.`;
+    case 'too-many-points':
+      return `Chart not rendered: at least ${observed} data points exceeds the limit of ${limit} per series.`;
+    case 'too-many-facets':
+      return `Chart not rendered: ${observed} facets exceeds the limit of ${limit}.`;
+  }
+};
+
+/** The drawing a refused lowering produces: the canvas, no shapes, and the
+ * refusal as the accessible description — the reference host's refusal drawing. */
+export const refused = (spec: ChartLowerSpec, refusal: ChartRefusal): Lowering => ({
+  drawing: {
+    viewBox: { minX: 0.0, minY: 0.0, width: W, height: H },
+    shapes: [],
+    style: {},
+    handles: [],
+    ...(spec.title !== undefined ? { title: spec.title } : {}),
+    description: literal(refusalText(refusal)),
+  },
+  refusal,
+});
+
+// ─── The measures ─────────────────────────────────────────────────────────────
+
+/** How many labels are drawn as something other than their text. */
+export const truncatedCount = (authored: readonly string[], drawn: readonly string[]): number =>
+  drawn.filter((d, i) => d !== authored[i]).length;
+
+/** The area of a plot rectangle; one squeezed past nothing has none. */
+export const plotUnitsOf = (width: number, height: number): number =>
+  Math.max(0.0, width) * Math.max(0.0, height);
+
+/** The data labels `dataLabels: 'Ends'` declares for a series chart: a value per
+ * bar, a total per stack, the last value of each line or area. */
+const declaredDataLabels = (spec: ChartLowerSpec, { n, series, stacked }: SeriesData): number => {
+  if (spec.dataLabels !== 'Ends') return 0;
+  const present = (i: number): number => series.filter((s) => s[i] !== undefined).length;
+  if (spec.kind === 'Bar') {
+    let count = 0;
+    for (let i = 0; i < n; i++) count += stacked ? Math.min(1, present(i)) : present(i);
+    return count;
+  }
+  return (spec.kind === 'Line' || spec.kind === 'Area') && n > 0 ? present(n - 1) : 0;
+};
+
+/** The annotation labels a chart declares: one per labelled annotation that
+ * resolves to a place on it. */
+const declaredAnnotationLabels = (data: SeriesData, xAxis: CategoryAxis): number =>
+  [
+    ...data.referenceLines.map(([, text]) => text),
+    ...data.referenceLinesX.map(([, text]) => text),
+    ...data.valueBands.map(([, , , text]) => text),
+    ...xAxis.eventMarkers.map(([, text]) => text),
+    ...xAxis.xBands.map(([, , , text]) => text),
+  ].filter((text) => text !== undefined).length;
+
+/** The scatter marks and the squares they occupy: the canvas is divided into
+ * squares one point across, and each mark is counted in the square its centre is
+ * in, so the cost is one step a mark. */
+const scatterOccupancy = (shapes: readonly Shape[]): readonly [number, number] => {
+  const side = 2.0 * SCATTER_POINT_RADIUS;
+  const occupied = new Set<string>();
+  let marks = 0;
+  for (const shape of shapes) {
+    if (shape.kind !== 'Circle') continue;
+    marks++;
+    occupied.add(`${Math.floor(shape.cx / side)},${Math.floor(shape.cy / side)}`);
+  }
+  return [marks, occupied.size];
+};
+
+/** The measures a vertical chart and a horizontal Bar share; each adds its axes. */
+export const sharedMeasures = (
+  spec: ChartLowerSpec,
+  data: SeriesData,
+  xAxis: CategoryAxis,
+  frm: Frame,
+  legendBox: LegendLayout,
+  plot: PlotArea,
+  dataLabelShapes: readonly Shape[],
+  annotationLabelShapes: readonly Shape[],
+): LayoutMeasures => {
+  const { legendEntries, legendTexts, legendPos, bandOverflow } = legendBox;
+  return {
+    xLabelDegrees: undefined,
+    xLabelStride: 0,
+    truncatedCategoryLabels: 0,
+    truncatedTickLabels: 0,
+    truncatedLegendLabels: truncatedCount(
+      legendEntries.map(([, t]) => t),
+      legendTexts,
+    ),
+    suppressedDataLabels: declaredDataLabels(spec, data) - dataLabelShapes.length,
+    suppressedAnnotationLabels:
+      declaredAnnotationLabels(data, xAxis) - annotationLabelShapes.length,
+    legendPlacement: legendPos,
+    legendBandOverflow: bandOverflow,
+    hiddenLegendEntries:
+      legendPos === 'Right'
+        ? legendTexts.filter(
+            (_, j) =>
+              plot.PLOT_Y0 + LEGEND_ROW_PITCH_Y * j + LEGEND_SWATCH_SIZE > frm.canvas.height,
+          ).length
+        : 0,
+    plotUnits: plotUnitsOf(plot.PLOT_W, plot.PLOT_H),
+    scatterMarks: 0,
+    scatterCells: 0,
+  };
+};
+
+/** What a chart in the vertical frame measured. */
+export const verticalMeasures = (
+  spec: ChartLowerSpec,
+  data: SeriesData,
+  vAxis: ValueAxis,
+  xAxis: CategoryAxis,
+  frm: Frame,
+  legendBox: LegendLayout,
+  plot: PlotArea,
+  seriesShapes: readonly Shape[],
+  dataLabelShapes: readonly Shape[],
+  annotationLabelShapes: readonly Shape[],
+): LayoutMeasures => {
+  const shared = sharedMeasures(
+    spec,
+    data,
+    xAxis,
+    frm,
+    legendBox,
+    plot,
+    dataLabelShapes,
+    annotationLabelShapes,
+  );
+  // Polar: no axis is drawn, and its categories are its legend's entries.
+  if (spec.kind === 'Pie') return shared;
+  const valueTicks = truncatedCount(
+    vAxis.ticks.map(vAxis.yTickText),
+    vAxis.ticks.map(frm.yTickLabelText),
+  );
+  if (!xAxis.isContinuousX)
+    return {
+      ...shared,
+      xLabelDegrees: data.n === 0 ? undefined : plot.tiltDegrees,
+      xLabelStride: Math.min(1, data.n),
+      truncatedCategoryLabels: truncatedCount(data.categories, plot.xLabelTexts),
+      truncatedTickLabels: valueTicks,
+    };
+  const ticks = xAxis.xTicks.length;
+  const positions = new Set(xAxis.xValues.filter((x) => !Number.isNaN(x))).size;
+  const [scatterMarks, scatterCells] =
+    spec.kind === 'Scatter' ? scatterOccupancy(seriesShapes) : [0, 0];
+  return {
+    ...shared,
+    xLabelDegrees: ticks === 0 ? undefined : plot.tiltDegrees,
+    xLabelStride:
+      ticks === 0 ? 0 : xAxis.isTemporal ? Math.max(1, Math.ceil(positions / ticks)) : 1,
+    truncatedTickLabels:
+      valueTicks + truncatedCount(xAxis.xTicks.map(xAxis.xTickText), plot.xLabelTexts),
+    scatterMarks,
+    scatterCells,
+  };
+};
+
+/** A facet grid's measures: the whole chart's legend, and its panels' worst label
+ * turn and stride with everything else added up. */
+export const facetedMeasures = (
+  legend: LayoutMeasures,
+  panels: readonly LayoutMeasures[],
+): LayoutMeasures => {
+  const total = (f: (p: LayoutMeasures) => number): number =>
+    panels.reduce((acc, p) => acc + f(p), 0);
+  const turns = panels.flatMap((p) => (p.xLabelDegrees === undefined ? [] : [p.xLabelDegrees]));
+  return {
+    ...legend,
+    xLabelDegrees: turns.length === 0 ? undefined : Math.max(...turns),
+    xLabelStride: Math.max(...panels.map((p) => p.xLabelStride)),
+    truncatedCategoryLabels: total((p) => p.truncatedCategoryLabels),
+    truncatedTickLabels: total((p) => p.truncatedTickLabels),
+    suppressedDataLabels: total((p) => p.suppressedDataLabels),
+    suppressedAnnotationLabels: total((p) => p.suppressedAnnotationLabels),
+    plotUnits: total((p) => p.plotUnits),
+    scatterMarks: total((p) => p.scatterMarks),
+    scatterCells: total((p) => p.scatterCells),
+  };
+};
+
+// ─── The thresholds ───────────────────────────────────────────────────────────
+
+/** The share of the canvas below which a plot is reported as starved. */
+const MINIMUM_PLOT_AREA_FRACTION = 0.2;
+
+/** The degree of overplotting above which a scatter's marks are reported. */
+const MAXIMUM_OVERPLOT_RATIO = 0.25;
+
+/** Round to four decimals, half up: the rounding of the two ratios. */
+const r4 = (x: number): number => Math.floor(x * 10000.0 + 0.5) / 10000.0;
+
+/** The diagnostics of a chart measured on the shipped canvas. */
+export const diagnosticsOf = (m: LayoutMeasures): ChartLayoutDiagnostics => {
+  const degrees = m.xLabelDegrees ?? 0;
+  const plotAreaFraction = r4(m.plotUnits / (W * H));
+  const overplotRatio =
+    m.scatterMarks === 0 ? 0 : r4((m.scatterMarks - m.scatterCells) / m.scatterMarks);
+
+  const findings: ChartLayoutFinding[] = [];
+  const above = (code: string, threshold: number, value: number): void => {
+    if (value > threshold) findings.push({ code, threshold, value });
+  };
+  above('x-labels-vertical', LABEL_TILT_DEGREES, degrees);
+  above('category-labels-truncated', 0, m.truncatedCategoryLabels);
+  above('tick-labels-truncated', 0, m.truncatedTickLabels);
+  above('legend-labels-truncated', 0, m.truncatedLegendLabels);
+  above('data-labels-suppressed', 0, m.suppressedDataLabels);
+  above('annotation-labels-suppressed', 0, m.suppressedAnnotationLabels);
+  if (m.legendBandOverflow !== undefined) {
+    const [packed, available] = m.legendBandOverflow;
+    findings.push({
+      code: 'legend-band-overflowed',
+      threshold: r2(available),
+      value: r2(packed),
+    });
+  }
+  above('legend-entries-hidden', 0, m.hiddenLegendEntries);
+  if (plotAreaFraction < MINIMUM_PLOT_AREA_FRACTION)
+    findings.push({
+      code: 'plot-area-starved',
+      threshold: MINIMUM_PLOT_AREA_FRACTION,
+      value: plotAreaFraction,
+    });
+  above('scatter-overplotted', MAXIMUM_OVERPLOT_RATIO, overplotRatio);
+
+  return {
+    findings,
+    hiddenLegendEntries: m.hiddenLegendEntries,
+    legendBandOverflowed: m.legendBandOverflow !== undefined,
+    legendPlacement: m.legendPlacement,
+    overplotRatio,
+    plotAreaFraction,
+    suppressedAnnotationLabels: m.suppressedAnnotationLabels,
+    suppressedDataLabels: m.suppressedDataLabels,
+    truncatedCategoryLabels: m.truncatedCategoryLabels,
+    truncatedLegendLabels: m.truncatedLegendLabels,
+    truncatedTickLabels: m.truncatedTickLabels,
+    xLabelDegrees: degrees,
+    xLabelRung:
+      m.xLabelDegrees === undefined
+        ? 'none'
+        : degrees <= 0
+          ? 'horizontal'
+          : degrees < VERTICAL_TILT_DEGREES
+            ? 'tilted'
+            : 'vertical',
+    xLabelStride: m.xLabelStride,
+  };
+};

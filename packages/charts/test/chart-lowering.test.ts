@@ -17,8 +17,10 @@ import { encodeNode } from '@fuaran-ui/ops';
 import { describe, expect, it } from 'vitest';
 
 import {
+  lower,
   lowerNode,
   tableModel,
+  tryLowerWithDiagnostics,
   TABLE_ROW_LIMIT,
   type ChartAxisUnitMode,
   type ChartTable,
@@ -863,6 +865,66 @@ describe('chart lowering — the data-table alternative (Phase 2804)', () => {
     expect(table.rows[TABLE_ROW_LIMIT - 1]).toEqual([
       `r${TABLE_ROW_LIMIT - 1}`,
       `${TABLE_ROW_LIMIT - 1}`,
+    ]);
+  });
+});
+
+// Phase 3124 — what a chart's layout cost its reader (`chart-lowering/diagnostics/`,
+// WIRE_FORMAT §3.6.46). Each input is a chart in the shape of the family it comes
+// from, and its golden the diagnostics' canonical JSON, or the refusal's. This host
+// lowers every kind the family holds, so no case is listed as not lowered.
+describe('chart lowering — the layout diagnostics (Phase 3124)', () => {
+  const dir = join(CHART_LOWERING_DIR, 'diagnostics');
+  const names = existsSync(dir)
+    ? readdirSync(dir)
+        .filter((f) => f.endsWith('.input.json'))
+        .map((f) => f.slice(0, -'.input.json'.length))
+        .sort()
+    : [];
+  const diagnose = (name: string) => {
+    const { spec, rows, style } = specAndRows(readInput(name, dir));
+    return tryLowerWithDiagnostics(spec, rows, style);
+  };
+
+  it('every input has its golden, and the subfamily is not empty', () => {
+    if (!existsSync(dir)) return;
+    const goldens = readdirSync(dir)
+      .filter((f) => f.endsWith('.expected.json'))
+      .map((f) => f.slice(0, -'.expected.json'.length))
+      .sort();
+    expect(goldens).toEqual(names);
+    expect(names.length).toBeGreaterThanOrEqual(21);
+  });
+
+  it.each(names)('%s measures its golden byte-for-byte', (name) => {
+    const result = diagnose(name);
+    const answer = 'refusal' in result ? { refusal: result.refusal } : result.diagnostics;
+    expect(JSON.stringify(answer)).toBe(readFileSync(join(dir, `${name}.expected.json`), 'utf8'));
+  });
+
+  it.each(names)('%s draws what `lower` draws', (name) => {
+    const { spec, rows, style } = specAndRows(readInput(name, dir));
+    expect(diagnose(name).drawing).toEqual(lower(spec, rows, style));
+  });
+
+  it('a clean chart has no finding, and every finding is raised by some case', () => {
+    if (!existsSync(dir)) return;
+    const codes = (name: string): string[] => {
+      const result = diagnose(name);
+      return 'refusal' in result ? [] : result.diagnostics.findings.map((f) => f.code);
+    };
+    expect(codes('clean')).toEqual([]);
+    expect([...new Set(names.flatMap(codes))].sort()).toEqual([
+      'annotation-labels-suppressed',
+      'category-labels-truncated',
+      'data-labels-suppressed',
+      'legend-band-overflowed',
+      'legend-entries-hidden',
+      'legend-labels-truncated',
+      'plot-area-starved',
+      'scatter-overplotted',
+      'tick-labels-truncated',
+      'x-labels-vertical',
     ]);
   });
 });

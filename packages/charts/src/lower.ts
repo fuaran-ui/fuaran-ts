@@ -49,6 +49,7 @@ import {
   LEGEND_LABEL_OFFSET_X,
   LEGEND_POSITION,
   LEGEND_ROW_PITCH_Y,
+  LEGEND_SWATCH_SIZE,
   MARGIN_BOTTOM,
   MARGIN_BOTTOM_MAX_SHARE,
   MARGIN_LEFT,
@@ -57,6 +58,7 @@ import {
   MARGIN_TOP,
   REFERENCE_OPACITY,
   REFERENCE_STROKE_WIDTH,
+  SCATTER_POINT_RADIUS,
   STACK_SEGMENT_GAP,
   SUBTITLE_BASELINE_Y,
   SUBTITLE_FONT_SIZE,
@@ -120,6 +122,15 @@ import {
   withheldStyle,
   withheldTip,
 } from './shapes.js';
+import type { ChartLoweringResult, Lowered, Lowering } from './diagnostics.js';
+import {
+  diagnosticsOf,
+  facetedMeasures,
+  refused,
+  sharedMeasures,
+  truncatedCount,
+  verticalMeasures,
+} from './diagnostics.js';
 import { lowerHeatmap } from './heatmap.js';
 import type { ChartLowerSpec, ChartLowerStyle, ChartRow } from './spec.js';
 import {
@@ -199,10 +210,38 @@ export const lower = (
   spec: ChartLowerSpec,
   rows: readonly ChartRow[],
   style?: ChartLowerStyle,
-): DrawingSpec => {
+): DrawingSpec => lowering(spec, rows, style).drawing;
+
+/**
+ * {@link lower}, and what that lowering measured of its own legibility (Phase
+ * 3124, WIRE_FORMAT §3.6.46): the same drawing from the same one pass. A chart
+ * the cost caps refuse has no layout, so it answers with its refusal beside the
+ * refusal drawing.
+ */
+export const tryLowerWithDiagnostics = (
+  spec: ChartLowerSpec,
+  rows: readonly ChartRow[],
+  style?: ChartLowerStyle,
+): ChartLoweringResult => {
+  const lowered = lowering(spec, rows, style);
+  return 'refusal' in lowered
+    ? lowered
+    : { drawing: lowered.drawing, diagnostics: diagnosticsOf(lowered.measure()) };
+};
+
+const lowering = (
+  spec: ChartLowerSpec,
+  rows: readonly ChartRow[],
+  style: ChartLowerStyle | undefined,
+): Lowering => {
   if (spec.kind === 'Heatmap') return lowerHeatmap(spec, rows);
   if (spec.yFields.length > 0) return lowerAdmitted(spec, rows, style);
-  return lowerWithFields(spec, derivedSeriesFields(spec.xField, rows, spec.columns), rows, style);
+  return loweringWithFields(
+    spec,
+    derivedSeriesFields(spec.xField, rows, spec.columns),
+    rows,
+    style,
+  );
 };
 
 /** Phase 3059 — {@link lower} of a series chart whose series `fields` are already
@@ -214,12 +253,20 @@ export const lowerWithFields = (
   fields: readonly string[],
   rows: readonly ChartRow[],
   style?: ChartLowerStyle,
-): DrawingSpec =>
+): DrawingSpec => loweringWithFields(spec, fields, rows, style).drawing;
+
+const loweringWithFields = (
+  spec: ChartLowerSpec,
+  fields: readonly string[],
+  rows: readonly ChartRow[],
+  style: ChartLowerStyle | undefined,
+): Lowering =>
   fields.length > MAX_DERIVED_SERIES
-    ? refusalDrawing(
-        spec,
-        `Chart not rendered: ${fields.length} series exceeds the limit of ${MAX_DERIVED_SERIES}.`,
-      )
+    ? refused(spec, {
+        code: 'too-many-series',
+        limit: MAX_DERIVED_SERIES,
+        observed: fields.length,
+      })
     : lowerAdmitted({ ...spec, yFields: [...fields] }, rows, style);
 
 /** Phase 2843 (D86) — an admitted series chart: past the facet cap it is the
@@ -228,15 +275,12 @@ const lowerAdmitted = (
   spec: ChartLowerSpec,
   rows: readonly ChartRow[],
   style: ChartLowerStyle | undefined,
-): DrawingSpec => {
+): Lowering => {
   const field = facetApplies(spec);
   if (field === undefined) return lowerSeries(spec, rows, style, undefined, layoutClausesOf(spec));
   const count = facetKeysOf(field, rows).length;
   return count > MAX_FACETS
-    ? refusalDrawing(
-        spec,
-        `Chart not rendered: ${count} facets exceeds the limit of ${MAX_FACETS}.`,
-      )
+    ? refused(spec, { code: 'too-many-facets', limit: MAX_FACETS, observed: count })
     : lowerFaceted(spec, field, rows, style);
 };
 
@@ -246,17 +290,6 @@ const lowerAdmitted = (
  * so a chart past it is already unreadable.
  */
 export const MAX_DERIVED_SERIES = 32;
-
-/** The drawing a refused lowering produces: the canvas, no shapes, and the
- * refusal as the accessible description — the reference host's refusal drawing. */
-const refusalDrawing = (spec: ChartLowerSpec, reason: string): DrawingSpec => ({
-  viewBox: { minX: 0.0, minY: 0.0, width: W, height: H },
-  shapes: [],
-  style: {},
-  handles: [],
-  ...(spec.title !== undefined ? { title: spec.title } : {}),
-  description: literal(reason),
-});
 
 /** Phase 2809 — the maximal runs of consecutive indices `0 .. n-1` for which
  * `present` holds, as `[first, last]` pairs in order. A Line or an Area draws
@@ -460,7 +493,7 @@ const seriesData = (
     dataMax,
   };
 };
-type SeriesData = ReturnType<typeof seriesData>;
+export type SeriesData = ReturnType<typeof seriesData>;
 
 // Stage 2 (`valueAxis`) — the nice value domain, its ticks, the display unit and
 // the tick text and tooltips that format a value.
@@ -570,7 +603,7 @@ const valueAxis = (spec: ChartLowerSpec, data: SeriesData) => {
     intervalTip,
   };
 };
-type ValueAxis = ReturnType<typeof valueAxis>;
+export type ValueAxis = ReturnType<typeof valueAxis>;
 
 // Stage 3 (`categoryAxis`) — scatter and temporal detection, the x annotation
 // positions, and the continuous x domain with its ticks.
@@ -763,7 +796,7 @@ const categoryAxis = (spec: ChartLowerSpec, data: SeriesData) => {
     xTickText,
   };
 };
-type CategoryAxis = ReturnType<typeof categoryAxis>;
+export type CategoryAxis = ReturnType<typeof categoryAxis>;
 
 // Stage 4 (`frame`) — text metrics, the axis titles, the top and left margins and
 // the pie's shares (layout input, so they are decided before the margins).
@@ -903,7 +936,7 @@ const frame = (
     pieFractions,
   };
 };
-type Frame = ReturnType<typeof frame>;
+export type Frame = ReturnType<typeof frame>;
 
 // Stage 5 (`legendLayout`) — the legend's entries, placement and measured band.
 const legendLayout = (spec: ChartLowerSpec, data: SeriesData, frm: Frame) => {
@@ -993,12 +1026,14 @@ const legendLayout = (spec: ChartLowerSpec, data: SeriesData, frm: Frame) => {
    * as the emitter computes it — that gap is the clearance to the right margin.
    * Strict `>`, so an exact fit stays a band. And the fallback is UNIFORM: the
    * whole legend moves, never a split across two edges. */
-  const bandOverflows =
-    (requestedPos === 'Top' || requestedPos === 'Bottom') &&
-    legendEntries.reduce((acc, [, t]) => acc + bandEntryWidth(t), 0.0) > bandAvailableW;
+  const bandOverflow = ((): readonly [number, number] | undefined => {
+    if (requestedPos !== 'Top' && requestedPos !== 'Bottom') return undefined;
+    const packed = legendEntries.reduce((acc, [, t]) => acc + bandEntryWidth(t), 0.0);
+    return packed > bandAvailableW ? [packed, bandAvailableW] : undefined;
+  })();
 
   /** The placement actually used. */
-  const legendPos: ChartLegendPosition = bandOverflows ? 'Right' : requestedPos;
+  const legendPos: ChartLegendPosition = bandOverflow !== undefined ? 'Right' : requestedPos;
 
   // COLUMN arms: the widest label decides the column, bounded by a share of the
   // canvas and truncated beyond it — the margin autosizes' posture, for the same
@@ -1024,13 +1059,14 @@ const legendLayout = (spec: ChartLowerSpec, data: SeriesData, frm: Frame) => {
     legendRows,
     legendEntries,
     bandEntryWidth,
+    bandOverflow,
     legendPos,
     legendTexts,
     legendColumnW,
     legendBandH,
   };
 };
-type LegendLayout = ReturnType<typeof legendLayout>;
+export type LegendLayout = ReturnType<typeof legendLayout>;
 
 // Stage 6 (`plotArea`) — the plot rectangle, the category label tilt and the
 // scales.
@@ -1200,7 +1236,7 @@ const plotArea = (
     xScale,
   };
 };
-type PlotArea = ReturnType<typeof plotArea>;
+export type PlotArea = ReturnType<typeof plotArea>;
 
 // Stage 7 (`axisChrome`) — gridlines, axes, the zero line, tick marks, tick and
 // category labels and the axis titles.
@@ -1793,7 +1829,7 @@ const seriesMarks = (
       0.0,
     );
     const radiusOf = (i: number): number | undefined => {
-      if (sizes.length === 0) return 4.0;
+      if (sizes.length === 0) return SCATTER_POINT_RADIUS;
       const v = sizes[i];
       if (v === undefined) return undefined;
       return maxSize > 0.0
@@ -2427,7 +2463,7 @@ const legendAndTitles = (
   // BAND (`Top` / `Bottom`): Phase 879's horizontal row, laid out cumulatively
   // from the plot's left edge at each entry's own natural width — unchanged for
   // `Top`, which is the pre-880 shape every pre-880 golden pins. A band that
-  // cannot PACK into the plot's width no longer runs off the edge: `bandOverflows`
+  // cannot PACK into the plot's width no longer runs off the edge: `bandOverflow`
   // above sends the whole legend to the column instead (operator decision,
   // 2026-08-18), so by the time this arm is reached the entries are known to fit.
   const legendLabelStyle = textStyle(LABEL_OPACITY, 'Start', tickSize, 'Normal');
@@ -2436,7 +2472,16 @@ const legendAndTitles = (
     const swatchX = PLOT_X1 + LEGEND_COLUMN_GAP;
     for (let j = 0; j < legendEntries.length; j++) {
       const rowTop = PLOT_Y0 + LEGEND_ROW_PITCH_Y * j;
-      legend.push(rectangle(r2(swatchX), r2(rowTop), 10.0, 10.0, 2.0, legendRows[j]![2]));
+      legend.push(
+        rectangle(
+          r2(swatchX),
+          r2(rowTop),
+          LEGEND_SWATCH_SIZE,
+          LEGEND_SWATCH_SIZE,
+          2.0,
+          legendRows[j]![2],
+        ),
+      );
       legend.push(
         label(
           r2(swatchX + LEGEND_LABEL_OFFSET_X),
@@ -2459,7 +2504,9 @@ const legendAndTitles = (
       // The label offsets from the ROUNDED swatch x, exactly as the reference
       // does — rounding the sum instead can differ in the last 2 dp.
       const sx = r2(lx);
-      legend.push(rectangle(sx, r2(rowTop), 10.0, 10.0, 2.0, legendRows[j]![2]));
+      legend.push(
+        rectangle(sx, r2(rowTop), LEGEND_SWATCH_SIZE, LEGEND_SWATCH_SIZE, 2.0, legendRows[j]![2]),
+      );
       legend.push(
         label(
           r2(sx + LEGEND_LABEL_OFFSET_X),
@@ -2855,7 +2902,7 @@ const lowerSeries = (
   shared: SharedScales | undefined,
   layoutClauses: readonly string[],
   canvas: Canvas = DEFAULT_CANVAS,
-): DrawingSpec => {
+): Lowered => {
   const spec = layoutSpec(specIn);
   const ownData = seriesData(spec, sourceRows, style);
   const data =
@@ -2950,7 +2997,22 @@ const lowerSeries = (
     ...(spec.title !== undefined ? { title: spec.title } : {}),
     ...(accessibleSummary !== undefined ? { description: literal(accessibleSummary) } : {}),
   };
-  return drawing;
+  return {
+    drawing,
+    measure: () =>
+      verticalMeasures(
+        spec,
+        data,
+        vAxis,
+        xAxis,
+        frm,
+        legendBox,
+        plot,
+        seriesShapes,
+        dataLabelShapes,
+        annotationLabelShapes,
+      ),
+  };
 };
 
 // ─── The layout members (Phase 2843, D86) ────────────────────────────────────
@@ -3082,7 +3144,7 @@ const lowerHorizontalBar = (
   xAxis: CategoryAxis,
   frmIn: Frame,
   layoutClauses: readonly string[],
-): DrawingSpec => {
+): Lowered => {
   const { n, m, series, categories, cumsFor } = data;
   const { niceLo, niceHi, ticks, yDisplayUnit, yTickText } = vAxis;
   const { canvas, tickSize, lineHeight, widestOf, xTitle, yTitle } = frmIn;
@@ -3229,12 +3291,14 @@ const lowerHorizontalBar = (
 
   // A reference line addresses the value axis, which runs across: it is drawn
   // and labelled as an x reference line is, keeping its own mark identity.
-  const annotations = annotationMarks(
-    { ...data, referenceLines: [], referenceLinesX: data.referenceLines, valueBands: [] },
-    { ...xAxis, eventMarkers: [], xBands: [] },
-    frm,
-    plot,
-  );
+  const annotatedData: SeriesData = {
+    ...data,
+    referenceLines: [],
+    referenceLinesX: data.referenceLines,
+    valueBands: [],
+  };
+  const annotatedAxis: CategoryAxis = { ...xAxis, eventMarkers: [], xBands: [] };
+  const annotations = annotationMarks(annotatedData, annotatedAxis, frm, plot);
   const referenceLineShapes = annotations.referenceLineShapes.map(
     (sh: Shape): Shape =>
       sh.kind === 'Line' && sh.style.markId !== undefined
@@ -3309,7 +3373,7 @@ const lowerHorizontalBar = (
 
   const titles = legendAndTitles(spec, frm, legendBox, plot, chrome);
   const accessibleSummary = accessibleSummaryOf(spec, data, vAxis, xAxis, frm, layoutClauses);
-  return {
+  const drawing: DrawingSpec = {
     viewBox: { minX: 0.0, minY: 0.0, width: canvas.width, height: canvas.height },
     shapes: [
       ...gridlines,
@@ -3332,6 +3396,24 @@ const lowerHorizontalBar = (
     ...(spec.title !== undefined ? { title: spec.title } : {}),
     ...(accessibleSummary !== undefined ? { description: literal(accessibleSummary) } : {}),
   };
+  return {
+    drawing,
+    measure: () => ({
+      ...sharedMeasures(
+        spec,
+        annotatedData,
+        annotatedAxis,
+        frm,
+        legendBox,
+        plot,
+        dataLabelShapes,
+        annotations.annotationLabelShapes,
+      ),
+      xLabelDegrees: n === 0 ? undefined : 0.0,
+      xLabelStride: Math.min(1, n),
+      truncatedCategoryLabels: truncatedCount(categories, categoryTexts),
+    }),
+  };
 };
 
 /** The facet grid. */
@@ -3340,7 +3422,7 @@ const lowerFaceted = (
   field: string,
   sourceRows: readonly ChartRow[],
   style: ChartLowerStyle | undefined,
-): DrawingSpec => {
+): Lowered => {
   const spec = layoutSpec(specIn);
   const rows = sortedRows(spec, sourceRows);
   const keys = facetKeysOf(field, rows);
@@ -3412,23 +3494,39 @@ const lowerFaceted = (
     });
   };
 
-  const panels: Shape[] = keys.flatMap((key, i) => {
+  const panels = keys.map((key, i) => {
     const { subtitle: _subtitle, sortBy: _sortBy, facetField: _facetField, ...kept } = spec;
     const panelSpec: ChartLowerSpec = { ...kept, title: literal(key), legendPosition: 'None' };
     const panel = lowerSeries(panelSpec, panelRows(key), style, shared, [], panelCanvas);
     const dx = r2((i % columns) * cellW);
     const dy = r2(gridY0 + Math.floor(i / columns) * cellH);
-    return panel.shapes.map((sh) => placeInPanel(key, dx, dy, sh));
+    return {
+      shapes: panel.drawing.shapes.map((sh) => placeInPanel(key, dx, dy, sh)),
+      measure: panel.measure,
+    };
   });
 
   const accessibleSummary = accessibleSummaryOf(spec, data, vAxis, xAxis, frm, clauses);
-  return {
+  const drawing: DrawingSpec = {
     viewBox: { minX: 0.0, minY: 0.0, width: W, height: H },
-    shapes: [...panels, ...titles.legend, ...titles.titleShapes, ...titles.subtitleShapes],
+    shapes: [
+      ...panels.flatMap((p) => p.shapes),
+      ...titles.legend,
+      ...titles.titleShapes,
+      ...titles.subtitleShapes,
+    ],
     style: {},
     handles: [],
     ...(spec.title !== undefined ? { title: spec.title } : {}),
     ...(accessibleSummary !== undefined ? { description: literal(accessibleSummary) } : {}),
+  };
+  return {
+    drawing,
+    measure: () =>
+      facetedMeasures(
+        sharedMeasures(spec, data, xAxis, frm, legendBox, plot, [], []),
+        panels.map((p) => p.measure()),
+      ),
   };
 };
 

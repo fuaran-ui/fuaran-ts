@@ -47,6 +47,7 @@ import {
   LABEL_OPACITY,
   LEGEND_COLUMN_GAP,
   LEGEND_LABEL_OFFSET_X,
+  LEGEND_SWATCH_SIZE,
   MARGIN_BOTTOM,
   MARGIN_LEFT,
   MARGIN_LEFT_MAX_SHARE,
@@ -63,6 +64,8 @@ import {
   niceDomain,
   r2,
 } from './layout.js';
+import type { Lowered, Lowering } from './diagnostics.js';
+import { plotUnitsOf, refused, truncatedCount } from './diagnostics.js';
 import { formatValue } from './numberFormat.js';
 import {
   TIP_SEPARATOR,
@@ -122,7 +125,6 @@ export const HEATMAP_CELL_GAP = 2.0;
 const TITLE_FONT_SIZE = 18.0;
 const TITLE_BASELINE_Y = 22.0;
 const TICK_LABEL_BASELINE_DY = 4.0;
-const LEGEND_SWATCH_SIZE = 10.0;
 
 /** The reference host's Phase-790 point budget, applied to the cell grid. */
 export const MAX_HEATMAP_CELLS = 10_000;
@@ -239,29 +241,18 @@ const heatmapScale = (scale: ChartScale | undefined, values: readonly number[]):
 
 // ─── The arm ──────────────────────────────────────────────────────────────────
 
-/** The drawing a refused heatmap produces — the reference host's refusal drawing
- * for `TooManyPoints`. */
-const refusalDrawing = (spec: ChartLowerSpec, atLeast: number): DrawingSpec => ({
-  viewBox: { minX: 0.0, minY: 0.0, width: W, height: H },
-  shapes: [],
-  style: {},
-  handles: [],
-  ...(spec.title !== undefined ? { title: spec.title } : {}),
-  description: literal(
-    `Chart not rendered: at least ${atLeast} data points exceeds the limit of ${MAX_HEATMAP_CELLS} per series.`,
-  ),
-});
-
 /** Lower a `Heatmap` chart: the reference host's cost caps (the row cap read to
  * the budget + 1, then the cell grid), then the cell grid. */
-export const lowerHeatmap = (spec: ChartLowerSpec, rows: readonly ChartRow[]): DrawingSpec => {
-  if (rows.length > MAX_HEATMAP_CELLS) return refusalDrawing(spec, MAX_HEATMAP_CELLS + 1);
+export const lowerHeatmap = (spec: ChartLowerSpec, rows: readonly ChartRow[]): Lowering => {
+  const refusedAt = (observed: number): Lowering =>
+    refused(spec, { code: 'too-many-points', limit: MAX_HEATMAP_CELLS, observed });
+  if (rows.length > MAX_HEATMAP_CELLS) return refusedAt(MAX_HEATMAP_CELLS + 1);
   const grid = heatmapGrid(spec, rows);
   const cellCount = grid.xKeys.length * grid.rowKeys.length;
-  return cellCount > MAX_HEATMAP_CELLS ? refusalDrawing(spec, cellCount) : drawHeatmap(spec, grid);
+  return cellCount > MAX_HEATMAP_CELLS ? refusedAt(cellCount) : drawHeatmap(spec, grid);
 };
 
-const drawHeatmap = (spec: ChartLowerSpec, grid: HeatmapGrid): DrawingSpec => {
+const drawHeatmap = (spec: ChartLowerSpec, grid: HeatmapGrid): Lowered => {
   const tickSize = TICK_FONT_SIZE;
   const lineHeight = textLineHeight(tickSize, TEXT_LINE_HEIGHT_FACTOR);
   const widestOf = (fontSize: number, texts: readonly string[]): number =>
@@ -439,11 +430,12 @@ const drawHeatmap = (spec: ChartLowerSpec, grid: HeatmapGrid): DrawingSpec => {
       chromeLabel('End'),
     ),
   );
-  const columnLabelShapes = grid.xKeys.map((key, i) =>
+  const columnLabels = grid.xKeys.map((key) => truncateToWidth(tickSize, cellW, key));
+  const columnLabelShapes = columnLabels.map((text, i) =>
     label(
       r2(centreX(i)),
       r2(plotY1 + CATEGORY_LABEL_OFFSET_Y),
-      literal(truncateToWidth(tickSize, cellW, key)),
+      literal(text),
       chromeLabel('Middle'),
     ),
   );
@@ -552,7 +544,7 @@ const drawHeatmap = (spec: ChartLowerSpec, grid: HeatmapGrid): DrawingSpec => {
     ...withheldClause(grid.withheld.size),
   ];
 
-  return {
+  const drawing: DrawingSpec = {
     viewBox: { minX: 0.0, minY: 0.0, width: W, height: H },
     shapes: [
       ...cells,
@@ -570,5 +562,24 @@ const drawHeatmap = (spec: ChartLowerSpec, grid: HeatmapGrid): DrawingSpec => {
     description: literal(
       clampText(SUMMARY_MAX_CHARS, clauses.join(SUMMARY_CLAUSE_SEPARATOR) + '.'),
     ),
+  };
+  return {
+    drawing,
+    measure: () => ({
+      xLabelDegrees: n === 0 ? undefined : 0.0,
+      xLabelStride: Math.min(1, n),
+      truncatedCategoryLabels:
+        truncatedCount(grid.xKeys, columnLabels) + truncatedCount(grid.rowKeys, rowLabels),
+      truncatedTickLabels: 0,
+      truncatedLegendLabels: 0,
+      suppressedDataLabels: spec.dataLabels === 'Ends' ? values.length - cellLabels.length : 0,
+      suppressedAnnotationLabels: 0,
+      legendPlacement: legend.length > 0 ? 'Right' : 'None',
+      legendBandOverflow: undefined,
+      hiddenLegendEntries: 0,
+      plotUnits: plotUnitsOf(plotW, plotH),
+      scatterMarks: 0,
+      scatterCells: 0,
+    }),
   };
 };

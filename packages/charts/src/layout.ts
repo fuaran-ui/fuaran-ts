@@ -131,6 +131,12 @@ export const LEGEND_LABEL_OFFSET_X = 15.0;
 export const LEGEND_ENTRY_GAP = 24.0;
 /** COLUMN arms only. Vertical pitch between legend rows (Phase 880). */
 export const LEGEND_ROW_PITCH_Y = 20.0;
+
+/** The side of a legend entry's square swatch. */
+export const LEGEND_SWATCH_SIZE = 10.0;
+
+/** The radius of a Scatter point with no size channel. */
+export const SCATTER_POINT_RADIUS = 4.0;
 /** COLUMN arms (and the `Bottom` band). Baseline nudge from a legend row's TOP
  * to its label's baseline — the relation that lets a row be placed by its top
  * edge and still read as one line. */

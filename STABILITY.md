@@ -3545,6 +3545,16 @@ titles, the pie, and the accessible summary), composed in that order. The lowere
 - The parity suite's two Phase 2768 entries that recorded the client drawing no control are retired: both tiers now
   emit `fuaran-grid-exportable` and `fuaran-grid-export`.
 
+### Unreleased — a chart's lowering reports what its layout cost the reader (Phase 3124)
+
+- **`@fuaran-ui/charts` rides the untagged `0.18.1`** (additive): `tryLowerWithDiagnostics(spec, rows, style?)` answers
+  the drawing `lower` answers together with its `ChartLayoutDiagnostics` — how the x labels are set and how many
+  positions each stands for, the labels cut short, the declared labels not drawn, where the legend went and what it
+  hides, the plot's share of the canvas, a scatter's overplotting, and a finding (`code`, `threshold`, `value`) for each
+  breached threshold — or, for a chart the cost caps refuse, the refusal drawing with its `ChartRefusal`. Both come from
+  one pass, and `lower`, `lowerNode` and `stage` compute none of it. Every existing golden is byte-unchanged;
+  `packages/charts/test/chart-lowering.test.ts` certifies the `chart-lowering/diagnostics/` vectors byte for byte.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.
