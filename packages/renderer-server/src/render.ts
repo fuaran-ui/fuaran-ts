@@ -132,7 +132,7 @@ import {
   type ChartTablePolicy,
   chartLowerSpecOf,
   chartTableHostInnerHtml,
-  chartTableOf,
+  chartTableOfReading,
   codeHighlight,
   // Phase 2209 — the field-metadata display rule (WIRE_FORMAT §3.6.27): pure
   // functions over a resolved schema, one definition for both tiers.
@@ -161,6 +161,7 @@ import {
   mathMl,
   namespaceNode,
   type PresentedWindow,
+  readChart,
   registeredCharts,
   // Phase 2768 — the reader's copy of the data, and the row projection it reads.
   type ExportRecords,
@@ -3474,11 +3475,14 @@ const renderChart = (
     // dropped six. Two copies, two different answers — hence one helper.
     const lowerSpec = chartLowerSpecOf(spec, fields);
     const chartRows = rows as readonly ChartRow[];
-    const svg = drawingSvg(ctx.sources, charts.lower(lowerSpec, chartRows));
+    // Phase 3059 — the chart is read once (`readChart`): its drawing, its table
+    // and its export file are all built from that one reading.
+    const reading = readChart(charts, lowerSpec, chartRows);
+    const svg = drawingSvg(ctx.sources, reading.lower());
     // Phase 2804 — the data table under the render policy, the markup the
     // client tier emits (`@fuaran-ui/renderer`'s `chartTable.ts`), and the
     // reference server renderer's byte for byte. `Off` never computes it.
-    const table = chartTableOf(ctx.chartTable, charts.tableModel, lowerSpec, chartRows);
+    const table = chartTableOfReading(ctx.chartTable, reading);
     const drawing =
       table === null
         ? el('div', [], svg)
@@ -3493,12 +3497,12 @@ const renderChart = (
     // offers none.
     if (
       !exportOffered(ctx.readerExport, spec.exportable) ||
-      charts.tableModel === undefined ||
-      charts.sortedRows === undefined
+      reading.tableModel === undefined ||
+      reading.sortedRows === undefined
     )
       return drawing;
-    const model = charts.tableModel(lowerSpec, chartRows);
-    const file = chartRecords(lowerSpec, model, charts.sortedRows(lowerSpec, chartRows));
+    const model = reading.tableModel();
+    const file = chartRecords(lowerSpec, model, reading.sortedRows());
     return model === null || file === null
       ? drawing
       : withExportLink(nodeId, exportLabel(false, model.rowCount), file, drawing);

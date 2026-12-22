@@ -25,6 +25,7 @@ import type {
   isLowered,
   lower,
   sortedRows,
+  stage,
   tableModel,
   tryLowerSparkline,
 } from '@fuaran-ui/charts';
@@ -41,6 +42,10 @@ export interface ChartLowering {
    * written in. Optional for the same reason: a charts module that predates it
    * still registers, and its charts offer no export. */
   readonly sortedRows?: typeof sortedRows;
+  /** Phase 3059 — a chart read once, for its drawing, its table and its export.
+   * Optional: a charts module that predates it is read through the three
+   * functions above, each once (`readChart`). */
+  readonly stage?: typeof stage;
 }
 
 let registered: ChartLowering | null = null;

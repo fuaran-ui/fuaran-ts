@@ -26,6 +26,7 @@ import {
   type FuaranRuntime,
 } from './customRegistry.js';
 import type { ChartTablePolicy } from './chartTable.js';
+import type { ReaderExportPolicy } from './readerExport.js';
 import { checkDestination, describeEgressVerdict, type EgressPolicy } from './egress.js';
 
 /**
@@ -101,6 +102,12 @@ export interface RenderContext<TMsg> {
    * byte for byte as before.
    */
   readonly chartTable?: ChartTablePolicy;
+  /**
+   * Phase 3059 — whether an `exportable` grid or chart draws its export control
+   * (host chrome, never wire). Absent means `'Allow'`; `'Refuse'` draws the grid
+   * or the chart alone, as the reference client does under the same policy.
+   */
+  readonly readerExport?: ReaderExportPolicy;
   /**
    * Phase 2920 — where a render failure is recorded: the sink the host handed
    * `<FuaranRenderer telemetrySink>`, inherited by every derived context. Each
@@ -231,7 +238,7 @@ const warn = (ctx: RenderContext<unknown>, message: string): void => {
  * dispatch hands a message to the host's own update loop, and a chain performs
  * its members, each meeting its own descriptor here. See `ActionDescriptor`.
  */
-const applyDispatchGate = <TMsg>(
+export const applyDispatchGate = <TMsg>(
   ctx: RenderContext<TMsg>,
   descriptor: ActionDescriptor,
   effect: () => void,

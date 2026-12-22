@@ -36,6 +36,7 @@ import { collectFragments, createRenderBudget } from './context.js';
 import { customHashFloorOf } from './customHash.js';
 import type { FuaranRuntime } from './customRegistry.js';
 import type { ChartTablePolicy } from './chartTable.js';
+import type { ReaderExportPolicy } from './readerExport.js';
 import { denyNonLocalEgress, type EgressPolicy } from './egress.js';
 import { pageChangeHub } from './changeHub.js';
 // Phase 2076 — the DEBUG-only surfaces (`debugGlobal.ts`, the DevTools relay) are
@@ -77,6 +78,13 @@ export interface FuaranRendererProps<TMsg = unknown> {
    * that supplies its own alternative.
    */
   readonly chartTable?: ChartTablePolicy;
+  /**
+   * Phase 3059 — whether an `exportable` grid or chart draws its export control,
+   * the reader's copy of its data as a file. Omitting it means `'Allow'`;
+   * `'Refuse'` draws the grid or chart alone, as the server tier does under the
+   * same policy.
+   */
+  readonly readerExport?: ReaderExportPolicy;
   /**
    * Phase 1021 — the host's `NodeKind.Custom` content-hash floor. A tree's own
    * declared strictness may raise it, never lower it. Under an enforcing floor
@@ -300,6 +308,7 @@ export function FuaranRenderer<TMsg>(props: FuaranRendererProps<TMsg>): ReactEle
   const egressPolicy = props.egressPolicy ?? denyNonLocalEgress;
   const customHashFloor = props.customHashFloor;
   const chartTable = props.chartTable;
+  const readerExport = props.readerExport;
   const telemetrySink = props.telemetrySink;
   const sessionContext = props.sessionContext;
   const ctx = useMemo<RenderContext<TMsg>>(
@@ -316,6 +325,7 @@ export function FuaranRenderer<TMsg>(props: FuaranRendererProps<TMsg>): ReactEle
       ...(customHashFloor !== undefined ? { customHashFloor } : {}),
       gridDrag,
       ...(chartTable !== undefined ? { chartTable } : {}),
+      ...(readerExport !== undefined ? { readerExport } : {}),
       ...(telemetrySink !== undefined ? { telemetrySink } : {}),
       ...(sessionContext !== undefined ? { sessionContext } : {}),
     }),
@@ -328,6 +338,7 @@ export function FuaranRenderer<TMsg>(props: FuaranRendererProps<TMsg>): ReactEle
       customHashFloor,
       gridDrag,
       chartTable,
+      readerExport,
       telemetrySink,
       sessionContext,
     ],

@@ -3519,6 +3519,32 @@ titles, the pie, and the accessible summary), composed in that order. The lowere
 
   The `ts-starter` template's schema pin moves to `^0.32.0`, as the starter-pin check requires.
 
+### Unreleased — one reading per chart, and the client's export control (Phase 3059)
+
+- **`@fuaran-ui/charts` rides the untagged `0.18.1`** (additive): `stage(spec, rows)` returns a `StagedChart`, a chart
+  read once — its series read and its rows put in drawing order once — whose `lower(style?)`, `tableModel()` and
+  `sortedRows()` each answer what `lower`, `tableModel` and `sortedRows` answer over the same spec and rows, computed
+  on first ask and kept. No drawing, table or file changes: every `chart-lowering` and table-model golden is
+  byte-unchanged.
+- **`@fuaran-ui/renderer` rides the untagged `0.33.1`** (additive):
+  - `readChart(charts, spec, rows)` and `ChartReading`, the one reading both tiers draw a chart, its table and its
+    export from (through the module's `stage` where it has one, else its three functions, each called once), and
+    `chartTableOfReading`, `chartTableOf` over that reading. `ChartLowering` gains an optional `stage`.
+  - **The client draws the export control** (deferred from Phase 2768): an `exportable` grid (static or bound) or
+    lowered chart sits in a `fuaran-grid-exportable` wrapper beside a `fuaran-grid-export` button whose accessible
+    name and title state the scope ("Export 2 rows as CSV", or "Export this page (…) as CSV" where the host pages),
+    the reference client's markup. Pressed, it writes the file `readerExport.ts` writes — a chart's plotted values
+    in drawing order, a grid's text in the reader's sort — and hands it over as `<node id>.csv`. The gate is
+    consulted then, with the new `ActionDescriptor` case `{ kind: 'Export', nodeId }`; a refusing `canDispatch`
+    hands over nothing and warns. `<FuaranRenderer readerExport>` (`'Allow'` by default, or `'Refuse'`) and
+    `RenderContext.readerExport` let a host refuse, which draws the node alone. A node that declares nothing renders
+    exactly as before.
+  - A host that switches exhaustively over `ActionDescriptor` meets the new `Export` case.
+- **`@fuaran-ui/renderer-server`** reads a lowered chart once (`readChart`) for its drawing, table and export link;
+  its markup is unchanged.
+- The parity suite's two Phase 2768 entries that recorded the client drawing no control are retired: both tiers now
+  emit `fuaran-grid-exportable` and `fuaran-grid-export`.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.

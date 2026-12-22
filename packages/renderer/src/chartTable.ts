@@ -18,9 +18,11 @@
 //  alone, byte for byte as before.
 // ============================================================================
 
-import type { ChartLowerSpec, ChartRow, ChartTable } from '@fuaran-ui/charts';
+import type { ChartLowerSpec, ChartLowerStyle, ChartRow, ChartTable } from '@fuaran-ui/charts';
+import type { DrawingSpec } from '@fuaran-ui/schema';
 
 import { type BindingSources, renderText } from './bindings.js';
+import type { ChartLowering } from './chartLowering.js';
 import { DRAWING_ROOT_OPEN } from './drawingSvg.js';
 
 /** Whether a lowered chart offers its data table. Absent means `'Offer'`. */
@@ -88,6 +90,50 @@ export const chartTableOf = (
   rows: readonly ChartRow[],
 ): ChartTable | null =>
   (policy ?? 'Offer') === 'Off' || tableModel === undefined ? null : tableModel(spec, rows);
+
+// ─── One reading per chart (Phase 3059) ──────────────────────────────────────
+
+/** A chart read ONCE through the registered charts module: its drawing, its
+ * data table and its rows in drawing order, each the value the module's
+ * `lower`, `tableModel` and `sortedRows` give over the same spec and rows, and
+ * each computed once. The table and the rows are `undefined` when the module
+ * predates them, as a chart then offers neither. */
+export interface ChartReading {
+  readonly lower: (style?: ChartLowerStyle) => DrawingSpec;
+  readonly tableModel: (() => ChartTable | null) | undefined;
+  readonly sortedRows: (() => readonly ChartRow[]) | undefined;
+}
+
+/** Read a chart once ({@link ChartReading}): through the module's `stage` where
+ * it has one, else through its three functions, each held after its first call. */
+export const readChart = (
+  charts: ChartLowering,
+  spec: ChartLowerSpec,
+  rows: readonly ChartRow[],
+): ChartReading => {
+  const { stage, tableModel, sortedRows } = charts;
+  if (stage !== undefined && tableModel !== undefined && sortedRows !== undefined) {
+    const staged = stage(spec, rows);
+    return { lower: staged.lower, tableModel: staged.tableModel, sortedRows: staged.sortedRows };
+  }
+  let table: { value: ChartTable | null } | undefined;
+  let sorted: readonly ChartRow[] | undefined;
+  return {
+    lower: (style) => charts.lower(spec, rows, style),
+    tableModel:
+      tableModel === undefined
+        ? undefined
+        : () => (table ??= { value: tableModel(spec, rows) }).value,
+    sortedRows: sortedRows === undefined ? undefined : () => (sorted ??= sortedRows(spec, rows)),
+  };
+};
+
+/** {@link chartTableOf} over a chart read once. */
+export const chartTableOfReading = (
+  policy: ChartTablePolicy | undefined,
+  reading: ChartReading,
+): ChartTable | null =>
+  (policy ?? 'Offer') === 'Off' || reading.tableModel === undefined ? null : reading.tableModel();
 
 /**
  * The INNER markup of a lowered chart's `fuaran-chart-table-host` element: the

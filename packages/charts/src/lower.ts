@@ -202,14 +202,25 @@ export const lower = (
 ): DrawingSpec => {
   if (spec.kind === 'Heatmap') return lowerHeatmap(spec, rows);
   if (spec.yFields.length > 0) return lowerAdmitted(spec, rows, style);
-  const fields = derivedSeriesFields(spec.xField, rows, spec.columns);
-  return fields.length > MAX_DERIVED_SERIES
+  return lowerWithFields(spec, derivedSeriesFields(spec.xField, rows, spec.columns), rows, style);
+};
+
+/** Phase 3059 — {@link lower} of a series chart whose series `fields` are already
+ * read (`seriesFieldsOf`): past {@link MAX_DERIVED_SERIES} the refusal drawing.
+ * `rows` may be in the declared order already (`sortedRows`): the order is
+ * stable, so ordering them again leaves them as they are. */
+export const lowerWithFields = (
+  spec: ChartLowerSpec,
+  fields: readonly string[],
+  rows: readonly ChartRow[],
+  style?: ChartLowerStyle,
+): DrawingSpec =>
+  fields.length > MAX_DERIVED_SERIES
     ? refusalDrawing(
         spec,
         `Chart not rendered: ${fields.length} series exceeds the limit of ${MAX_DERIVED_SERIES}.`,
       )
-    : lowerAdmitted({ ...spec, yFields: fields }, rows, style);
-};
+    : lowerAdmitted({ ...spec, yFields: [...fields] }, rows, style);
 
 /** Phase 2843 (D86) — an admitted series chart: past the facet cap it is the
  * refusal drawing, never truncated; faceted it is the grid; else one chart. */

@@ -44,5 +44,12 @@ export {
   sortedRows,
 } from './spec.js';
 export { lower, lowerNode } from './lower.js';
-export { type ChartTable, TABLE_ROW_LIMIT, tableModel } from './table.js';
+export {
+  type ChartTable,
+  TABLE_ROW_LIMIT,
+  tableModel,
+  // Phase 3059 — a chart read once, for every layout, its table and its export.
+  type StagedChart,
+  stage,
+} from './table.js';
 export { lowerSparklineNode, tryLowerSparkline } from './sparkline.js';

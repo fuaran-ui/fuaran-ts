@@ -303,6 +303,10 @@ export {
   chartTableHostInnerHtml,
   chartTableId,
   chartTableOf,
+  // Phase 3059 — a chart read once by both tiers, for its drawing, table and export.
+  type ChartReading,
+  chartTableOfReading,
+  readChart,
 } from './chartTable.js';
 // Phase 2768 — the reader's copy of a grid's or a chart's data: the file both
 // tiers write (the server renderer carries it inline in its no-script link) and

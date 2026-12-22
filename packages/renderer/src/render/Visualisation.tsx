@@ -47,13 +47,28 @@ import {
 } from '../bindings.js';
 import { registeredCharts } from '../chartLowering.js';
 import { chartLowerSpecOf } from '../chartLowerSpec.js';
-import { CHART_TABLE_HOST_CLASS, chartTableHostInnerHtml, chartTableOf } from '../chartTable.js';
+import {
+  CHART_TABLE_HOST_CLASS,
+  chartTableHostInnerHtml,
+  chartTableOfReading,
+  readChart,
+} from '../chartTable.js';
 import { gridPrintBreakClasses, gridRowInteractiveClass, toneVar } from '../classNames.js';
 import type { RenderContext } from '../context.js';
-import { runAction, writeBackTo } from '../context.js';
+import { applyDispatchGate, runAction, writeBackTo } from '../context.js';
 import { drawingSvg } from '../drawingSvg.js';
 import { sanitizeUrlForEgress } from '../egress.js';
 import { trustedHtml } from '../trustedTypes.js';
+import {
+  type ExportRecords,
+  chartRecords,
+  csvDataUrl,
+  csvDocument,
+  exportFilename,
+  exportLabel,
+  exportOffered,
+  gridRecords,
+} from '../readerExport.js';
 import {
   gridEditRecordKey,
   gridEditRecordOf,
@@ -105,6 +120,8 @@ export const renderVis = <TMsg,>(
             vis.spec.columns,
             parentNodeId,
             vis.spec.rowKeyField,
+            // Phase 3059 — an exportable static grid sits beside its control.
+            exportOffered(ctx.readerExport, vis.spec.exportable),
           )
         : renderGrid(ctx, parentNodeId, state, vis.spec);
     case 'Chart':
@@ -576,12 +593,25 @@ const renderGrid = <TMsg,>(
 
   // The paged grid gains ONE wrapper element; an unpaged grid emits
   // byte-identical DOM to before this phase.
-  if (paging === undefined) return gridBody;
-  return (
-    <div className="fuaran-grid-paged">
-      {gridBody}
-      {pager()}
-    </div>
+  const paged =
+    paging === undefined ? (
+      gridBody
+    ) : (
+      <div className="fuaran-grid-paged">
+        {gridBody}
+        {pager()}
+      </div>
+    );
+  // Phase 3059 — the export control (the reference client's Phase 1125 rule): it
+  // takes `rows`, the whole resolved set in the order the reader sorted it, never
+  // the page; where the HOST pages, that set is one page and the control says so.
+  if (!exportOffered(ctx.readerExport, spec.exportable)) return paged;
+  return withExportControl(
+    ctx,
+    parentNodeId,
+    exportLabel(paging?.hostPages ?? false, rows.length),
+    () => gridRecords(ctx.sources.locale ?? '', spec.columns as ColumnErased<unknown>[], rows),
+    paged,
   );
 };
 
@@ -1482,23 +1512,47 @@ const renderChart = <TMsg,>(
     // same helper) and which states the Literal-only `TextSource` rule.
     const lowerSpec = chartLowerSpecOf(spec, fields);
     const chartRows = rows as readonly ChartRow[];
-    const svg = drawingSvg(ctx.sources, charts.lower(lowerSpec, chartRows));
+    // Phase 3059 — the chart is read once (`readChart`): its drawing, its table
+    // and its export file are all built from that one reading.
+    const reading = readChart(charts, lowerSpec, chartRows);
+    const svg = drawingSvg(ctx.sources, reading.lower());
     // Phase 2804 — the data table, when the policy offers it and the lowering
     // has values to give: the drawing and its disclosure in one host element,
     // the markup the server tier emits (`chartTable.ts`). With the policy `Off`
     // the table is never computed and the markup is the drawing alone.
-    const table = chartTableOf(ctx.chartTable, charts.tableModel, lowerSpec, chartRows);
-    if (table !== null) {
-      return (
+    const table = chartTableOfReading(ctx.chartTable, reading);
+    const drawing =
+      table !== null ? (
         <div
           className={CHART_TABLE_HOST_CLASS}
           dangerouslySetInnerHTML={{
             __html: trustedHtml(chartTableHostInnerHtml(ctx.sources, nodeId, svg, table)),
           }}
         />
+      ) : (
+        <div dangerouslySetInnerHTML={{ __html: trustedHtml(svg) }} />
       );
-    }
-    return <div dangerouslySetInnerHTML={{ __html: trustedHtml(svg) }} />;
+    // Phase 3059 — a declared `exportable`, under a policy that honours it, sits
+    // beside its export control, the reference client's: the file is the plotted
+    // values in drawing order, written when the reader asks. A chart with no data
+    // table (the caps refuse it, or it has no rows), or a charts module without
+    // the table model, offers no control.
+    const { sortedRows } = reading;
+    if (
+      !exportOffered(ctx.readerExport, spec.exportable) ||
+      reading.tableModel === undefined ||
+      sortedRows === undefined
+    )
+      return drawing;
+    const model = reading.tableModel();
+    if (model === null) return drawing;
+    return withExportControl(
+      ctx,
+      nodeId,
+      exportLabel(false, model.rowCount),
+      () => chartRecords(lowerSpec, model, sortedRows()) ?? [model.columns, []],
+      drawing,
+    );
   }
 
   const rowCount = rows.length;
@@ -1551,6 +1605,10 @@ const renderTable = <TMsg,>(
   // parity-locked with F# `ElementPlan.VisPlan.staticGrid`.
   nodeId: string | undefined = undefined,
   rowKeyField: string | undefined = undefined,
+  // Phase 3059 — an exportable static grid sits beside its export control. A
+  // static grid holds its rows in the tree, so the scope is never a page, and the
+  // file is the resolved cell TEXT, exactly what the table shows.
+  exportable = false,
 ): ReactElement => {
   const keyAt = nodeId === undefined ? undefined : staticKeyColumn(columns, rowKeyField);
   const selectedRaw =
@@ -1570,7 +1628,7 @@ const renderTable = <TMsg,>(
       ctx.runtime.warn(`grid '${nodeId}' selection — no runtime.setSelection wired.`);
   };
   const citedAt = new Map((spec.citations ?? []).map((c) => [`${c.row}:${c.column}`, c]));
-  return (
+  const table = (
     <table
       className={`fuaran-table${printBreak}`}
       // Phase 801 — the declared sort intent as data attributes, so a progressive-enhancement
@@ -1638,7 +1696,66 @@ const renderTable = <TMsg,>(
       </tbody>
     </table>
   );
+  if (!exportable || nodeId === undefined) return table;
+  return withExportControl(
+    ctx,
+    nodeId,
+    exportLabel(false, spec.rows.length),
+    () => [
+      spec.headers.map((h) => renderText(ctx.sources, h)),
+      spec.rows.map((row) => row.map((cell) => renderText(ctx.sources, cell))),
+    ],
+    table,
+  );
 };
+
+// ─── The export control (Phase 3059 — the reference client's Phase 1125) ─────
+//
+// RENDERER-OWNED: the control that serialises the rows and the node that holds
+// them are the same node, so a decorative export button is not authorable. The
+// file is a THUNK, written inside the gesture rather than on every render, and
+// the gate (`canDispatch`, descriptor `Export`) is consulted at ACTIVATION: a
+// control refused at render would tell the reader nothing. The markup is the
+// reference client's (`ElementPlan.VisPlan.exportButton` in a
+// `fuaran-grid-exportable` wrapper), and the file is `readerExport.ts`'s, the
+// server tier's no-script link carries the same bytes.
+
+/** Hand the reader a file: an anchor carrying `download`, attached, clicked and
+ * removed in one turn, as the reference client hands one over. */
+const deliverDownload = (url: string, suggestedName: string): void => {
+  const anchor = document.createElement('a');
+  anchor.setAttribute('href', url);
+  anchor.setAttribute('download', suggestedName);
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+};
+
+const withExportControl = <TMsg,>(
+  ctx: RenderContext<TMsg>,
+  nodeId: string,
+  label: string,
+  project: () => ExportRecords,
+  inner: ReactNode,
+): ReactElement => (
+  <div className="fuaran-grid-exportable">
+    {inner}
+    <button
+      className="fuaran-grid-export"
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={() =>
+        applyDispatchGate(ctx, { kind: 'Export', nodeId }, () => {
+          const [headers, rows] = project();
+          deliverDownload(csvDataUrl(csvDocument(headers, rows)), exportFilename(nodeId));
+        })
+      }
+    >
+      Export CSV
+    </button>
+  </div>
+);
 
 const renderMap = <TMsg,>(
   ctx: RenderContext<TMsg>,

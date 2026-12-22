@@ -215,14 +215,15 @@ export const registerCustomRenderer = (
  * a missing convenience: the whole value of the seam is that a host reasons
  * about it once.
  *
- * Two of the reference's kinds are deliberately absent, and the reason is
+ * One of the reference's kinds is deliberately absent, and the reason is
  * structural rather than a decision to revisit: this tier's `Action` union has
- * no `Export` and no `Upload` case, so a descriptor for either could never be
- * constructed. A descriptor nothing can produce is a claim the gate does not
- * keep. **When this tier gains either action, its descriptor lands in the same
- * change** — the F# tier calls `Upload` "the largest effect in the set and the
- * one whose gating is least optional", and an ungated first implementation is
- * exactly how this gap opened.
+ * no `Upload` case, so a descriptor for it could never be constructed. A
+ * descriptor nothing can produce is a claim the gate does not keep. **When this
+ * tier gains it, its descriptor lands in the same change** — the F# tier calls
+ * `Upload` "the largest effect in the set and the one whose gating is least
+ * optional", and an ungated first implementation is exactly how this gap opened.
+ * `Export` landed that way (Phase 3059): the client's export control is gated
+ * at activation, as the reference client's is.
  */
 export type ActionDescriptor =
   | { readonly kind: 'Call'; readonly endpoint: string }
@@ -264,7 +265,10 @@ export type ActionDescriptor =
   // descriptor withholds its text, where this one has no text to withhold. An
   // unbidden modal that steals focus, and on some platforms begins a physical
   // act, is host-observable however little it discloses.
-  | { readonly kind: 'Print' };
+  | { readonly kind: 'Print' }
+  // Phase 3059 — a grid's or a chart's export control, consulted at activation:
+  // the node whose data the reader is handed. Mirror of the F# `Export`.
+  | { readonly kind: 'Export'; readonly nodeId: string };
 
 /** Render a descriptor for diagnostics — mirror of the F# `ActionDescriptor.describe`. */
 export const describeActionDescriptor = (descriptor: ActionDescriptor): string => {
@@ -297,6 +301,8 @@ export const describeActionDescriptor = (descriptor: ActionDescriptor): string =
       return `CommitLocal(${descriptor.nodeId})`;
     case 'Print':
       return 'Print';
+    case 'Export':
+      return `Export(${descriptor.nodeId})`;
   }
 };
 

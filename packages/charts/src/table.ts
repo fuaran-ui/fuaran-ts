@@ -35,10 +35,12 @@
 import type { Format, TextSource } from '@fuaran-ui/schema';
 
 import { MAX_HEATMAP_CELLS, at, heatmapGrid } from './heatmap.js';
-import { MAX_DERIVED_SERIES } from './lower.js';
+import type { DrawingSpec } from '@fuaran-ui/schema';
+
+import { MAX_DERIVED_SERIES, lower, lowerWithFields } from './lower.js';
 import { formatValue } from './numberFormat.js';
 import { literal } from './shapes.js';
-import type { ChartLowerSpec, ChartRow } from './spec.js';
+import type { ChartLowerSpec, ChartLowerStyle, ChartRow } from './spec.js';
 import {
   MAX_FACETS,
   WITHHELD_WORD,
@@ -194,13 +196,67 @@ const heatmapTable = (spec: ChartLowerSpec, rows: readonly ChartRow[]): ChartTab
  * or `null` when there are none to read, because the reference host's cost caps
  * refuse the chart (it is drawn as the refusal) or it has no rows.
  */
-export const tableModel = (spec: ChartLowerSpec, rows: readonly ChartRow[]): ChartTable | null => {
+export const tableModel = (spec: ChartLowerSpec, rows: readonly ChartRow[]): ChartTable | null =>
+  tableWithFields(spec, spec.kind === 'Heatmap' ? [] : seriesFieldsOf(spec, rows), rows);
+
+/** {@link tableModel} of a chart whose series `fields` are already read. */
+const tableWithFields = (
+  spec: ChartLowerSpec,
+  fields: readonly string[],
+  rows: readonly ChartRow[],
+): ChartTable | null => {
   if (rows.length === 0 || rows.length > MAX_POINTS) return null;
   if (spec.kind === 'Heatmap') return heatmapTable(spec, rows);
-  const fields = seriesFieldsOf(spec, rows);
   if (fields.length > MAX_DERIVED_SERIES) return null;
   // Phase 2843 (D86) — a chart past the facet cap is drawn as the refusal.
   const facetField = facetApplies(spec);
   if (facetField !== undefined && facetKeysOf(facetField, rows).length > MAX_FACETS) return null;
-  return seriesTable({ ...spec, yFields: fields }, rows);
+  return seriesTable({ ...spec, yFields: [...fields] }, rows);
+};
+
+// ─── One reading per chart (Phase 3059) ──────────────────────────────────────
+
+/** A chart read ONCE: what a renderer draws, tabulates and exports from it, each
+ * the value {@link lower}, {@link tableModel} and {@link sortedRows} give over the
+ * same spec and rows. The series are read and the rows put in drawing order once;
+ * each style's drawing and the table are computed on first ask and kept. */
+export interface StagedChart {
+  /** The drawing under `style`: `lower(spec, rows, style)`. */
+  readonly lower: (style?: ChartLowerStyle) => DrawingSpec;
+  /** The data table: `tableModel(spec, rows)`. */
+  readonly tableModel: () => ChartTable | null;
+  /** The rows in drawing order, an export's records: `sortedRows(spec, rows)`. */
+  readonly sortedRows: () => readonly ChartRow[];
+}
+
+/** Read a chart once ({@link StagedChart}). Nothing is read until it is asked. */
+export const stage = (spec: ChartLowerSpec, rows: readonly ChartRow[]): StagedChart => {
+  let read: { fields: readonly string[]; sorted: readonly ChartRow[] } | undefined;
+  const reading = () =>
+    (read ??= {
+      fields: spec.kind === 'Heatmap' ? [] : seriesFieldsOf(spec, rows),
+      sorted: sortedRows(spec, rows),
+    });
+  const drawings = new Map<ChartLowerStyle | undefined, DrawingSpec>();
+  let table: { value: ChartTable | null } | undefined;
+  return {
+    lower: (style) => {
+      const held = drawings.get(style);
+      if (held !== undefined) return held;
+      const { fields, sorted } = reading();
+      // An authored or a heatmap's fields are lowered as `lower` lowers them;
+      // derived ones as it does once it has read them.
+      const drawing =
+        spec.kind === 'Heatmap' || spec.yFields.length > 0
+          ? lower(spec, sorted, style)
+          : lowerWithFields(spec, fields, sorted, style);
+      drawings.set(style, drawing);
+      return drawing;
+    },
+    tableModel: () => {
+      table ??= { value: tableWithFields(spec, reading().fields, reading().sorted) };
+      return table.value;
+    },
+    sortedRows: () => reading().sorted,
+  };
 };
