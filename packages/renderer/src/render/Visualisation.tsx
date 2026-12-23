@@ -62,7 +62,7 @@ import {
 import { gridPrintBreakClasses, gridRowInteractiveClass, toneVar } from '../classNames.js';
 import type { RenderContext } from '../context.js';
 import type { ResolvedDrawingHandle } from '../DrawingManipulationControl.js';
-import { applyDispatchGate, runAction, writeBackTo, writeHeld } from '../context.js';
+import { applyDispatchGate, runAction, writeBackTo } from '../context.js';
 import { canvasThreshold, drawingScene } from '../drawingScene.js';
 import { drawingSvg, marksExceed } from '../drawingSvg.js';
 import { sanitizeUrlForEgress } from '../egress.js';
@@ -1269,7 +1269,6 @@ const ChartDrawing = <TMsg,>({
         held={view?.held}
         handles={handlesOf}
         state={state}
-        move={(values) => writeHeld(ctx, values)}
         selection={brushKey === undefined ? undefined : steps.readWindow(state, spec, brushKey)}
         selectedValues={brushKey === undefined ? undefined : steps.readValueRange(state, brushKey)}
         viewportKey={windowed ? spec.viewportStateKey : undefined}

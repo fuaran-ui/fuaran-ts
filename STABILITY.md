@@ -3709,8 +3709,8 @@ Before this repo flips public (public GitHub repository, published-to-npm packag
 - **`@fuaran-ui/renderer` rides the untagged `0.33.1`**: each handle is a slider over the chart, dragged by pointer or
   touch, moved by the arrow keys and put back by Escape, and it takes the pointer before the zoom, the selection and the
   rule under it. **Three things change for a `Drawing`'s handles.** Escape during a drag puts back what its keys held. A
-  handle keeps its distance from the pointer that took it, so taking one by its edge no longer moves it. And its target
-  is never under 24 CSS pixels, however small the drawing is shown. `DrawingManipulationControl` takes `handles`,
+  handle that moves one way keeps its distance from the pointer that took it, so taking it by its edge no longer moves
+  it. And its target is never under 24 CSS pixels each way, however small the drawing is shown. `DrawingManipulationControl` takes `handles`,
   `held` and `writeHeld`, and `resolveHandleValues` gives a handle's two values. `ChartLowering` gains the optional
   `heldInRows`.
 - **`@fuaran-ui/renderer-server` rides its untagged slot**: a chart is drawn with the values the sources' state holds

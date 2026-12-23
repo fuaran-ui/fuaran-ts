@@ -749,7 +749,7 @@ body {
   fill: none;
   stroke: transparent;
   stroke-width: 24;
-  stroke-linecap: round;
+  stroke-linecap: square;
   vector-effect: non-scaling-stroke;
 }
 

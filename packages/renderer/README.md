@@ -99,7 +99,7 @@ The number stands under `target` in state, and nothing else does, so a slider or
 shares it: whichever the reader moves, the others follow. A marker's key holds a date as text. A key that holds nothing,
 or nothing of the right kind, leaves the value where the document rests it, and one past an end is drawn at that end.
 Each handle is a slider with a tab stop of its own: the arrow keys move it, Shift by ten steps, Home puts it back, and
-Escape during a drag does too. Every move goes through the host's `canDispatch` as a `SetState`.
+Escape during a drag does too. A move is written as a control's change and a zoom are, through `runtime.setState`.
 
 ## Custom-renderer registry
 

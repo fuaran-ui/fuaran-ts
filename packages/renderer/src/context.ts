@@ -624,8 +624,8 @@ export const writeBackTo = <TMsg>(
 };
 
 /**
- * What a handle's drag writes (Phase 3129, D94): each value as the `SetState` a host may
- * refuse, and nothing under a key that held nothing before the drag.
+ * What a drag on a drawing's handle writes (Phases 3077, 3129): each value as the `SetState`
+ * a host may refuse, and nothing under a key that held nothing before the drag.
  */
 export const writeHeld = <TMsg>(
   ctx: RenderContext<TMsg>,

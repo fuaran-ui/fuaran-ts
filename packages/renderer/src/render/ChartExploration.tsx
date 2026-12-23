@@ -38,7 +38,7 @@ import type {
 } from '@fuaran-ui/charts';
 import type { JsonValue } from '@fuaran-ui/schema';
 
-import type { HeldWrites, ResolvedDrawingHandle } from '../DrawingManipulationControl.js';
+import type { ResolvedDrawingHandle } from '../DrawingManipulationControl.js';
 import {
   DrawingHandles,
   containsActiveElement,
@@ -76,11 +76,9 @@ export interface ChartExplorationProps {
   /** Whose state the keys name: charts share a crosshair only within one. */
   readonly scope: object;
   readonly write: (key: string, value: JsonValue | undefined) => void;
-  /** The handles of a view (Phase 3129), what state holds under a key, and what a drag
-   * writes. */
+  /** The handles of a view (Phase 3129), and what state holds under a key. */
   readonly handles: (view: ChartView) => readonly ResolvedDrawingHandle[];
   readonly state: (key: string) => unknown;
-  readonly move: (values: HeldWrites) => void;
   /** Called with the id of the mark a reader chose by key. */
   readonly pick: (markId: string) => void;
 }
@@ -1139,7 +1137,7 @@ export const ChartExploration = (props: ChartExplorationProps): ReactElement => 
               props.state,
             )}
             held={props.state}
-            write={props.move}
+            write={(values) => values.forEach(([key, value]) => props.write(key, value))}
           />
         )}
       </div>

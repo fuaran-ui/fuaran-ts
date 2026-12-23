@@ -392,11 +392,10 @@ describe.each(SURFACES)('a value dragged on %s (Phase 3129)', (_, surface) => {
     expect(clicked).toEqual(['55']);
   });
 
-  it('writes nothing its host refuses', () => {
-    show(surface, chart([target]), (action) => action.kind !== 'SetState');
-    drag('Target', atHolding('Target', 'target', 40));
+  it('writes as a control and a zoom do: a host that gates actions has not refused it', () => {
+    show(surface, chart([target]), () => false);
     key(handle('Target'), 'ArrowUp');
-    expect(store).toEqual({});
+    expect(store).toEqual({ target: 30 });
   });
 });
 

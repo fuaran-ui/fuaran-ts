@@ -200,7 +200,7 @@ const Grip = ({
   if (way === undefined)
     return <circle className="fuaran-drawing-handle-dot" cx={cx} cy={cy} r={dotR} />;
   const onX = way === 'horizontal';
-  const [long, short] = [20.0, 9.0];
+  const [long, short] = [20.0, 8.0];
   const [w, h] = onX ? [short, long] : [long, short];
   const reach = long * 0.2;
   const ridge = (at: number): ReactElement => (
