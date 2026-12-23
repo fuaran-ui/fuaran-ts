@@ -129,7 +129,7 @@ export const HEATMAP_CELL_GAP = 2.0;
 const TICK_LABEL_BASELINE_DY = 4.0;
 
 /** The reference host's Phase-790 point budget, applied to the cell grid. */
-export const MAX_HEATMAP_CELLS = 10_000;
+const MAX_HEATMAP_CELLS = 10_000;
 
 // ─── The grid ─────────────────────────────────────────────────────────────────
 

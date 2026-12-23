@@ -27,17 +27,17 @@
 //     and a missing one as an empty cell. Never a zero for a value that is not
 //     there.
 //   * THE COST CAPS APPLY, as the reference host's admission applies them: a
-//     chart the caps refuse offers no table, nor does a chart with no rows; and
+//     chart of too many rows or series offers no table, nor does a chart with no
+//     rows; a chart refused for what its rows hold still does (Phase 3130); and
 //     a table longer than {@link TABLE_ROW_LIMIT} holds its first that many rows
 //     and says how many there were (`rowCount`).
 // ============================================================================
 
 import type { Format, TextSource } from '@fuaran-ui/schema';
 
-import { MAX_HEATMAP_CELLS, at, heatmapGrid } from './heatmap.js';
+import { at, heatmapGrid } from './heatmap.js';
 import type { DrawingSpec } from '@fuaran-ui/schema';
 
-import { refusalOf } from './admission.js';
 import type { Lowering } from './diagnostics.js';
 import type { ChartReadout, ChartView, HeldValue } from './exploration.js';
 import { WHOLE_VIEW } from './exploration.js';
@@ -203,11 +203,9 @@ const seriesTable = (
   };
 };
 
-/** The table of a heatmap: one row per drawn cell, in data order, or `null` when
- * the cell grid is past the budget (the chart is drawn as the refusal). */
-const heatmapTable = (spec: ChartLowerSpec, rows: readonly ChartRow[]): ChartTable | null => {
+/** The table of a heatmap: one row per drawn cell, in data order. */
+const heatmapTable = (spec: ChartLowerSpec, rows: readonly ChartRow[]): ChartTable => {
   const grid = heatmapGrid(spec, rows);
-  if (grid.xKeys.length * grid.rowKeys.length > MAX_HEATMAP_CELLS) return null;
   const xIndex = new Map(grid.xKeys.map((k, i) => [k, i] as const));
   const rowIndex = new Map(grid.rowKeys.map((k, j) => [k, j] as const));
   const seen = new Set<string>();
@@ -232,8 +230,10 @@ const heatmapTable = (spec: ChartLowerSpec, rows: readonly ChartRow[]): ChartTab
 
 /**
  * The data-table alternative of a chart: the values its marks are drawn from,
- * or `null` when there are none to read, because the reference host's cost caps
- * refuse the chart (it is drawn as the refusal) or it has no rows.
+ * or `null` when there are none to read, because the chart has no rows or has more
+ * of them, or more series, than the reference host's cost caps read. A chart that is
+ * refused for what its rows hold has its table all the same (Phase 3130, D95): the
+ * picture would mislead, and the values do not.
  */
 export const tableModel = (spec: ChartLowerSpec, rows: readonly ChartRow[]): ChartTable | null => {
   const settled = settledSpec(spec);
@@ -258,9 +258,7 @@ const tableWithFields = (
   if (rows.length === 0 || rows.length > MAX_POINTS) return null;
   if (spec.kind === 'Heatmap') return heatmapTable(spec, rows);
   if (fields.length > MAX_DERIVED_SERIES) return null;
-  const settled = { ...spec, yFields: [...fields] };
-  // What the lowering refuses is drawn as the refusal and has no table.
-  return refusalOf(settled, rows) === undefined ? seriesTable(settled, rows, named, held) : null;
+  return seriesTable({ ...spec, yFields: [...fields] }, rows, named, held);
 };
 
 // ─── One reading per chart (Phase 3059) ──────────────────────────────────────

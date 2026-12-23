@@ -780,7 +780,8 @@ describe('chart lowering — layout members (Phase 2843)', () => {
     expect(encodeNode(lowerNode('c', spec, rows, style))).toContain(
       'Chart not rendered: 13 facets exceeds the limit of 12.',
     );
-    expect(tableModel(spec, rows)).toBeNull();
+    // The values are as good to read as they ever were (Phase 3130, D95).
+    expect(tableModel(spec, rows)?.rowCount).toBe(13);
   });
 
   it("a panel's marks carry their facet key, and the table names each row's panel", () => {
