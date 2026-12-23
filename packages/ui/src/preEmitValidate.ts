@@ -1041,8 +1041,10 @@ function runPreEmit<TMsg>(
         'declares valueFormat for ends that are dates, which the axis writes itself; drop valueFormat',
       );
     const columns = chartMarkFieldProblem(spec);
-    if (columns !== undefined) refuse(columns);
-    else if (spec.source.kind === 'Static' && Array.isArray(spec.source.value)) {
+    // A chart that states series is refused for those, and may name any number of columns.
+    if (columns !== undefined) {
+      if (spec.series === undefined) refuse(columns);
+    } else if (spec.source.kind === 'Static' && Array.isArray(spec.source.value)) {
       const read = chartMarkRows(spec, spec.source.value.filter(isObject));
       if ('problem' in read) refuse(read.problem);
     }

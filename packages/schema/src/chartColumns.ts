@@ -121,7 +121,7 @@ export const chartNoWindow = (spec: {
 // ─── Boxes, spans, tiles and flows (Phase 3130, D95) ─────────────────────────
 //
 // What a `BoxPlot`, a `RangeBar`, a `Treemap` and a `Sankey` name: each reads `yFields` by
-// position. What their rows hold is read by `@fuaran-ui/core-twins`' `chartMarks`.
+// position. What their rows hold is read by `./chartMarks.ts`.
 
 /** The members that say what one of the four reads. */
 export interface ChartMarkMembers {
@@ -175,12 +175,10 @@ const MARK_COLUMNS: Partial<Record<ChartKind, readonly [number, string]>> = {
 
 /** What is wrong with the columns one of the four names, in words that follow "the
  * chart", or `undefined`. */
-export const chartMarkFieldProblem = (
-  spec: ChartMarkMembers & Pick<ChartSeriesMembers, 'series'>,
-): string | undefined => {
+export const chartMarkFieldProblem = (spec: ChartMarkMembers): string | undefined => {
   const reads = MARK_COLUMNS[spec.kind];
   const named = spec.yFields.length;
-  return reads === undefined || spec.series !== undefined || named === reads[0]
+  return reads === undefined || named === reads[0]
     ? undefined
     : `names ${named} value ${named === 1 ? 'column' : 'columns'}; ${reads[1]}`;
 };

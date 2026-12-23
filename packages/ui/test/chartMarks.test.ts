@@ -116,6 +116,13 @@ describe('the four kinds of Phase 3130', () => {
     expect(said(node)).toEqual([expect.stringContaining(words)]);
   });
 
+  it('leaves a chart that states its series to be refused for those', () => {
+    const node = tiles([{ g: 'a', n: -1 }], { yFields: [] });
+    const wire = encodeNode(node).replace('"source"', '"series":[{"field":"n"}],"source"');
+    const read = decodeNode(wire);
+    expect(read.ok && said(read.value as Node<never>)).toEqual([]);
+  });
+
   it('says nothing of rows it is not given, nor of a kind that is none of the four', () => {
     const query = { kind: 'Query', name: 'q' } as unknown as ChartOptions<never>['source'];
     expect(said(tiles([], { source: query }))).toEqual([]);
