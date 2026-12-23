@@ -4831,6 +4831,9 @@ const laneFrame = (
       chrome: axisChrome(bar, data, vAxis, xAxis, titled, box, area),
     };
   })();
+  // Names down the side stand clear of one another: every one, or every second, third…
+  const stride = horizontal ? Math.max(1, Math.ceil(frm.lineHeight / plot.bandW)) : 1;
+  const named = chrome.xLabels.filter((_, i) => i % stride === 0);
   const { titleShapes, subtitleShapes } = legendAndTitles(bar, frm, legendBox, plot);
   return {
     words: vAxis.tipValueText,
@@ -4840,7 +4843,7 @@ const laneFrame = (
     thickness: barThickness(plot.bandW * BAR_GROUP_WIDTH_FRACTION),
     horizontal,
     paintedOver: (marks) => [
-      ...paintedChrome(chrome),
+      ...paintedChrome({ ...chrome, xLabels: named }),
       ...(horizontal ? marks.map(transpose) : marks),
       ...titleShapes,
       ...subtitleShapes,
@@ -4850,7 +4853,7 @@ const laneFrame = (
         ? {
             ...sharedMeasures(bar, data, xAxis, frm, legendBox, plot, [], []),
             xLabelDegrees: names.length === 0 ? undefined : 0.0,
-            xLabelStride: Math.min(1, names.length),
+            xLabelStride: Math.min(stride, names.length),
             truncatedCategoryLabels: truncatedCount(names, plot.xLabelTexts),
           }
         : verticalMeasures(bar, data, vAxis, xAxis, frm, legendBox, plot, [], [], [], 0),
