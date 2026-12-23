@@ -55,7 +55,9 @@ const heldAt = (held: readonly HeldValue[], index: number): number | undefined =
   held.find(([i]) => i === index)?.[1];
 
 /** The row a handle names by its x cell: the same text, or on a time axis the same place
- * on it. */
+ * on it. Of several it is the FIRST in the order the data gives them, which is the row a
+ * click on the mark gives, so the drawing, the table, the exported file and a click all move
+ * the same one, whatever order the chart draws them in. */
 const rowAt = (spec: ChartLowerSpec, rows: readonly ChartRow[], x: string): number => {
   const place = chartHasTimeAxis(spec) ? chartTimePlace(spec, x) : undefined;
   return rows.findIndex((r) => {
@@ -64,34 +66,48 @@ const rowAt = (spec: ChartLowerSpec, rows: readonly ChartRow[], x: string): numb
   });
 };
 
+/** The place, among the `drawn` rows, of the one each of a chart's handles moves a value of:
+ * one entry a handle, and -1 for a line of its own and for an x no row has. */
+export const rowsNamed = (
+  spec: ChartLowerSpec,
+  rows: readonly ChartRow[],
+  drawn: readonly ChartRow[],
+): readonly number[] =>
+  (spec.handles ?? []).map(({ moves }) => {
+    const at = moves.kind === 'Point' ? rowAt(spec, rows, moves.x) : -1;
+    return at < 0 ? -1 : drawn.indexOf(rows[at]!);
+  });
+
 /** The value a handle's point moves: its series, its row and the value, where the row has
  * one that is drawn. */
 const pointOf = (
   spec: ChartLowerSpec,
   rows: readonly ChartRow[],
+  row: number,
   plotted: readonly PlottedSeries[],
   { moves }: ChartHandle,
 ): MovedCell | undefined => {
   if (moves.kind !== 'Point') return undefined;
   const series = plotted.findIndex((s) => s.field === moves.series);
-  const row = rowAt(spec, rows, moves.x);
   if (series < 0 || row < 0 || isWithheldRow(spec.withheldField, rows[row]!)) return undefined;
   const value = presentValueOf(rows[row]!, moves.series);
   return value === undefined ? undefined : { series, row, value };
 };
 
-/** The handles on values the chart draws, at rest. A row the data has not got, and one that
+/** The handles on values the chart draws, at rest, each on the row it names ({@link
+ * rowsNamed}). A row the data has not got, and one that
  * is missing, withheld or muted, has none, and widens nothing. */
 export const drawnHandles = (
   spec: ChartLowerSpec,
   rows: readonly ChartRow[],
+  named: readonly number[],
   plotted: readonly PlottedSeries[],
   muted: readonly boolean[],
 ): readonly DrawnHandle[] =>
   drawable(spec).flatMap(([index, handle]) => {
     const ends = chartHandleEnds(spec, handle);
     const { moves } = handle;
-    const cell = pointOf(spec, rows, plotted, handle);
+    const cell = pointOf(spec, rows, named[index]!, plotted, handle);
     const at =
       moves.kind === 'Point'
         ? cell === undefined || muted[cell.series]
@@ -107,6 +123,10 @@ export const drawnHandles = (
     ];
   });
 
+/** A chart's handles that move a line of their own, each with its place in the list. */
+export const lineHandles = (spec: ChartLowerSpec): readonly (readonly [number, ChartHandle])[] =>
+  drawable(spec).filter(([, { moves }]) => moves.kind !== 'Point');
+
 /** A chart's handles that move a line of their own, as the annotations that draw it, each at
  * the value held or at rest. The line then has every rule an annotation has: its place on
  * the axis, its label and its words in the summary. */
@@ -114,7 +134,7 @@ export const withHandleLines = (
   spec: ChartLowerSpec,
   held: readonly HeldValue[],
 ): ChartLowerSpec => {
-  const lines = drawable(spec).flatMap(([i, handle]): ChartAnnotation[] => {
+  const lines = lineHandles(spec).flatMap(([i, handle]): ChartAnnotation[] => {
     const { label, moves } = handle;
     const now = heldAt(held, i);
     if (moves.kind === 'Point') return [];
@@ -134,10 +154,12 @@ export const withHandleLines = (
     : { ...spec, annotations: [...(spec.annotations ?? []), ...lines] };
 };
 
-/** The plotted cells a reader has moved, among rows in drawing order. */
+/** The plotted cells a reader has moved, among rows in drawing order, each on the row its
+ * handle names ({@link rowsNamed}). */
 export const movedCells = (
   spec: ChartLowerSpec,
   rows: readonly ChartRow[],
+  named: readonly number[],
   plotted: readonly PlottedSeries[],
   held: readonly HeldValue[],
 ): readonly MovedCell[] =>
@@ -145,7 +167,8 @@ export const movedCells = (
     ? []
     : drawable(spec).flatMap(([i, handle]) => {
         const value = heldAt(held, i);
-        const cell = value === undefined ? undefined : pointOf(spec, rows, plotted, handle);
+        const cell =
+          value === undefined ? undefined : pointOf(spec, rows, named[i]!, plotted, handle);
         return cell === undefined ? [] : [{ ...cell, value: value! }];
       });
 

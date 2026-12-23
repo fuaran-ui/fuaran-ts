@@ -392,6 +392,41 @@ describe.each(SURFACES)('a value dragged on %s (Phase 3129)', (_, surface) => {
     expect(clicked).toEqual(['55']);
   });
 
+  it('of two rows with one x, gives a click the one it drew as moved', () => {
+    show(
+      surface,
+      chart([fuaran.movablePoint('South', 'south', [0, 80], 'a', 'South')], {
+        source: {
+          kind: 'Static',
+          value: [
+            { region: 'South', a: 31, count: 1 },
+            { region: 'North', a: 42, count: 1 },
+            { region: 'South', a: 58, count: 2 },
+          ],
+        },
+        kind: 'Bar',
+        xField: 'region',
+        yFields: ['a'],
+        xScale: undefined,
+        sortBy: { field: 'a', direction: 'desc' },
+        onPointClick: (row) => {
+          const { a, count } = row as { a: number; count: number };
+          return { kind: 'Dispatch', msg: `${a} of ${count}` };
+        },
+      }),
+    );
+    hold('south', 70);
+    const plot = all('.fuaran-chart-plot')[0]!;
+    for (let k = 0; k < 3; k++) key(plot, 'ArrowRight');
+    expect(all('table tbody tr').map((tr) => tr.lastElementChild!.textContent)).toEqual([
+      '58',
+      '42',
+      '70',
+    ]);
+    key(plot, 'Enter');
+    expect(clicked).toEqual(['70 of 1']);
+  });
+
   it('writes as a control and a zoom do: a host that gates actions has not refused it', () => {
     show(surface, chart([target]), () => false);
     key(handle('Target'), 'ArrowUp');

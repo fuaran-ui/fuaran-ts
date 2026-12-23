@@ -41,7 +41,7 @@ import { refusalOf } from './admission.js';
 import type { Lowering } from './diagnostics.js';
 import type { ChartReadout, ChartView, HeldValue } from './exploration.js';
 import { WHOLE_VIEW } from './exploration.js';
-import { movedCells, movedRows } from './handles.js';
+import { movedCells, movedRows, rowsNamed } from './handles.js';
 import { MAX_DERIVED_SERIES, loweringOf } from './lower.js';
 import { exactValueText } from './numberFormat.js';
 import { literal } from './shapes.js';
@@ -107,10 +107,11 @@ type Column = readonly [string, (r: ChartRow, i: number) => string, string?];
 const seriesTable = (
   spec: ChartLowerSpec,
   sorted: readonly ChartRow[],
+  named: readonly number[],
   held: readonly HeldValue[],
 ): ChartTable => {
   const plotted = plottedSeries(spec);
-  const moved = movedCells(spec, sorted, plotted, held);
+  const moved = movedCells(spec, sorted, named, plotted, held);
   const rows = movedRows(sorted, plotted, moved);
   // Phase 3126 — each series' values are the rows' own (never a share of a total) in
   // its own axis's format.
@@ -241,23 +242,25 @@ export const tableModel = (spec: ChartLowerSpec, rows: readonly ChartRow[]): Cha
     spec.kind === 'Heatmap' ? [] : seriesFieldsOf(settled, rows),
     sortedRows(settled, rows),
     [],
+    [],
   );
 };
 
 /** {@link tableModel} of a chart whose series `fields` are already read and whose rows are in
- * drawing order. */
+ * drawing order, with the values `held` on the rows its handles name (`rowsNamed`). */
 const tableWithFields = (
   spec: ChartLowerSpec,
   fields: readonly string[],
   rows: readonly ChartRow[],
+  named: readonly number[],
   held: readonly HeldValue[],
 ): ChartTable | null => {
   if (rows.length === 0 || rows.length > MAX_POINTS) return null;
   if (spec.kind === 'Heatmap') return heatmapTable(spec, rows);
   if (fields.length > MAX_DERIVED_SERIES) return null;
-  const named = { ...spec, yFields: [...fields] };
+  const settled = { ...spec, yFields: [...fields] };
   // What the lowering refuses is drawn as the refusal and has no table.
-  return refusalOf(named, rows) === undefined ? seriesTable(named, rows, held) : null;
+  return refusalOf(settled, rows) === undefined ? seriesTable(settled, rows, named, held) : null;
 };
 
 // ─── One reading per chart (Phase 3059) ──────────────────────────────────────
@@ -295,12 +298,17 @@ const sameView = (a: ChartView, b: ChartView): boolean =>
 /** Read a chart once ({@link StagedChart}). Nothing is read until it is asked. */
 export const stage = (declared: ChartLowerSpec, rows: readonly ChartRow[]): StagedChart => {
   const spec = settledSpec(declared);
-  let read: { fields: readonly string[]; sorted: readonly ChartRow[] } | undefined;
-  const reading = () =>
-    (read ??= {
-      fields: spec.kind === 'Heatmap' ? [] : seriesFieldsOf(spec, rows),
-      sorted: sortedRows(spec, rows),
-    });
+  let read:
+    | { fields: readonly string[]; sorted: readonly ChartRow[]; named: readonly number[] }
+    | undefined;
+  const reading = () => {
+    if (read === undefined) {
+      const sorted = sortedRows(spec, rows);
+      const fields = spec.kind === 'Heatmap' ? [] : seriesFieldsOf(spec, rows);
+      read = { fields, sorted, named: rowsNamed(spec, rows, sorted) };
+    }
+    return read;
+  };
   const whole = new Map<ChartLowerStyle | undefined, Lowering>();
   // The whole chart is kept for good, and of the views a reader moves through only the
   // last few (Phase 3128).
@@ -336,16 +344,16 @@ export const stage = (declared: ChartLowerSpec, rows: readonly ChartRow[]): Stag
       if (table === undefined || !sameHeld(table.held, held))
         table = {
           held,
-          value: tableWithFields(spec, reading().fields, reading().sorted, held),
+          value: tableWithFields(spec, reading().fields, reading().sorted, reading().named, held),
         };
       return table.value;
     },
     sortedRows: ({ held = [] } = WHOLE_VIEW) => {
-      const { fields, sorted } = reading();
+      const { fields, sorted, named } = reading();
       if (held.length === 0 || spec.kind === 'Heatmap') return sorted;
-      const named = { ...spec, yFields: [...fields] };
-      const plotted = plottedSeries(named);
-      return movedRows(sorted, plotted, movedCells(named, sorted, plotted, held));
+      const settled = { ...spec, yFields: [...fields] };
+      const plotted = plottedSeries(settled);
+      return movedRows(sorted, plotted, movedCells(settled, sorted, named, plotted, held));
     },
   };
 };

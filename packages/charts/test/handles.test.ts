@@ -158,6 +158,42 @@ describe.skipIf(NAMES.length === 0)('chart handles (Phase 3129)', () => {
     ]);
   });
 
+  it('moves one of two rows with one x: the one drawn is exported, tabled and clicked', () => {
+    const c = read('repeated');
+    const view = viewOf(c, { south: 70 });
+    const staged = stage(c.spec, c.rows);
+    // The first in the data, which is the last that is drawn.
+    expect(staged.sortedRows(view).map((r) => [r['region'], r['count'], r['actual']])).toEqual([
+      ['South', 2, 58],
+      ['North', 1, 42],
+      ['South', 1, 70],
+    ]);
+    expect(staged.tableModel(view)!.rows.map((r) => r[1])).toEqual(['58', '42', '70']);
+    const tips = drawnIn(c, { south: 70 }).shapes.flatMap((s) =>
+      s.style.markId === 'actual|South' ? [s.style.tip] : [],
+    );
+    expect(tips).toMatchObject([
+      { value: 'actual · South · 58' },
+      { value: 'actual · South · 70' },
+    ]);
+    const clicked = rowOfMarkId(c.spec, heldInRows(c.spec, c.rows, view.held!), 'actual|South');
+    expect(clicked).toMatchObject({ count: 1, actual: 70 });
+  });
+
+  it("keeps a handle's name at the top of the axis, below the line, and not a stated line's", () => {
+    const c = read('end-at-rest');
+    const labels = (spec: ChartLowerSpec): number[] =>
+      lower(spec, c.rows).shapes.flatMap((s) =>
+        s.kind === 'Label' && s.text.kind === 'Literal' && s.text.value === 'Ceiling' ? [s.y] : [],
+      );
+    const top = lower(c.spec, c.rows).handles[0]!.yScale!.placeTo;
+    expect(labels(c.spec)).toHaveLength(1);
+    expect(labels(c.spec)[0]).toBeGreaterThan(top);
+    const { handles, ...stated } = c.spec;
+    const annotations = [{ kind: 'ReferenceLine', value: 50, label: handles![0]!.label }] as const;
+    expect(labels({ ...stated, annotations })).toEqual([]);
+  });
+
   it('leaves out a handle the validator refuses, and its line with it', () => {
     const c = read('threshold');
     const handle = c.spec.handles![0]!;

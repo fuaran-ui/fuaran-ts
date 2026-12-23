@@ -4,6 +4,7 @@
 // package entry (index.ts) re-exports the public surface unchanged.
 
 import type {
+  ChartAnnotation,
   ChartAnnotationRange,
   ChartAnnotationX,
   ChartLegendPosition,
@@ -176,7 +177,15 @@ import type {
 } from './exploration.js';
 import { WHOLE_VIEW, cutToX, resolveWindow } from './exploration.js';
 import type { DrawnHandle } from './handles.js';
-import { drawingHandles, drawnHandles, movedCells, movedRows, withHandleLines } from './handles.js';
+import {
+  drawingHandles,
+  drawnHandles,
+  lineHandles,
+  movedCells,
+  movedRows,
+  rowsNamed,
+  withHandleLines,
+} from './handles.js';
 import { lowerHeatmap } from './heatmap.js';
 import { unfacetedMarkKeyOf } from './markIds.js';
 import type { PlottedSeries } from './series.js';
@@ -380,6 +389,8 @@ const seriesData = (
   rows: readonly ChartRow[],
   style: ChartLowerStyle | undefined,
   mutedSeries: readonly number[],
+  /** The row each handle names (`rowsNamed`). */
+  named: readonly number[] = [],
 ) => {
   const axisUnitMode: ChartAxisUnitMode = style?.axisUnitMode ?? 'Words';
   const minUnitExponent = style?.displayUnitMinExponent ?? DISPLAY_UNIT_MIN_EXPONENT;
@@ -498,11 +509,21 @@ const seriesData = (
     (!normalized || (v >= 0.0 && v <= 1.0)) &&
     (spec.yScale?.kind !== 'Log10' || v > 0.0);
   const annotationsDeclared = spec.annotations ?? [];
-  const referenceLines: readonly (readonly [number, TextSource | undefined])[] = isPie
-    ? []
-    : annotationsDeclared.flatMap((a) =>
-        a.kind === 'ReferenceLine' && addressable(a.value) ? [[a.value, a.label] as const] : [],
-      );
+  const linesOf = (
+    annotations: readonly ChartAnnotation[],
+  ): readonly (readonly [number, TextSource | undefined])[] =>
+    isPie
+      ? []
+      : annotations.flatMap((a) =>
+          a.kind === 'ReferenceLine' && addressable(a.value) ? [[a.value, a.label] as const] : [],
+        );
+  const referenceLines = linesOf(annotationsDeclared);
+  /** Phase 3129 (D94) — how many of those the chart states itself. The rest are its handles'
+   * own, which `withHandleLines` put after them and a reader may move to the top of the
+   * axis, so their labels need somewhere to go there. */
+  const statedLines = linesOf(
+    annotationsDeclared.slice(0, annotationsDeclared.length - lineHandles(spec).length),
+  ).length;
 
   // ── Range bands (Phase 1492 — §4l) ─────────────────────────────────────────
   //
@@ -622,7 +643,7 @@ const seriesData = (
 
   // Phase 3129 (D94) — what a reader may drag, each found on the data. An axis reaches both
   // ends of each, so that no drag between them moves it.
-  const handles = drawnHandles(spec, rows, plotted, muted);
+  const handles = drawnHandles(spec, rows, named, plotted, muted);
   const reachedOn = (secondary: boolean): number[] =>
     handles.flatMap(({ handle, point, ends }) =>
       (
@@ -677,6 +698,7 @@ const seriesData = (
     bins,
     annotationsDeclared,
     referenceLines,
+    statedLines,
     rangeBandsDeclared,
     valueBands,
     intervals,
@@ -711,11 +733,12 @@ const viewedData = (
   // rows in it and nothing else needs to know.
   const rows = sortedRows(declared, sourceRows);
   const resting = withHandleLines(declared, []);
-  const rest = seriesData(resting, rows, style, muted);
+  const named = rowsNamed(declared, sourceRows, rows);
+  const rest = seriesData(resting, rows, style, muted, named);
   if (held.length === 0) return [resting, rest];
   const spec = withHandleLines(declared, held);
-  const moved = movedCells(spec, rows, rest.plotted, held);
-  const data = seriesData(spec, movedRows(rows, rest.plotted, moved), style, muted);
+  const moved = movedCells(spec, rows, named, rest.plotted, held);
+  const data = seriesData(spec, movedRows(rows, rest.plotted, moved), style, muted, named);
   // A low and a high measured about the value that was there say nothing of the one that
   // is, and neither does the fact it was drawn from.
   const without = <T>(cells: (T | undefined)[][]): (T | undefined)[][] =>
@@ -2731,7 +2754,7 @@ type LabelBox = readonly [number, number, number, number];
 // Stage 9 (`annotationMarks`) — reference lines, range bands, event markers and
 // the annotation labels, whose boxes the data labels then yield to.
 const annotationMarks = (data: SeriesData, xAxis: CategoryAxis, frm: Frame, plot: PlotArea) => {
-  const { referenceLines, valueBands, referenceLinesX } = data;
+  const { referenceLines, statedLines, valueBands, referenceLinesX } = data;
   const { isTemporal, eventMarkers, xBands } = xAxis;
   const { PLOT_X0 } = frm;
   const { PLOT_X1, centreX, boundaryX, PLOT_Y0, PLOT_Y1, yScale, xScale } = plot;
@@ -2935,9 +2958,20 @@ const annotationMarks = (data: SeriesData, xAxis: CategoryAxis, frm: Frame, plot
   const eventLabelRight: number[] = labelRightOf(eventMarkers.map((_, i) => eventMarkerX(i)));
 
   const annotationLabelShapes: Shape[] = [
-    ...referenceLines.flatMap(([v, lbl]) => {
+    ...referenceLines.flatMap(([v, lbl], i) => {
       if (lbl === undefined) return [];
-      const baseline = yScale(v) - ANNOTATION_LABEL_NUDGE_Y;
+      const y = yScale(v);
+      const above = y - ANNOTATION_LABEL_NUDGE_Y;
+      const roomAbove = Math.max(0.0, above - PLOT_Y0 - ANNOTATION_LABEL_PADDING);
+      // Phase 3129 (D94) — a reader may leave a handle's line at the top of the axis, and
+      // its name goes with it: below the line where no line of text fits above. A line the
+      // chart states keeps Phase 1490's rule.
+      const fitsAbove =
+        i < statedLines ||
+        textLineHeight(ANNOTATION_LABEL_FONT_SIZE, TEXT_LINE_HEIGHT_FACTOR) <= roomAbove;
+      const baseline = fitsAbove
+        ? above
+        : y + ANNOTATION_LABEL_FONT_SIZE + ANNOTATION_LABEL_NUDGE_Y;
       const x = PLOT_X0 + ANNOTATION_LABEL_OFFSET_X;
       return annotationLabelShape(
         x,
@@ -2946,7 +2980,7 @@ const annotationMarks = (data: SeriesData, xAxis: CategoryAxis, frm: Frame, plot
         // legend column or the right margin, and a label that ran into either is
         // the collision the gate exists to refuse.
         Math.max(0.0, PLOT_X1 - x - ANNOTATION_LABEL_PADDING),
-        Math.max(0.0, baseline - PLOT_Y0 - ANNOTATION_LABEL_PADDING),
+        fitsAbove ? roomAbove : Math.max(0.0, PLOT_Y1 - y - ANNOTATION_LABEL_PADDING),
         lbl,
       );
     }),
