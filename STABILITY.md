@@ -3688,3 +3688,30 @@ Before this repo flips public (public GitHub repository, published-to-npm packag
   - `rangeHeld` and `dateRangeHeld` give the ends a value holds. An unbound parameter's error names the parameter.
 - **`@fuaran-ui/renderer-server` rides its untagged slot**: a range control is served with the ends its slot has, and a
   chart is drawn over the one value under its key.
+
+### Unreleased — a value a reader drags on a chart (Phase 3129, D94)
+
+- **`@fuaran-ui/schema` rides the untagged `0.32.0`**: `ChartSpec` gains `handles`, **a required member of the
+  interface**, as `DrawingSpec.handles` is, so a hand-written `ChartSpec` literal states it; the wire omits an empty one.
+  `DrawingHandle` gains the optional `xScale` and `yScale`: an axis with one keeps its value in the scale's own terms, a
+  number or a date, and an axis without keeps a place in the `viewBox`, as before. The package also exports what a scale
+  does (`scaleForward`, `scaleValueAt`, `scaleLimits`, `scaleNudge`, `scaleToHeld`, `scaleOfHeld`, `scaleIsInvertible`)
+  and what is wrong with a chart's handle (`chartHandleProblem`).
+- **`@fuaran-ui/ops` rides the untagged `0.35.3`**: the codec reads and writes both, and refuses an unknown move, one
+  with no ends, an unknown scale and a `SymLog` scale with no `linearThreshold`.
+- **`@fuaran-ui/ui` rides the untagged `0.30.3`**: `fuaran.movableLine`, `movableLineX`, `movableMarker` and
+  `movablePoint`, and `fuaran.chart` takes `handles`. `preEmitValidate` gains `DRAWING_HANDLE_SCALE_INVALID`
+  (`FUARAN216`) and `CHART_HANDLE_INVALID` (`FUARAN217`), so an exhaustive `switch` over `PreEmitDefect` gains two arms.
+- **`@fuaran-ui/charts` rides the untagged `0.18.1`**: a chart is drawn with what its handles hold (`ChartView.held`), on
+  axes that reach both ends of each, and `Drawing.handles` says where each stands and on what scale.
+  `StagedChart.tableModel` and `sortedRows` take a view, and `heldInRows` gives a chart's rows with their held values. A
+  chart with no handles does not change by a byte.
+- **`@fuaran-ui/renderer` rides the untagged `0.33.1`**: each handle is a slider over the chart, dragged by pointer or
+  touch, moved by the arrow keys and put back by Escape, and it takes the pointer before the zoom, the selection and the
+  rule under it. **Three things change for a `Drawing`'s handles.** Escape during a drag puts back what its keys held. A
+  handle keeps its distance from the pointer that took it, so taking one by its edge no longer moves it. And its target
+  is never under 24 CSS pixels, however small the drawing is shown. `DrawingManipulationControl` takes `handles`,
+  `held` and `writeHeld`, and `resolveHandleValues` gives a handle's two values. `ChartLowering` gains the optional
+  `heldInRows`.
+- **`@fuaran-ui/renderer-server` rides its untagged slot**: a chart is drawn with the values the sources' state holds
+  under its handles' keys. The markup names no key and says nothing of a slider.

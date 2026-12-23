@@ -162,6 +162,10 @@ const readout = chart.readout(undefined, view);
 if (readout) chartExploration.nearestStop(readout, 240); // the stop nearest x = 240 in the drawing
 ```
 
+A chart with `handles` has values a reader drags. `held` in the view gives them, by place in `handles` and in the axis's
+own units; the chart is drawn with them, and `Drawing.handles` says where each stands, between what ends, and on what
+scale, so that a client turns a place back into a value (`scaleValueAt` in `@fuaran-ui/schema`).
+
 `chartExploration` holds the steps a reader takes over a readout. The corpus pins both:
 `wire-format-fixtures/chart-lowering/exploration/*`.
 

@@ -7113,36 +7113,6 @@ const decodeFormFieldKindCase = (
         },
       });
     }
-    case 'Slider': {
-      const value = valueOr(
-        decodeBindingFloat as Decoder<Binding<unknown>>,
-        controlValueDefaults.number,
-        'Slider value binding',
-      );
-      const min = reqField(w, path, f, 'min', 'finite lower bound min', requireFiniteNumber);
-      const max = reqField(w, path, f, 'max', 'finite upper bound max', requireFiniteNumber);
-      const step = optField(w, path, f, 'step', (w2, p, v2) =>
-        andThen(requireFiniteNumber(w2, p, v2), (s) =>
-          s > 0 ? ok(s) : wrongType(p, 'a finite positive JSON number (> 0)'),
-        ),
-      );
-      const unit = optField(w, path, f, 'unit', requireString);
-      if (!value.ok || !min.ok || !max.ok || !step.ok || !unit.ok) {
-        return failed(value, min, max, step, unit);
-      }
-      if (min.value >= max.value) {
-        return wrongType(path, `Slider requires min (${min.value}) < max (${max.value})`);
-      }
-      return ok({
-        kind: 'Slider',
-        min: min.value,
-        max: max.value,
-        ...(step.value !== undefined ? { step: step.value } : {}),
-        ...(unit.value !== undefined ? { unit: unit.value } : {}),
-        value: value.value as Binding<number>,
-        ...onChangeField,
-      });
-    }
     // Phase 1811 — `DateTimeRange` is canonical; `DateRange` (pre-rename) and `TimeRange`
     // (invented, fixes `variant` to `Time`) are its §16 lenient aliases on the `DateTime` rule.
     case 'DateTimeRange':
@@ -7172,36 +7142,6 @@ const decodeFormFieldKindCase = (
           ...(max.value !== undefined ? { max: max.value } : {}),
           ...(step.value !== undefined ? { step: step.value } : {}),
         },
-      });
-    }
-    case 'Slider': {
-      const value = valueOr(
-        decodeBindingFloat as Decoder<Binding<unknown>>,
-        controlValueDefaults.number,
-        'Slider value binding',
-      );
-      const min = reqField(w, path, f, 'min', 'finite lower bound min', requireFiniteNumber);
-      const max = reqField(w, path, f, 'max', 'finite upper bound max', requireFiniteNumber);
-      const step = optField(w, path, f, 'step', (w2, p, v2) =>
-        andThen(requireFiniteNumber(w2, p, v2), (s) =>
-          s > 0 ? ok(s) : wrongType(p, 'a finite positive JSON number (> 0)'),
-        ),
-      );
-      const unit = optField(w, path, f, 'unit', requireString);
-      if (!value.ok || !min.ok || !max.ok || !step.ok || !unit.ok) {
-        return failed(value, min, max, step, unit);
-      }
-      if (min.value >= max.value) {
-        return wrongType(path, `Slider requires min (${min.value}) < max (${max.value})`);
-      }
-      return ok({
-        kind: 'Slider',
-        min: min.value,
-        max: max.value,
-        ...(step.value !== undefined ? { step: step.value } : {}),
-        ...(unit.value !== undefined ? { unit: unit.value } : {}),
-        value: value.value as Binding<number>,
-        ...onChangeField,
       });
     }
     default:

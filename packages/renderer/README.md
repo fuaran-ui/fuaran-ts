@@ -79,6 +79,28 @@ selection. So a `DateTimeRange` or `Range` control given the same key moves the 
 reads one end by its parameter's `field`. Clearing writes `null` to the key. `showNavigator` draws the whole axis, small,
 under a chart that zooms. The server draws a window that is in its sources' state.
 
+### Dragging a value on a chart
+
+`handles` makes a value on a chart one the reader moves: a line across it, a marker on its x axis, or one plotted value,
+which is a bar's cap, a line's knot or a point.
+
+```ts
+fuaran.chart({
+  id: 'orders',
+  kind: 'Bar',
+  source,
+  xField: 'day',
+  yFields: ['orders'],
+  handles: [fuaran.movableLine('Target', 'target', [0, 60], 25, 5)],
+});
+```
+
+The number stands under `target` in state, and nothing else does, so a slider or a `Transform`'s parameter on that key
+shares it: whichever the reader moves, the others follow. A marker's key holds a date as text. A key that holds nothing,
+or nothing of the right kind, leaves the value where the document rests it, and one past an end is drawn at that end.
+Each handle is a slider with a tab stop of its own: the arrow keys move it, Shift by ten steps, Home puts it back, and
+Escape during a drag does too. Every move goes through the host's `canDispatch` as a `SetState`.
+
 ## Custom-renderer registry
 
 `NodeKind.Custom` is the bounded escape hatch. Registries are **per-instance**
