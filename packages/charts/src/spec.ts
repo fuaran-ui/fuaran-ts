@@ -10,6 +10,7 @@ import type {
   ChartHandle,
   ChartKind,
   ChartLegendPosition,
+  ChartRegion,
   ChartRow,
   ChartScale,
   ChartSeriesSpec,
@@ -133,7 +134,7 @@ export interface ChartLowerSpec {
    */
   readonly annotations?: readonly ChartAnnotation[];
   /**
-   * Phase 2655 — a `Heatmap`'s DECLARED colour scale: sequential from a floor,
+   * Phase 2655 — a `Heatmap`'s or a `Choropleth`'s DECLARED colour scale: sequential from a floor,
    * or diverging about a midpoint. The author states what the value means; the
    * lowering picks the ramp stop. No colour crosses the wire ("Gap 6").
    *
@@ -162,6 +163,8 @@ export interface ChartLowerSpec {
    * the group each of a Treemap's tiles stands in. */
   readonly outlierField?: string;
   readonly groupField?: string;
+  /** Phase 3131 (D96) — the regions a Choropleth colours. */
+  readonly regions?: readonly ChartRegion[];
   /**
    * Phase 2843 (D86) — the layout members. `orientation: 'Horizontal'` lays a
    * `Bar`'s categories down the left with its bars extending right (absent means

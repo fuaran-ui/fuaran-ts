@@ -28,6 +28,7 @@ import type {
   Binding,
   CellFormat,
   ChartHandle,
+  ChartRegion,
   ChartSeriesSpec,
   ChartYScale,
   ColumnErased,
@@ -795,6 +796,17 @@ const chartHandleArb: fc.Arbitrary<ChartHandle> = fc.record(
   { requiredKeys: ['label', 'stateKey', 'moves'] },
 );
 
+/** Phase 3131 — one region of a map. */
+const chartRegionArb: fc.Arbitrary<ChartRegion> = fc.record(
+  {
+    key: nonEmptyStrArb,
+    label: textSourceArb,
+    outline: smallArr(smallArr(finiteFloatArb)),
+    labelAt: fc.record({ x: finiteFloatArb, y: finiteFloatArb }),
+  },
+  { requiredKeys: ['key', 'outline'] },
+);
+
 const visKindArb: fc.Arbitrary<VisKind<unknown>> = fc.oneof(
   fc.record({ columns: gridColumnsArb, editable: boolArb }).map(
     (r) =>
@@ -828,6 +840,7 @@ const visKindArb: fc.Arbitrary<VisKind<unknown>> = fc.oneof(
           'RangeBar',
           'Treemap',
           'Sankey',
+          'Choropleth',
         ),
         xField: nonEmptyStrArb,
         yFields: smallArr(nonEmptyStrArb),
@@ -858,6 +871,8 @@ const visKindArb: fc.Arbitrary<VisKind<unknown>> = fc.oneof(
         showNavigator: boolArb,
         // Phase 3129 — the values a reader drags.
         handles: smallArr(chartHandleArb),
+        // Phase 3131 — the regions a map colours.
+        regions: smallArr(chartRegionArb),
         exportable: boolArb,
       },
       {
@@ -870,6 +885,7 @@ const visKindArb: fc.Arbitrary<VisKind<unknown>> = fc.oneof(
           'normalized',
           'markers',
           'handles',
+          'regions',
           'exportable',
         ],
       },

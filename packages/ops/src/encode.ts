@@ -1311,10 +1311,12 @@ const encDialect = (() => {
         // Phase 2654 — the chart channels' records, generic over the IDL.
         ChartHandle: chartHandle as Enc,
         ChartInterval: chartInterval as Enc,
+        ChartRegion: chartRegion as Enc,
         ChartSeriesSpec: chartSeriesSpec as Enc,
         ChartSort: chartSort as Enc,
         ColumnErased: columnErased as Enc,
         DefaultSort: defaultSortJson as Enc,
+        DrawPoint: drawPoint as Enc,
         DrawStyle: drawStyle as Enc,
         DrawingAxisBinding: drawingAxisBinding as Enc,
         DrawingHandle: drawingHandle as Enc,
@@ -2392,6 +2394,7 @@ const chartHandleMove = (m: ChartHandleMove): string => {
 };
 
 const chartHandle = recordEncoder('ChartHandle');
+const chartRegion = recordEncoder('ChartRegion');
 
 /** Phase 3127 (D91) — how a value axis is scaled. */
 const chartYScale = (s: ChartYScale): string =>

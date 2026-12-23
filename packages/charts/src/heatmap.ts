@@ -193,7 +193,8 @@ export const heatmapGrid = (spec: ChartLowerSpec, rows: readonly ChartRow[]): He
 const boundOr = (declared: number | undefined, fallback: number): number =>
   declared !== undefined && Number.isFinite(declared) ? declared : fallback;
 
-interface HeatmapScale {
+/** A declared scale, settled over the values it colours: a heatmap's and a map's. */
+export interface ColourScale {
   readonly ramp: readonly string[];
   readonly binOf: (v: number) => number;
   readonly low: number;
@@ -204,7 +205,10 @@ interface HeatmapScale {
 const clampBin = (n: number, x: number): number =>
   n === 0 ? 0 : Math.max(0, Math.min(n - 1, Math.floor(x)));
 
-const heatmapScale = (scale: ChartScale | undefined, values: readonly number[]): HeatmapScale => {
+export const colourScale = (
+  scale: ChartScale | undefined,
+  values: readonly number[],
+): ColourScale => {
   const dataMin = values.length === 0 ? 0.0 : values.reduce((a, b) => Math.min(a, b));
   const dataMax = values.length === 0 ? 0.0 : values.reduce((a, b) => Math.max(a, b));
   if (scale !== undefined && scale.kind === 'Diverging') {
@@ -240,6 +244,98 @@ const heatmapScale = (scale: ChartScale | undefined, values: readonly number[]):
     midpoint: undefined,
   };
 };
+
+// ─── The column a colour scale is keyed in ────────────────────────────────────
+
+/** What a scale's column says beside its ramp's ends (Phase 2810; a list since Phase 3131,
+ * D96): the word for a look that is no bin, and its swatch, by its left edge and middle. */
+export interface RampKey {
+  readonly word: string;
+  readonly swatch: (x: number, y: number) => readonly Shape[];
+}
+
+export const rampWords = (
+  scale: ColourScale,
+  valueText: (v: number) => string,
+): readonly string[] =>
+  scale.ramp.length === 0
+    ? []
+    : [
+        valueText(scale.high),
+        ...(scale.midpoint !== undefined ? [valueText(scale.midpoint)] : []),
+        valueText(scale.low),
+      ];
+
+/** How far to the right of the plot's edge the column reaches. */
+export const rampReserve = (words: readonly string[]): number =>
+  LEGEND_COLUMN_GAP +
+  LEGEND_LABEL_OFFSET_X +
+  words.reduce((widest, word) => Math.max(widest, textWidth(TICK_FONT_SIZE, word)), 0.0);
+
+/** How far below its top a key's line stands from the next one's. */
+export const RAMP_KEY_LINE = textLineHeight(TICK_FONT_SIZE, TEXT_LINE_HEIGHT_FACTOR);
+
+/** Where the first key stands below the ramp's foot. */
+export const RAMP_KEY_DROP = CATEGORY_LABEL_OFFSET_Y - TICK_LABEL_BASELINE_DY;
+
+/** The column beside a plot whose right edge is `plotX1`: one swatch a stop with the highest
+ * bin on top, the scale's ends and midpoint beside it, and the keys below. */
+export const rampColumn = (
+  scale: ColourScale,
+  valueText: (v: number) => string,
+  keys: readonly RampKey[],
+  plotX1: number,
+  y0: number,
+  y1: number,
+): readonly Shape[] => {
+  const stops = scale.ramp.length;
+  const stopH = (y1 - y0) / stops;
+  const swatchX = r2(plotX1 + LEGEND_COLUMN_GAP);
+  const labelX = r2(plotX1 + LEGEND_COLUMN_GAP + LEGEND_LABEL_OFFSET_X);
+  const labelAt = (y: number, text: string): Shape =>
+    label(
+      labelX,
+      r2(y + TICK_LABEL_BASELINE_DY),
+      literal(text),
+      textStyle(LABEL_OPACITY, 'Start', TICK_FONT_SIZE, 'Normal'),
+    );
+  return [
+    ...scale.ramp.map((fill, k) =>
+      rectangle(
+        swatchX,
+        r2(y0 + stopH * (stops - 1 - k)),
+        LEGEND_SWATCH_SIZE,
+        r2(stopH),
+        undefined,
+        styleFill(fill),
+      ),
+    ),
+    ...(stops === 0
+      ? []
+      : [
+          labelAt(y0, valueText(scale.high)),
+          ...(scale.midpoint !== undefined
+            ? [labelAt((y0 + y1) / 2.0, valueText(scale.midpoint))]
+            : []),
+          labelAt(y1, valueText(scale.low)),
+        ]),
+    ...keys.flatMap(({ word, swatch }, k) => {
+      const y = y1 + RAMP_KEY_DROP + RAMP_KEY_LINE * k;
+      return [...swatch(swatchX, y), labelAt(y, word)];
+    }),
+  ];
+};
+
+/** A key's swatch as a square in a look of its own. */
+export const squareSwatch = (look: DrawStyle, x: number, y: number): Shape =>
+  rectangle(
+    x,
+    r2(y - LEGEND_SWATCH_SIZE / 2.0),
+    LEGEND_SWATCH_SIZE,
+    LEGEND_SWATCH_SIZE,
+    undefined,
+    look,
+  );
 
 // ─── The arm ──────────────────────────────────────────────────────────────────
 
@@ -280,7 +376,7 @@ const drawHeatmap = (spec: ChartLowerSpec, grid: HeatmapGrid): Lowered => {
       if (v !== undefined) values.push(v);
     }
 
-  const scale = heatmapScale(spec.scale, values);
+  const scale = colourScale(spec.scale, values);
   const { step } = niceDomain(scale.low, scale.high);
   const valueText = (v: number): string => formatValue(spec.valueFormat, 1.0, false, step, v);
 
@@ -304,18 +400,14 @@ const drawHeatmap = (spec: ChartLowerSpec, grid: HeatmapGrid): Lowered => {
 
   // ── Right: the legend ramp's column ──
   const showLegend = spec.legendPosition !== 'None';
-  const legendTexts = [
-    valueText(scale.high),
-    ...(scale.midpoint !== undefined ? [valueText(scale.midpoint)] : []),
-    valueText(scale.low),
-  ];
-  // Phase 2810 — a chart with any withheld cell keys it under the ramp, so the
-  // column is wide enough for that entry's word too.
-  const anyWithheld = grid.withheld.size > 0;
+  // Phase 2810 — a chart with any withheld cell keys it under the ramp, so the column is
+  // wide enough for that entry's word too. It is chrome, so it carries no mark.
+  const keys: readonly RampKey[] =
+    grid.withheld.size > 0
+      ? [{ word: WITHHELD_WORD, swatch: (x, y) => [squareSwatch(withheldStyle(), x, y)] }]
+      : [];
   const legendReserve = showLegend
-    ? LEGEND_COLUMN_GAP +
-      LEGEND_LABEL_OFFSET_X +
-      widestOf(tickSize, anyWithheld ? [...legendTexts, WITHHELD_WORD] : legendTexts)
+    ? rampReserve([...rampWords(scale, valueText), ...keys.map(({ word }) => word)])
     : 0.0;
 
   const plotX1 = r2(W - MARGIN_RIGHT - legendReserve);
@@ -467,47 +559,10 @@ const drawHeatmap = (spec: ChartLowerSpec, grid: HeatmapGrid): Lowered => {
     );
 
   // ── The legend ramp: one swatch per stop, the highest bin on top ──
-  const legend: Shape[] = [];
-  if (showLegend && scale.ramp.length > 0) {
-    const stops = scale.ramp.length;
-    const stopH = plotH / stops;
-    const swatchX = r2(plotX1 + LEGEND_COLUMN_GAP);
-    const labelX = r2(plotX1 + LEGEND_COLUMN_GAP + LEGEND_LABEL_OFFSET_X);
-    for (let k = 0; k < stops; k++)
-      legend.push(
-        rectangle(
-          swatchX,
-          r2(plotY0 + stopH * (stops - 1 - k)),
-          LEGEND_SWATCH_SIZE,
-          r2(stopH),
-          undefined,
-          styleFill(scale.ramp[k]!),
-        ),
-      );
-    const labelAt = (y: number, text: string): Shape =>
-      label(labelX, r2(y + TICK_LABEL_BASELINE_DY), literal(text), chromeLabel('Start'));
-    legend.push(labelAt(plotY0, valueText(scale.high)));
-    if (scale.midpoint !== undefined)
-      legend.push(labelAt((plotY0 + plotY1) / 2.0, valueText(scale.midpoint)));
-    legend.push(labelAt(plotY1, valueText(scale.low)));
-    // Phase 2810 — the withheld KEY, when any cell is withheld: the placeholder's
-    // paint as a swatch, worded `withheld`, on the column labels' line below the
-    // ramp. Chrome, so it carries no mark.
-    if (anyWithheld) {
-      const keyY = plotY1 + CATEGORY_LABEL_OFFSET_Y - TICK_LABEL_BASELINE_DY;
-      legend.push(
-        rectangle(
-          swatchX,
-          r2(keyY - LEGEND_SWATCH_SIZE / 2.0),
-          LEGEND_SWATCH_SIZE,
-          LEGEND_SWATCH_SIZE,
-          undefined,
-          withheldStyle(),
-        ),
-      );
-      legend.push(labelAt(keyY, WITHHELD_WORD));
-    }
-  }
+  const legend =
+    showLegend && scale.ramp.length > 0
+      ? rampColumn(scale, valueText, keys, plotX1, plotY0, plotY1)
+      : [];
 
   const { titleShapes, subtitleShapes } = titleBlock(spec.title, spec.subtitle, plotX0, plotX1);
 
@@ -550,6 +605,7 @@ const drawHeatmap = (spec: ChartLowerSpec, grid: HeatmapGrid): Lowered => {
       hiddenLegendEntries: 0,
       unplacedSeriesLabels: 0,
       plotUnits: plotUnitsOf(plotW, plotH),
+      unmatchedRows: 0,
       scatterMarks: 0,
       scatterCells: 0,
     }),

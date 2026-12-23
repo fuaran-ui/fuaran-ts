@@ -31,6 +31,7 @@ const chart: Node<never> = {
         exportable: false,
         viewportStateKey: 'win',
         showNavigator: true,
+        regions: [],
         handles: [],
       },
     },

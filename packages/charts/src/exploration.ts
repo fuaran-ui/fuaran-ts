@@ -21,7 +21,8 @@ import {
   scaleOfHeld,
 } from '@fuaran-ui/schema';
 
-import { ribbonAt } from './geometry.js';
+import type { Ring } from './geometry.js';
+import { insideRings, ribbonAt, ringDistance } from './geometry.js';
 import { r2 } from './layout.js';
 import type { ChartLowerSpec } from './spec.js';
 import { summaryKindWords } from './summary.js';
@@ -103,7 +104,7 @@ export interface ChartLegendBox {
 }
 
 /** A mark that is read alone, in a chart whose marks stand on no axis a reader steps along
- * (Phase 3130, D95): a box, a span, a tile, a node or a ribbon. */
+ * (Phase 3130, D95): a box, a span, a tile, a node, a ribbon or a region of a map. */
 export interface ChartReadoutMark {
   /** Its identity (`data-fuaran-mark`). */
   readonly markId: string;
@@ -123,6 +124,8 @@ export interface ChartReadoutMark {
     readonly intoY: number;
     readonly thickness: number;
   };
+  /** The part of the box it fills, where that is a region of a map (Phase 3131, D96). */
+  readonly rings?: readonly Ring[];
 }
 
 /** What a client reads a lowered chart by. */
@@ -196,8 +199,11 @@ const MARK_REACH = 8.0;
 /** How far a point is from a mark: 0 inside it. */
 const distanceTo = (x: number, y: number, mark: ChartReadoutMark): number => {
   const away = (at: number, lo: number, hi: number): number => Math.max(0.0, lo - at, at - hi);
-  const { x0, x1, ribbon } = mark;
+  const { x0, x1, ribbon, rings } = mark;
   const across = away(x, x0, x1);
+  // A region is asked for its edge only where its box is in reach.
+  if (rings !== undefined && across <= MARK_REACH && away(y, mark.y0, mark.y1) <= MARK_REACH)
+    return insideRings(rings, x, y) ? 0.0 : ringDistance(rings, x, y);
   let [top, bottom] = [mark.y0, mark.y1];
   if (ribbon !== undefined) {
     top = ribbonAt(x0, ribbon.fromY, x1, ribbon.intoY, Math.max(x0, Math.min(x1, x)));

@@ -43,6 +43,7 @@ const chartNode = (
         markers: false,
         showNavigator: false,
         handles: [],
+        regions: [],
         exportable: false,
       },
     },
@@ -183,6 +184,8 @@ const BRIDGE_DISPOSITIONS: Record<keyof ChartSpec<never>, BridgeDisposition> = {
   // Phase 3130 — a box plot's outliers and a treemap's groups cross as declared.
   outlierField: 'threaded',
   groupField: 'threaded',
+  // Phase 3131 — a map's regions cross as declared.
+  regions: 'threaded',
   // Phase 3129 — the values a reader drags cross as declared, a label unresolved as an
   // annotation's is, with the two keys above, which no handle may take.
   handles: 'threaded',
@@ -215,6 +218,7 @@ const baseSpec: ChartSpec<never> = {
   markers: false,
   showNavigator: false,
   handles: [],
+  regions: [],
   exportable: false,
 };
 
@@ -237,6 +241,8 @@ const onTwoAxes = [
 
 /** One case per declared, lowering-bound field: the spec override that sets it,
  * and the key it must appear under in the projected `ChartLowerSpec`. */
+const REGIONS = [{ key: 'Q1', outline: [[0, 0, 4, 0, 4, 3, 0, 3]] }];
+
 const fieldCases: ReadonlyArray<
   readonly [keyof ChartSpec<never>, Partial<ChartSpec<never>>, unknown]
 > = [
@@ -327,6 +333,7 @@ const fieldCases: ReadonlyArray<
     'revenue',
   ],
   ['groupField', { kind: 'Treemap', yFields: ['cost'], groupField: 'quarter' }, 'quarter'],
+  ['regions', { kind: 'Choropleth', yFields: ['cost'], regions: REGIONS }, REGIONS],
   [
     'sortBy',
     { sortBy: { field: 'revenue', direction: 'desc' } },
@@ -518,6 +525,7 @@ describe('the threaded fields reach the drawing with their declared meaning', ()
       markers: false,
       showNavigator: false,
       handles: [],
+      regions: [],
       exportable: false,
     };
     // A temporal axis draws its own calendar tick format; a category band axis

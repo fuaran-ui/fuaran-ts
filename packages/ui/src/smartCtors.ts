@@ -129,6 +129,7 @@ import type {
   ChartHandle,
   ChartHandleMove,
   ChartLegendPosition,
+  ChartRegion,
   ChartXScale,
   ChartYScale,
   SelectOptionGroup,
@@ -1836,7 +1837,7 @@ export interface ChartOptions<TMsg> {
   /** The value columns, one series each on most kinds. Phase 3130 — four kinds read them by
    * position: a `BoxPlot` its minimum, first quartile, median, third quartile and maximum;
    * a `RangeBar` its start and end; a `Treemap` its value; and a `Sankey`, whose `xField`
-   * is the source, its target and value. */
+   * is the source, its target and value. A `Choropleth` (Phase 3131) reads its one value. */
   readonly yFields: readonly string[];
   readonly kind?: ChartKind;
   readonly title?: TextInput;
@@ -1871,6 +1872,9 @@ export interface ChartOptions<TMsg> {
   readonly outlierField?: string;
   /** The column of the group each of a `Treemap`'s tiles stands in. */
   readonly groupField?: string;
+  /** Phase 3131 — the regions a `Choropleth` colours, in the order a reader walks them. A
+   * row's `xField` holds the key of the region it is about. */
+  readonly regions?: readonly ChartRegion[];
   /** Which way a `Bar`, a `BoxPlot` or a `RangeBar` runs. */
   readonly orientation?: Orientation;
   /** Phase 3128 — the State key the drawn stretch of the x axis is held under. Charts
@@ -3031,6 +3035,7 @@ export const fuaran = {
             ...(o.binEndField !== undefined ? { binEndField: o.binEndField } : {}),
             ...(o.outlierField !== undefined ? { outlierField: o.outlierField } : {}),
             ...(o.groupField !== undefined ? { groupField: o.groupField } : {}),
+            regions: o.regions ?? [],
             orientation: o.orientation,
             ...(o.viewportStateKey !== undefined ? { viewportStateKey: o.viewportStateKey } : {}),
             ...(o.brushStateKey !== undefined ? { brushStateKey: o.brushStateKey } : {}),

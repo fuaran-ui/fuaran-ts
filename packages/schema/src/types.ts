@@ -391,6 +391,13 @@ export type ChartHandleMove =
  * axis and seconds on an `Instant` one. */
 export interface ChartHandle extends IdlRecord<'ChartHandle'> {}
 
+/**
+ * Phase 3131 (D96) — one region of a `Choropleth`: the key a row names it by, and its
+ * outline as rings of `x, y, x, y`, already projected, with y running down. A ring inside
+ * another is a hole.
+ */
+export interface ChartRegion extends IdlRecord<'ChartRegion'> {}
+
 /** Phase 2654 (D39) — a chart's INTERVAL channel (`ChartSpec.interval`): the
  * columns holding each datum's low and high ends, on the single series. */
 export interface ChartInterval {
@@ -416,7 +423,7 @@ export interface ChartSeriesSpec extends IdlRecord<'ChartSeriesSpec'> {}
  * light to dark from `min` to `max`; `Diverging` meets at a light neutral
  * `midpoint` (absent: zero). Every absent bound is the data's own extent. No
  * colour crosses the wire: the lowering picks the ramp. Meaningful on `Heatmap`
- * only; any other kind carrying it is refused pre-emit (FUARAN169).
+ * and a `Choropleth`'s (Phase 3131); any other kind carrying it is refused pre-emit (FUARAN169).
  */
 export type ChartScale =
   | { readonly kind: 'Sequential'; readonly min?: number; readonly max?: number }
@@ -3475,6 +3482,7 @@ export interface RecordTypes<TMsg> {
     { kind: 'ButtonGroup' }
   >['buttons'][number];
   readonly ChartHandle: ChartHandle;
+  readonly ChartRegion: ChartRegion;
   readonly ChartInterval: ChartInterval;
   readonly ChartSeriesSpec: ChartSeriesSpec;
   readonly ChartSort: ChartSort;

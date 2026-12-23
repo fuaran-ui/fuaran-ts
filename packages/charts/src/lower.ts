@@ -251,7 +251,7 @@ import { isLogarithmic, placeOn, scaleDomain } from './valueScale.js';
  * `Scatter` (linear numeric x), `Pie` and `Donut` (polar, single-series),
  * `Histogram` (rows that are bins already, Phase 3127), `Heatmap`
  * (Phase 2655 — a cell grid under a declared scale, `heatmap.ts`), and `BoxPlot`,
- * `RangeBar`, `Treemap` and `Sankey` (Phase 3130, `marks.ts`).
+ * `RangeBar`, `Treemap`, `Sankey` and `Choropleth` (`marks.ts`).
  * `stacked: true` on a kind where stacking is meaningless (`Line`, `Scatter`,
  * `Pie`) is ignored — the flag only changes `Bar` / `Area` geometry.
  * An EMPTY `yFields` reads the series off the rows — every numeric column but

@@ -1245,8 +1245,9 @@ export const ChartExploration = (props: ChartExplorationProps): ReactElement => 
 // ─── A chart read mark by mark ───────────────────────────────────────────────
 
 /** The edge of a mark, as an SVG path in the drawing's units. */
-export const markOutline = ({ x0, y0, x1, y1, ribbon }: ChartReadoutMark): string => {
+export const markOutline = ({ x0, y0, x1, y1, ribbon, rings }: ChartReadoutMark): string => {
   const place = (...values: readonly number[]): string => values.map(formatNum).join(' ');
+  if (rings !== undefined) return rings.map((ring) => `M${place(...ring)}Z`).join('');
   if (ribbon === undefined) return `M${place(x0, y0)}H${place(x1)}V${place(y1)}H${place(x0)}Z`;
   const { fromY, intoY, thickness } = ribbon;
   const middle = (x0 + x1) / 2.0;

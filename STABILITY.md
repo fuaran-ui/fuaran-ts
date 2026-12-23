@@ -3737,3 +3737,21 @@ Before this repo flips public (public GitHub repository, published-to-npm packag
   read by the arrow keys, by pointer or by touch, on an `<svg>` and a canvas alike. The stylesheet gains
   `fuaran-chart-mark`.
 - **`@fuaran-ui/renderer-server` rides its untagged slot**: it serves the four, with their tables.
+
+### Unreleased — a map of regions (Phase 3131, D96)
+
+- **`@fuaran-ui/schema` rides the untagged `0.32.0`**: `ChartKind` gains `Choropleth`, so an exhaustive `switch` over it
+  gains an arm, and `ChartSpec` gains **the required `regions`**, empty on every other kind (`fuaran.chart` fills it).
+  `ChartRegion` is one region: its key, an optional label, its outline as rings of `x, y, x, y` already projected, and an
+  optional place for the label. The package also exports what is wrong with them (`chartRegionProblem`) and the bounds it
+  reads (`MAX_CHART_REGIONS`, `MAX_CHART_REGION_POINTS`, `MAX_CHART_REGION_RINGS`), and `ChartMarkRows` gains `Regions`.
+- **`@fuaran-ui/ops` rides the untagged `0.35.3`**: the codec reads and writes both. An earlier version refuses a document
+  that uses the kind, by the token's name.
+- **`@fuaran-ui/ui` rides the untagged `0.30.3`**: `fuaran.chart` takes `regions`, and `CHART_MARK_SHAPE` (`FUARAN218`)
+  covers a map's columns, its regions and two rows for one region.
+- **`@fuaran-ui/charts` rides the untagged `0.18.1`**: a map is drawn as the reference host draws it, by the heatmap's
+  scale and ramp. `ChartReadoutMark` gains the optional `rings`, and the layout findings `rows-unmatched`.
+- **`@fuaran-ui/renderer` rides the untagged `0.33.1`**: a map is one tab stop whose regions are walked in the document's
+  order, read inside their own outline and ringed by it. **`canvasAbove` counts a long path by its points**, five to a
+  mark, where every path was one: a drawing of a few very long lines goes to a canvas sooner than it did.
+- **`@fuaran-ui/renderer-server` rides its untagged slot**: it serves a map, with its table.

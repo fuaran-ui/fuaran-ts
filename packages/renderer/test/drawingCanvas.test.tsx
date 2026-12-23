@@ -190,6 +190,7 @@ const scatter = (
         markers: false,
         showNavigator: false,
         handles: [],
+        regions: [],
         exportable: false,
         ...change,
       },

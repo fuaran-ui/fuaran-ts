@@ -1,13 +1,15 @@
 // ============================================================================
-//  Phase 3130 (D95) — a box plot, a range bar, a treemap and a flow diagram: the
-//  constructor states each, and FUARAN218 refuses columns and rows that are not
-//  what the kind draws. The twin of the reference host's tests.
+//  Phase 3130 (D95) — a box plot, a range bar, a treemap and a flow diagram, and
+//  Phase 3131 (D96) a map: the constructor states each, and FUARAN218 refuses
+//  columns, regions and rows that are not what the kind draws. The twin of the
+//  reference host's tests.
 // ============================================================================
 
 import { describe, expect, it } from 'vitest';
 
 import { decodeNode, encodeNode } from '@fuaran-ui/ops';
-import type { Node } from '@fuaran-ui/schema';
+import type { ChartRegion, Node } from '@fuaran-ui/schema';
+import { MAX_CHART_REGIONS, MAX_CHART_REGION_POINTS } from '@fuaran-ui/schema';
 
 import {
   type ChartOptions,
@@ -127,5 +129,84 @@ describe('the four kinds of Phase 3130', () => {
     const query = { kind: 'Query', name: 'q' } as unknown as ChartOptions<never>['source'];
     expect(said(tiles([], { source: query }))).toEqual([]);
     expect(said(chart('Bar', 'g', ['n'], [{ g: 'a', n: -1 }]))).toEqual([]);
+  });
+});
+
+describe('a map (Phase 3131)', () => {
+  const SQUARE = [0, 0, 4, 0, 4, 4, 0, 4];
+  const region = (key: string, ...outline: (readonly number[])[]): ChartRegion => ({
+    key,
+    outline: outline.length === 0 ? [SQUARE] : outline,
+  });
+  const map = (
+    regions: readonly ChartRegion[],
+    rows: Rows = [],
+    change: Partial<ChartOptions<never>> = {},
+  ) => chart('Choropleth', 'g', ['n'], rows, { regions, ...change });
+
+  it('is stated by the constructor, and written, read and written alike', () => {
+    const node = map(
+      [
+        {
+          ...region('N', SQUARE, [1, 1, 1, 2, 2, 2]),
+          label: { kind: 'Literal', value: 'North' },
+          labelAt: { x: 3, y: 3 },
+        },
+        region('S'),
+      ],
+      [{ g: 'N', n: 3 }],
+    );
+    const wire = encodeNode(node);
+    expect(wire).toContain('"regions":[{"key":"N","label":');
+    const read = decodeNode(wire);
+    expect(read.ok && encodeNode(read.value)).toBe(wire);
+    expect(preEmitValidate(node).ok).toBe(true);
+    expect(encodeNode(tiles([]))).not.toContain('regions');
+  });
+
+  it.each<readonly [string, Node<never>, string]>([
+    ['two columns', chart('Choropleth', 'g', ['n', 'm'], []), 'names 2 value columns'],
+    ['no regions', map([]), 'has no regions'],
+    ['a region with no key', map([region('')]), 'no key'],
+    ['no outline', map([{ key: 'N', outline: [] }]), "a region 'N' with no outline"],
+    ['a ring of odd length', map([region('N', [0, 0, 1])]), 'a ring of 3 numbers'],
+    ['a ring of two points', map([region('N', [0, 0, 1, 1])]), 'a ring of 2 points'],
+    ['no number', map([region('N', [0, 0, 1, NaN, 2, 2])]), 'a coordinate that is no finite'],
+    ['no area', map([region('N', [0, 0, 1, 0, 2, 0])]), 'whose outline has no area'],
+    ['one key twice', map([region('N'), region('S'), region('N')]), "2 regions with the key 'N'"],
+    [
+      'two rows for one region',
+      map(
+        [region('N')],
+        [
+          { g: 'N', n: 1 },
+          { g: 'N', n: 2 },
+        ],
+      ),
+      "2 rows for the region 'N'",
+    ],
+    [
+      'more regions than a map holds',
+      map(Array.from({ length: MAX_CHART_REGIONS + 1 }, (_, i) => region(`${i}`))),
+      'at most 2000',
+    ],
+    [
+      'more points than a map holds',
+      map([
+        region(
+          'N',
+          Array.from({ length: 2 * (MAX_CHART_REGION_POINTS + 1) }, (_, i) => i),
+        ),
+      ]),
+      'outlines of 30001 points',
+    ],
+  ])('FUARAN218: %s', (_, node, words) => {
+    expect(said(node)).toEqual([expect.stringContaining(words)]);
+  });
+
+  it('looks at the regions whether or not it is given the rows', () => {
+    const query = { kind: 'Query', name: 'q' } as unknown as ChartOptions<never>['source'];
+    expect(said(map([], [], { source: query }))).toEqual([expect.stringContaining('no regions')]);
+    expect(said(map([region('N')], [], { source: query }))).toEqual([]);
   });
 });

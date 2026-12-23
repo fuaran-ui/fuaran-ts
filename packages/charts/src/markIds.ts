@@ -59,6 +59,8 @@ const marksOfRow = (spec: ChartLowerSpec, row: ChartRow): readonly string[] => {
     }
     case 'RangeBar':
       return [withheld ? markOf(first, name) : markOf(first, name, text(first), text(second))];
+    case 'Choropleth':
+      return [markOf(first, name)];
     case 'Treemap':
       return [
         markOf(first, ...(spec.groupField === undefined ? [] : [text(spec.groupField)]), name),

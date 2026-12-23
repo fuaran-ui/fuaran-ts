@@ -44,6 +44,7 @@ import {
   chartHandleProblem,
   chartMarkFieldProblem,
   chartMarkRows,
+  chartRegionProblem,
   defaults,
   findSrcDocUnsafeReason,
   isFuaranCustomPropertyName,
@@ -543,9 +544,9 @@ export type PreEmitDefect =
       readonly problem: string;
     }
   /**
-   * FUARAN218 (error, Phase 3130, D95) — a `BoxPlot`, a `RangeBar`, a `Treemap` or a
-   * `Sankey` whose columns or static rows are not what the kind draws. The lowering
-   * refuses the same rows in the same words.
+   * FUARAN218 (error, Phase 3130, D95) — a `BoxPlot`, a `RangeBar`, a `Treemap`, a
+   * `Sankey` or a `Choropleth` (Phase 3131, D96) whose columns, regions or static rows are
+   * not what the kind draws. The lowering refuses the same rows in the same words.
    */
   | {
       readonly code: 'CHART_MARK_SHAPE';
@@ -1029,8 +1030,9 @@ function runPreEmit<TMsg>(
     }
   };
 
-  // Phase 3130 (D95) — what a box plot, a range bar, a treemap or a flow diagram is given to
-  // draw: its columns, and its rows where they are in the tree.
+  // Phase 3130 (D95) — what a box plot, a range bar, a treemap, a flow diagram or a map
+  // (Phase 3131, D96) is given to draw: its columns, its regions, and its rows where they are
+  // in the tree.
   const checkChartMarks = (nodeId: string, spec: ChartSpec<TMsg>): void => {
     const refuse = (problem: string): void => {
       defects.push({ code: 'CHART_MARK_SHAPE', nodeId, problem });
@@ -1044,7 +1046,11 @@ function runPreEmit<TMsg>(
     // A chart that states series is refused for those, and may name any number of columns.
     if (columns !== undefined) {
       if (spec.series === undefined) refuse(columns);
-    } else if (spec.source.kind === 'Static' && Array.isArray(spec.source.value)) {
+      return;
+    }
+    const regions = chartRegionProblem(spec);
+    if (regions !== undefined) refuse(regions);
+    else if (spec.source.kind === 'Static' && Array.isArray(spec.source.value)) {
       const read = chartMarkRows(spec, spec.source.value.filter(isObject));
       if ('problem' in read) refuse(read.problem);
     }

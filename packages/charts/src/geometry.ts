@@ -1,5 +1,6 @@
 // @fuaran-ui/charts — where a treemap's tiles and a flow diagram's nodes and ribbons
-// stand (Phase 3130, D95), the twin of the reference host's `ChartGeometry`.
+// stand (Phase 3130, D95), and what the rings of a map's region hold (Phase 3131, D96): the
+// twin of the reference host's `ChartGeometry`.
 //
 // Every host draws these to the byte, so nothing here but adds, subtracts, multiplies and
 // divides, in the order it is written, and every sort is stable: what is equal keeps the
@@ -289,4 +290,139 @@ export const ribbonAt = (x0: number, y0: number, x1: number, y1: number, x: numb
   const t = (lo + hi) / 2.0;
   const u = 1.0 - t;
   return y0 + (y1 - y0) * (3.0 * u * t * t + t * t * t);
+};
+
+// ─── Rings (Phase 3131, D96) ─────────────────────────────────────────────────
+
+/** A ring's points in turn, as `x, y, x, y`; it is joined back to its first. */
+export type Ring = readonly number[];
+
+/** The least box round some rings. */
+export const ringBox = (rings: readonly Ring[]): Box => {
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const ring of rings)
+    for (let i = 0; i + 1 < ring.length; i += 2) {
+      x0 = Math.min(x0, ring[i]!);
+      x1 = Math.max(x1, ring[i]!);
+      y0 = Math.min(y0, ring[i + 1]!);
+      y1 = Math.max(y1, ring[i + 1]!);
+    }
+  return { x0, y0, x1, y1 };
+};
+
+/** Every edge of some rings, from each point back to the one before it. */
+const eachEdge = (
+  rings: readonly Ring[],
+  visit: (xi: number, yi: number, xj: number, yj: number) => void,
+): void => {
+  for (const ring of rings)
+    for (let i = 0, j = ring.length - 2; i + 1 < ring.length; j = i, i += 2)
+      visit(ring[i]!, ring[i + 1]!, ring[j]!, ring[j + 1]!);
+};
+
+/** Whether a point is inside some rings: in an odd number of them, so that a ring within a
+ * ring is a hole. */
+export const insideRings = (rings: readonly Ring[], x: number, y: number): boolean => {
+  let inside = false;
+  eachEdge(rings, (xi, yi, xj, yj) => {
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  });
+  return inside;
+};
+
+/** How far a point is from the nearest edge of some rings. */
+export const ringDistance = (rings: readonly Ring[], x: number, y: number): number => {
+  let nearest = Infinity;
+  eachEdge(rings, (xi, yi, xj, yj) => {
+    const [dx, dy] = [xj - xi, yj - yi];
+    const length = dx * dx + dy * dy;
+    const t =
+      length > 0.0 ? Math.max(0.0, Math.min(1.0, ((x - xi) * dx + (y - yi) * dy) / length)) : 0.0;
+    const [ax, ay] = [xi + t * dx - x, yi + t * dy - y];
+    nearest = Math.min(nearest, ax * ax + ay * ay);
+  });
+  return Math.sqrt(nearest);
+};
+
+/**
+ * Rings turned so that a surface that fills by the way a path winds, as every one here
+ * does, fills what {@link insideRings} calls inside: a ring within an odd number of the
+ * others runs against those that are not. No two rings cross, so one point of a ring says
+ * which of the others hold it; three are asked and two believed, for one may stand on an
+ * edge that both share.
+ */
+export const wound = (rings: readonly Ring[]): readonly Ring[] => {
+  if (rings.length < 2) return rings;
+  const boxes = rings.map((ring) => ringBox([ring]));
+  const holds = (outer: number, inner: number): boolean => {
+    const [a, b] = [boxes[outer]!, boxes[inner]!];
+    if (a.x0 > b.x0 || a.y0 > b.y0 || a.x1 < b.x1 || a.y1 < b.y1) return false;
+    const ring = rings[inner]!;
+    const count = ring.length / 2;
+    const asked = [0, Math.floor(count / 3), Math.floor((2 * count) / 3)];
+    return (
+      asked.filter((i) => insideRings([rings[outer]!], ring[2 * i]!, ring[2 * i + 1]!)).length >= 2
+    );
+  };
+  return rings.map((ring, i) => {
+    const depth = rings.filter((_, other) => other !== i && holds(other, i)).length;
+    let area = 0.0;
+    eachEdge([ring], (xi, yi, xj, yj) => {
+      area += xj * yi - xi * yj;
+    });
+    if (area > 0.0 === (depth % 2 === 0)) return ring;
+    const last = ring.length / 2 - 1;
+    return ring.map((_, k) => ring[2 * (last - Math.floor(k / 2)) + (k % 2)]!);
+  });
+};
+
+/** A line by its two ends: `x0, y0, x1, y1`. */
+export type Line = readonly [number, number, number, number];
+
+/** Lines at 45 degrees across what is inside some rings, `step` apart along either axis and
+ * in the same places whatever the rings, less what falls in `gap`. A line shorter than
+ * `step / 6` is left out. */
+export const hatch = (step: number, gap: Box | undefined, rings: readonly Ring[]): Line[] => {
+  const box = ringBox(rings);
+  const first = Math.floor((box.x0 + box.y0) / step);
+  const last = Math.ceil((box.x1 + box.y1) / step);
+  // Where each line crosses an edge, as `x - y`: along the line itself `x + y` holds.
+  const crossings: number[][] = [];
+  for (let k = first; k <= last; k++) crossings.push([]);
+  eachEdge(rings, (xi, yi, xj, yj) => {
+    const [a, b] = [xi + yi, xj + yj];
+    const [low, high] = [Math.min(a, b), Math.max(a, b)];
+    for (let line = Math.ceil(low / step); line * step < high; line++) {
+      const t = (line * step - a) / (b - a);
+      crossings[line - first]!.push(xi - yi + t * (xj - yj - (xi - yi)));
+    }
+  });
+  return crossings.flatMap((at, k) => {
+    const sum = (first + k) * step;
+    at.sort((a, b) => a - b);
+    const lines: Line[] = [];
+    const stretch = (from: number, till: number): void => {
+      if (till - from >= step / 3.0)
+        lines.push([
+          (sum + from) / 2.0,
+          (sum - from) / 2.0,
+          (sum + till) / 2.0,
+          (sum - till) / 2.0,
+        ]);
+    };
+    for (let pair = 0; pair + 1 < at.length; pair += 2) {
+      const [from, till] = [at[pair]!, at[pair + 1]!];
+      if (gap === undefined) {
+        stretch(from, till);
+        continue;
+      }
+      const out = Math.max(2.0 * gap.x0 - sum, sum - 2.0 * gap.y1);
+      const back = Math.min(2.0 * gap.x1 - sum, sum - 2.0 * gap.y0);
+      if (out < back) {
+        stretch(from, Math.min(till, out));
+        stretch(Math.max(from, back), till);
+      } else stretch(from, till);
+    }
+    return lines;
+  });
 };

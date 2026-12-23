@@ -1,39 +1,53 @@
-// @fuaran-ui/charts — boxes, spans, tiles and flows (Phase 3130, D95, WIRE_FORMAT §3.6.51).
+// @fuaran-ui/charts — boxes, spans, tiles, flows (Phase 3130, D95, WIRE_FORMAT §3.6.51) and
+// regions (Phase 3131, D96, §3.6.52).
 //
-// Four kinds whose marks are not a value a category: `BoxPlot`, `RangeBar`, `Treemap` and
-// `Sankey`. `markRowsOf` reads the rows and says what is wrong with them, `geometry.ts`
-// places tiles, nodes and ribbons, and this module draws them.
+// Five kinds whose marks are not a value a category: `BoxPlot`, `RangeBar`, `Treemap`,
+// `Sankey` and `Choropleth`. `chartMarkRows` reads the rows and says what is wrong with
+// them, `geometry.ts` places tiles, nodes, ribbons and rings, and this module draws them.
 //
 // A box plot and a range bar are drawn in the frame a `Bar` has, either way up, over one
 // band a group (`LaneFrame`), so their margins, labels, ticks and titles are its own. A
-// treemap and a flow diagram have no axis and take the whole width (`plainFrame`).
+// treemap, a flow diagram and a map have no axis and take the whole width (`plainFrame`).
 //
 // Each arm answers with the marks a client steps through (`ChartReadout.marks`) in the
 // order they are read, from the very numbers and words they were drawn with.
 //
-// D95 states every constant below, and `chart-lowering/marks/` pins them for every host.
+// D95 and D96 state every constant below, and `chart-lowering/marks/` pins them for every host.
 
 import type {
   ChartMarkFlows,
   ChartMarkGroup,
   ChartMarkLane,
   ChartMarkLanes,
+  ChartMarkPlace,
+  ChartMarkPlaces,
   ChartMarkRows,
   ChartMarkSpan,
   ChartMarkTile,
   ChartMarkTiles,
 } from '@fuaran-ui/schema';
 import { chartFlowNodes } from '@fuaran-ui/schema';
-import type { DrawPoint, DrawStyle, Shape } from '@fuaran-ui/schema';
+import type { CurveCommand, DrawPoint, DrawStyle, Shape, TextSource } from '@fuaran-ui/schema';
 
 import { boundText, onCanvas, titleBlock } from './canvas.js';
 import type { LayoutMeasures, Lowered } from './diagnostics.js';
 import { UNMEASURED, plotUnitsOf } from './diagnostics.js';
 import type { ChartReadoutMark } from './exploration.js';
 import { stoplessReadout } from './exploration.js';
-import type { Box, FlowNode } from './geometry.js';
-import { flowIn, heightOf, sumOf, tilesIn, widthOf } from './geometry.js';
-import { HEATMAP_CELL_GAP } from './heatmap.js';
+import type { Box, FlowNode, Ring } from './geometry.js';
+import { flowIn, hatch, heightOf, ringBox, sumOf, tilesIn, widthOf, wound } from './geometry.js';
+import type { RampKey } from './heatmap.js';
+import {
+  HEATMAP_CELL_GAP,
+  RAMP_KEY_DROP,
+  RAMP_KEY_LINE,
+  RAMP_LABEL_INK,
+  colourScale,
+  rampColumn,
+  rampReserve,
+  rampWords,
+  squareSwatch,
+} from './heatmap.js';
 import {
   AXIS_OPACITY,
   DATA_LABEL_FONT_SIZE,
@@ -41,6 +55,7 @@ import {
   H,
   INK,
   LABEL_OPACITY,
+  LEGEND_SWATCH_SIZE,
   MARGIN_RIGHT,
   MARGIN_TOP,
   STACK_SEGMENT_GAP,
@@ -51,9 +66,10 @@ import {
   W,
   colourFor,
   inkOn,
+  niceDomain,
   r2,
 } from './layout.js';
-import { exactValueText } from './numberFormat.js';
+import { exactValueText, formatValue } from './numberFormat.js';
 import {
   TIP_SEPARATOR,
   circle,
@@ -72,7 +88,7 @@ import {
   withheldStyle,
 } from './shapes.js';
 import type { ChartLowerSpec, ChartRow } from './spec.js';
-import { INTERVAL_DASH, WITHHELD_WORD, factOf, stringOf } from './spec.js';
+import { INTERVAL_DASH, MISSING_WORDS, WITHHELD_WORD, factOf, stringOf } from './spec.js';
 import {
   SUMMARY_MAX_NAME_CHARS,
   clampText,
@@ -88,7 +104,7 @@ import { textLineHeight, textWidth, truncateToWidth } from './textMetrics.js';
  * column first, then what tells its marks apart. */
 export const markOf = (...parts: readonly string[]): string => parts.join('|');
 
-/** What the four arms hand their caller. */
+/** What the five arms hand their caller. */
 const laid = (
   spec: ChartLowerSpec,
   clauses: readonly string[],
@@ -455,7 +471,7 @@ const lowerSpans = (
   );
 };
 
-// ─── The frame a treemap and a flow diagram are drawn in ─────────────────────
+// ─── The frame a treemap, a flow diagram and a map are drawn in ──────────────
 
 /** The canvas under the title, and a line at its foot for what the picture leaves out. */
 interface PlainFrame {
@@ -503,6 +519,9 @@ const LEAST_DRAWN = 1.0;
 /** The type size of a tile's and a node's words, and the height of a line of them. */
 const WORD_SIZE = DATA_LABEL_FONT_SIZE;
 const WORD_LINE = textLineHeight(WORD_SIZE, TEXT_LINE_HEIGHT_FACTOR);
+
+/** Whether two boxes overlap. */
+const meets = (a: Box, b: Box): boolean => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
 
 const shareWords = (share: number): string =>
   exactValueText({ kind: 'Percent', decimals: 1 }, share);
@@ -838,14 +857,7 @@ const lowerFlows = (
       const x0 = onRight ? right(i) + TILE_PADDING : left(i) - TILE_PADDING - wide;
       const y0 = middle - WORD_LINE / 2.0;
       const own: Box = { x0, y0, x1: x0 + wide, y1: y0 + WORD_LINE };
-      if (
-        own.x0 < box.x0 ||
-        own.x1 > box.x1 ||
-        taken.some(
-          (other) =>
-            own.x0 < other.x1 && other.x0 < own.x1 && own.y0 < other.y1 && other.y0 < own.y1,
-        )
-      )
+      if (own.x0 < box.x0 || own.x1 > box.x1 || taken.some((other) => meets(own, other)))
         return undefined;
       taken.push(own);
       return label(
@@ -930,7 +942,308 @@ const lowerFlows = (
   );
 };
 
-/** One of the four kinds, drawn from what its rows hold. */
+// ─── Regions (Phase 3131, D96) ───────────────────────────────────────────────
+
+/** How thick a region's border is, by the shorter side of its box: a hair where it is small,
+ * so that a border never fills the region it is around. */
+const BORDER_LEAST = 0.25;
+const BORDER_MOST = 0.75;
+
+/** How many borders a region's shorter side holds before its border thins. */
+const BORDER_SHARE = 30.0;
+
+/** How far apart a withheld region's lines stand, along either axis. */
+const HATCH_STEP = 6.0;
+
+/** The dashes a region without a value is outlined in. */
+const BARE_DASH = [3.0, 2.0];
+
+/** A path round some rings, each joined back to its start. */
+const ringPath = (rings: readonly Ring[]): readonly CurveCommand[] =>
+  rings.flatMap((ring) => {
+    const to = (i: number): DrawPoint => ({ x: ring[2 * i]!, y: ring[2 * i + 1]! });
+    const path: CurveCommand[] = [{ kind: 'MoveTo', to: to(0) }];
+    for (let i = 1; i < ring.length / 2; i++) path.push({ kind: 'LineTo', to: to(i) });
+    path.push({ kind: 'LineTo', to: to(0) });
+    return path;
+  });
+
+const curve = (commands: readonly CurveCommand[], style: DrawStyle): Shape => ({
+  kind: 'Curve',
+  commands,
+  style,
+});
+
+const strokeWidthOf = (width: number): Pick<DrawStyle, 'strokeWidth'> => ({
+  strokeWidth: { kind: 'Static', value: width },
+});
+
+/** The withheld look: an outline, and lines across it but for a gap where words stand. */
+const hatched = (
+  width: number,
+  step: number,
+  gap: Box | undefined,
+  rings: readonly Ring[],
+): readonly Shape[] => {
+  const look: DrawStyle = { ...withheldStyle(), ...strokeWidthOf(width) };
+  const lines = hatch(step, gap, rings).flatMap(([x0, y0, x1, y1]): CurveCommand[] => [
+    { kind: 'MoveTo', to: { x: r2(x0), y: r2(y0) } },
+    { kind: 'LineTo', to: { x: r2(x1), y: r2(y1) } },
+  ]);
+  return [curve(ringPath(rings), look), ...(lines.length === 0 ? [] : [curve(lines, look)])];
+};
+
+/** The look of a region that has no value. */
+const bareStyle = (width: number): DrawStyle => ({
+  ...withheldStyle(),
+  ...strokeWidthOf(width),
+  strokeDash: BARE_DASH,
+});
+
+/** A region as it is drawn: in the canvas's units, rounded as every host rounds. */
+interface DrawnRegion {
+  readonly place: ChartMarkPlace;
+  readonly rings: readonly Ring[];
+  readonly box: Box;
+  readonly border: number;
+  /** Where its words stand, and what they are, where they fit. */
+  readonly label:
+    | { readonly x: number; readonly box: Box; readonly lines: readonly TextSource[] }
+    | undefined;
+}
+
+const lowerRegions = (
+  spec: ChartLowerSpec,
+  rows: readonly ChartRow[],
+  { places, unmatched }: ChartMarkPlaces,
+): Lowered => {
+  const valueField = spec.yFields[0]!;
+  const words = (v: number): string => exactValueText(spec.valueFormat, v);
+  const valued = places.filter((place) => place.value !== undefined);
+  const values = valued.map((place) => place.value!);
+  const scale = colourScale(spec.scale, values);
+  const { step } = niceDomain(scale.low, scale.high);
+  const valueText = (v: number): string => formatValue(spec.valueFormat, 1.0, false, step, v);
+
+  const withheld = places.filter((place) => place.withheld).length;
+  const bare = places.length - withheld - values.length;
+  const astray =
+    unmatched === 0 ? [] : [counted(unmatched, 'row matches no region', 'rows match no region')];
+  const frame = plainFrame(spec, [...(values.length === 0 ? ['no values'] : []), ...astray]);
+
+  // ── The key: the ramp where a region is coloured, and the looks that are no bin ──
+  const keys: readonly RampKey[] = [
+    ...(bare > 0
+      ? [
+          {
+            word: MISSING_WORDS,
+            swatch: (x: number, y: number) => [squareSwatch(bareStyle(BORDER_MOST), x, y)],
+          },
+        ]
+      : []),
+    ...(withheld > 0
+      ? [
+          {
+            word: WITHHELD_WORD,
+            swatch: (x: number, y: number) => {
+              const half = LEGEND_SWATCH_SIZE / 2.0;
+              const [x1, y0, y1] = [r2(x + LEGEND_SWATCH_SIZE), r2(y - half), r2(y + half)];
+              return hatched(BORDER_MOST, HATCH_STEP / 2.0, undefined, [
+                [x, y0, x1, y0, x1, y1, x, y1],
+              ]);
+            },
+          },
+        ]
+      : []),
+  ];
+  const shown = values.length === 0 ? { ...scale, ramp: [] } : scale;
+  const plot: Box = {
+    ...frame.box,
+    x1: r2(
+      frame.box.x1 - rampReserve([...rampWords(shown, valueText), ...keys.map(({ word }) => word)]),
+    ),
+  };
+  const rampFoot =
+    keys.length === 0
+      ? plot.y1
+      : plot.y1 - RAMP_KEY_DROP - RAMP_KEY_LINE * (keys.length - 1) - LEGEND_SWATCH_SIZE / 2.0;
+
+  // ── The regions, fitted by one factor and centred ──
+  const extent = ringBox(places.flatMap((place) => place.region.outline));
+  const factor = Math.min(widthOf(plot) / widthOf(extent), heightOf(plot) / heightOf(extent));
+  const left = plot.x0 + (widthOf(plot) - widthOf(extent) * factor) / 2.0;
+  const top = plot.y0 + (heightOf(plot) - heightOf(extent) * factor) / 2.0;
+  const acrossTo = (x: number): number => r2(left + (x - extent.x0) * factor);
+  const downTo = (y: number): number => r2(top + (y - extent.y0) * factor);
+
+  /** A ring in the canvas's units, without the points that fall on the one before, nor a
+   * last that is the first again. */
+  const drawnRing = (ring: Ring): Ring => {
+    const kept: number[] = [];
+    for (let i = 0; i + 1 < ring.length; i += 2) {
+      const [x, y] = [acrossTo(ring[i]!), downTo(ring[i + 1]!)];
+      if (kept.length === 0 || x !== kept.at(-2) || y !== kept.at(-1)) kept.push(x, y);
+    }
+    if (kept.length > 2 && kept.at(-2) === kept[0] && kept.at(-1) === kept[1]) kept.length -= 2;
+    return kept;
+  };
+
+  // ── The names, each where its author put it, if it fits its region there ──
+  const wantsValue = spec.dataLabels === 'Ends';
+  const taken: Box[] = [];
+  const labelOf = (place: ChartMarkPlace, own: Box): DrawnRegion['label'] => {
+    const { labelAt, label: name = literal(place.name) } = place.region;
+    if (labelAt === undefined) return undefined;
+    const [x, y] = [acrossTo(labelAt.x), downTo(labelAt.y)];
+    const attempt = (rest: readonly string[]): DrawnRegion['label'] => {
+      const lines = [place.name, ...rest];
+      const half = Math.max(...lines.map((text) => textWidth(WORD_SIZE, text))) / 2.0;
+      const tall = (WORD_LINE * lines.length) / 2.0;
+      const box: Box = { x0: x - half, y0: y - tall, x1: x + half, y1: y + tall };
+      if (
+        box.x0 < own.x0 ||
+        box.x1 > own.x1 ||
+        box.y0 < own.y0 ||
+        box.y1 > own.y1 ||
+        taken.some((other) => meets(box, other))
+      )
+        return undefined;
+      taken.push(box);
+      return { x, box, lines: [name, ...rest.map(literal)] };
+    };
+    const whole =
+      wantsValue && place.value !== undefined ? attempt([words(place.value)]) : undefined;
+    return whole ?? attempt([]);
+  };
+
+  const regions = places.map((place): DrawnRegion => {
+    const rings = wound(place.region.outline.map(drawnRing));
+    const box = ringBox(rings);
+    return {
+      place,
+      rings,
+      box,
+      border: r2(
+        Math.max(
+          BORDER_LEAST,
+          Math.min(BORDER_MOST, Math.min(widthOf(box), heightOf(box)) / BORDER_SHARE),
+        ),
+      ),
+      label: labelOf(place, box),
+    };
+  });
+  const labels = regions.flatMap(({ place, label: own }) =>
+    own === undefined
+      ? []
+      : own.lines.map((text, k) =>
+          label(
+            own.x,
+            r2(own.box.y0 + WORD_LINE * (k + 1) - textLineHeight(WORD_SIZE, 0.25)),
+            text,
+            {
+              ...textStyle(undefined, 'Middle', WORD_SIZE, 'Normal'),
+              ...styleFill(place.value === undefined ? INK : RAMP_LABEL_INK),
+            },
+          ),
+        ),
+  );
+
+  const idOf = ({ region }: ChartMarkPlace): string => markOf(valueField, region.key);
+  /** The key, where a region is named by something else. */
+  const keyOf = ({ name, region }: ChartMarkPlace): string[] =>
+    name === region.key ? [] : [region.key];
+  const wordsOf = ({ value, withheld: hidden }: ChartMarkPlace): string =>
+    hidden ? WITHHELD_WORD : value === undefined ? MISSING_WORDS : words(value);
+
+  // A coloured region first and one without a colour after, so that no neighbour's border
+  // hides the look that says why it has none.
+  const coloured: Shape[] = [];
+  const bared: Shape[] = [];
+  for (const { place, rings, border, label: own } of regions) {
+    const identity = (look: DrawStyle): DrawStyle => ({
+      ...withTip([place.name, ...keyOf(place), wordsOf(place)].join(TIP_SEPARATOR), look),
+      markId: idOf(place),
+    });
+    if (place.value !== undefined)
+      coloured.push(
+        curve(
+          ringPath(rings),
+          withFact(
+            factOf(spec.factField, rows[place.row!]!),
+            identity({
+              ...styleFill(scale.ramp.length === 0 ? INK : scale.ramp[scale.binOf(place.value)]!),
+              stroke: { kind: 'Static', value: RAMP_LABEL_INK },
+              ...strokeWidthOf(border),
+            }),
+          ),
+        ),
+      );
+    else if (place.withheld)
+      bared.push({
+        kind: 'Group',
+        children: hatched(border, HATCH_STEP, own?.box, rings),
+        style: identity({}),
+      });
+    else bared.push(curve(ringPath(rings), identity(bareStyle(border))));
+  }
+
+  const extremes = (): string[] => {
+    if (valued.length === 0) return ['No values'];
+    const byValue = (place: ChartMarkPlace): number => place.value!;
+    const [least, most] = [leastBy(valued, byValue), greatestBy(valued, byValue)];
+    const named = (what: string, place: ChartMarkPlace): string =>
+      `${what} ${said(place.name)}, ${wordsOf(place)}`;
+    if (valued.length > 1 && least.value === most.value) return [`Every value ${wordsOf(least)}`];
+    return [...(valued.length > 1 ? [named('Lowest', least)] : []), named('Highest', most)];
+  };
+  const clauses = [
+    `${summaryKindWords(spec.kind, false, [])} of ${said(valueField)} by ${said(spec.xField)}`,
+    counted(regions.length, 'region', 'regions'),
+    ...extremes(),
+    ...(bare > 0 ? [counted(bare, 'region without a value', 'regions without a value')] : []),
+    ...withheldClause(withheld),
+    ...astray,
+  ];
+  return laid(
+    spec,
+    clauses,
+    [
+      ...coloured,
+      ...bared,
+      ...labels,
+      ...rampColumn(shown, valueText, keys, plot.x1, plot.y0, rampFoot),
+      ...frame.above,
+    ],
+    () => ({
+      ...UNMEASURED,
+      suppressedDataLabels:
+        places.reduce(
+          (sum, { region, value }) =>
+            sum +
+            (region.labelAt === undefined ? 0 : 1) +
+            (wantsValue && value !== undefined ? 1 : 0),
+          0,
+        ) - labels.length,
+      unmatchedRows: unmatched,
+      legendPlacement: 'Right',
+      plotUnits: plotUnitsOf(widthOf(plot), heightOf(plot)),
+    }),
+    () =>
+      regions.map(({ place, rings, box }) => ({
+        markId: idOf(place),
+        title: place.name,
+        lines: [
+          ...keyOf(place).map((key) => [spec.xField, key] as const),
+          [valueField, wordsOf(place)] as const,
+        ],
+        state: place.withheld ? 'withheld' : place.value === undefined ? 'missing' : released,
+        ...box,
+        rings,
+      })),
+  );
+};
+
+/** One of the five kinds, drawn from what its rows hold. */
 export const lowerMarks = (
   spec: ChartLowerSpec,
   rows: readonly ChartRow[],
@@ -946,5 +1259,7 @@ export const lowerMarks = (
       return lowerTiles(spec, rows, read.held);
     case 'Flows':
       return lowerFlows(spec, rows, read.held);
+    case 'Regions':
+      return lowerRegions(spec, rows, read.held);
   }
 };

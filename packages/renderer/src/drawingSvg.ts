@@ -249,14 +249,31 @@ const shapeSvg = (sources: BindingSources, sh: Shape, depth = 1): string => {
   }
 };
 
+/** How many points of one path cost a page what an element of its own does (Phase 3131,
+ * D96): a coastline is one element and thousands of points to stroke and hit-test. */
+const POINTS_PER_MARK = 5;
+
+/** What one shape counts as: one, or a path's points at {@link POINTS_PER_MARK} to one. */
+const weight = (shape: Shape): number => {
+  const points =
+    shape.kind === 'Curve'
+      ? shape.commands.length
+      : shape.kind === 'Polyline' || shape.kind === 'Polygon'
+        ? shape.points.length
+        : 0;
+  return Math.max(1, Math.floor(points / POINTS_PER_MARK));
+};
+
 /** Whether the drawing's `<svg>` would hold strictly more than `threshold` leaf
- * elements (every shape but a `Group`), which is what a page pays to lay out,
- * style and hit-test (Phase 3125). Stops counting one past the threshold, and
- * builds nothing. */
+ * elements (every shape but a `Group`), a long path counting by its points, which is
+ * what a page pays to lay out, style and hit-test (Phase 3125). Stops counting one past
+ * the threshold, and builds nothing. */
 export const marksExceed = (threshold: number, spec: DrawingSpec): boolean => {
   let found = 0;
   const count = (shapes: readonly Shape[]): boolean =>
-    shapes.some((sh) => (sh.kind === 'Group' ? count(sh.children) : ++found > threshold));
+    shapes.some((sh) =>
+      sh.kind === 'Group' ? count(sh.children) : (found += weight(sh)) > threshold,
+    );
   return count(spec.shapes);
 };
 

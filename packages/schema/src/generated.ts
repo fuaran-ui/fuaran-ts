@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = '49342820a694a567f77eefd79d12938859478005ecbfb58d2c853e91dddb841c';
+export const IDL_SHA256 = 'ed1379f1b976fccbdf60920b07aace83529c986d483cca7f977412102b2429d4';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -100,6 +100,11 @@ const T_record_ChartHandle = { $type: 'record', name: 'ChartHandle' } as const s
 const T_list_record_ChartHandle = {
   $type: 'list',
   of: T_record_ChartHandle,
+} as const satisfies IdlType;
+const T_record_ChartRegion = { $type: 'record', name: 'ChartRegion' } as const satisfies IdlType;
+const T_list_record_ChartRegion = {
+  $type: 'list',
+  of: T_record_ChartRegion,
 } as const satisfies IdlType;
 const T_int = { $type: 'int' } as const satisfies IdlType;
 const T_list_int = { $type: 'list', of: T_int } as const satisfies IdlType;
@@ -294,6 +299,8 @@ const T_union_ChartHandleMove = {
   name: 'ChartHandleMove',
   args: [],
 } as const satisfies IdlType;
+const T_list_list_float = { $type: 'list', of: T_list_float } as const satisfies IdlType;
+const T_record_DrawPoint = { $type: 'record', name: 'DrawPoint' } as const satisfies IdlType;
 const T_enum_ChartSeriesKind = {
   $type: 'enum',
   name: 'ChartSeriesKind',
@@ -449,7 +456,6 @@ const T_union_ChartAnnotationRange = {
   name: 'ChartAnnotationRange',
   args: [],
 } as const satisfies IdlType;
-const T_record_DrawPoint = { $type: 'record', name: 'DrawPoint' } as const satisfies IdlType;
 const T_enum_DateTimeVariant = {
   $type: 'enum',
   name: 'DateTimeVariant',
@@ -516,6 +522,7 @@ export const ENUM_CASES = {
     'RangeBar',
     'Treemap',
     'Sankey',
+    'Choropleth',
   ],
   ChartLegendPosition: ['Top', 'Right', 'Bottom', 'None', 'EndsWithSeries'],
   ChartSeriesAxis: ['Primary', 'Secondary'],
@@ -828,6 +835,12 @@ export const KIND_FIELDS = {
     },
     { name: 'outlierField', opt: 'optional', type: T_str },
     { name: 'groupField', opt: 'optional', type: T_str },
+    {
+      name: 'regions',
+      opt: 'omitDefault',
+      type: T_list_record_ChartRegion,
+      dflt: { $type: 'list', items: [] },
+    },
     { name: 'onPointClick', opt: 'optional', type: T_fn },
   ],
   CodeBlock: [
@@ -1326,6 +1339,12 @@ export const RECORD_FIELDS = {
   ChartInterval: [
     { name: 'low', opt: 'required', type: T_str },
     { name: 'high', opt: 'required', type: T_str },
+  ],
+  ChartRegion: [
+    { name: 'key', opt: 'required', type: T_str },
+    { name: 'outline', opt: 'required', type: T_list_list_float },
+    { name: 'label', opt: 'optional', type: T_union_TextSource },
+    { name: 'labelAt', opt: 'optional', type: T_record_DrawPoint },
   ],
   ChartSeriesSpec: [
     { name: 'field', opt: 'required', type: T_str },

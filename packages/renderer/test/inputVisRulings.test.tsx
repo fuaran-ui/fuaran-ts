@@ -96,6 +96,7 @@ describe('Phase 2384 — Client R1, R5, R11, R12 rulings', () => {
             markers: false,
             showNavigator: false,
             handles: [],
+            regions: [],
             exportable: false,
             title: { kind: 'Literal', value: 'Sales' },
           },

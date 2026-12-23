@@ -9,6 +9,7 @@ import type {
   ChartHandle,
   ChartHandleMove,
   ChartKind,
+  ChartRegion,
   ChartSpec,
   ChartYScale,
   DrawingScaleKind,
@@ -60,6 +61,7 @@ export const chartZeroBased = (
     return undefined;
   if (spec.kind === 'Treemap') return ['', 'a tile'];
   if (spec.kind === 'Sankey') return ['', 'a flow'];
+  if (spec.kind === 'Choropleth') return ['', 'a region'];
   if (spec.kind === 'Pie' || spec.kind === 'Donut') return ['', 'a slice'];
   if (spec.kind === 'Heatmap') return ['', 'a cell'];
   if (spec.kind === 'Histogram') return ['', 'a bar'];
@@ -112,18 +114,19 @@ export const chartNoWindow = (spec: {
   if (spec.kind === 'RangeBar') return "a range bar's rows are no stretch of an axis";
   if (spec.kind === 'Treemap') return 'a treemap has no x axis';
   if (spec.kind === 'Sankey') return 'a flow diagram has no x axis';
+  if (spec.kind === 'Choropleth') return 'a map has no x axis';
   if (spec.facetField !== undefined) return 'a faceted chart has an x axis in every panel';
   if (spec.kind === 'Bar' && spec.orientation === 'Horizontal')
     return "a horizontal chart's categories run down it";
   return undefined;
 };
 
-// ─── Boxes, spans, tiles and flows (Phase 3130, D95) ─────────────────────────
+// ─── Boxes, spans, tiles, flows and regions (Phase 3130, D95; Phase 3131, D96) ───────────
 //
-// What a `BoxPlot`, a `RangeBar`, a `Treemap` and a `Sankey` name: each reads `yFields` by
-// position. What their rows hold is read by `./chartMarks.ts`.
+// What a `BoxPlot`, a `RangeBar`, a `Treemap`, a `Sankey` and a `Choropleth` name: each reads
+// `yFields` by position. What their rows hold is read by `./chartMarks.ts`.
 
-/** The members that say what one of the four reads. */
+/** The members that say what one of the five reads. */
 export interface ChartMarkMembers {
   readonly kind: ChartKind;
   readonly xField: string;
@@ -131,11 +134,11 @@ export interface ChartMarkMembers {
   readonly yScale?: ChartYScale | undefined;
   readonly outlierField?: string | undefined;
   readonly groupField?: string | undefined;
+  readonly regions?: readonly ChartRegion[] | undefined;
 }
 
-/** Whether a kind is one of the four. */
-export const chartDrawsMarks = (kind: ChartKind): boolean =>
-  kind === 'BoxPlot' || kind === 'RangeBar' || kind === 'Treemap' || kind === 'Sankey';
+/** Whether a kind is one of the five. */
+export const chartDrawsMarks = (kind: ChartKind): boolean => MARK_COLUMNS[kind] !== undefined;
 
 /** The columns that say which mark a row is, in the order a table reads them: a withheld
  * row still says these. */
@@ -159,7 +162,7 @@ export const chartMarkValues = (spec: ChartMarkMembers): readonly string[] =>
 export const chartEndsOnTime = (spec: Pick<ChartMarkMembers, 'kind' | 'yScale'>): boolean =>
   spec.kind === 'RangeBar' && (spec.yScale?.kind === 'Temporal' || spec.yScale?.kind === 'Instant');
 
-/** How many value columns each of the four reads, and what they are. */
+/** How many value columns each of the five reads, and what they are. */
 const MARK_COLUMNS: Partial<Record<ChartKind, readonly [number, string]>> = {
   BoxPlot: [
     5,
@@ -171,9 +174,10 @@ const MARK_COLUMNS: Partial<Record<ChartKind, readonly [number, string]>> = {
     2,
     'a flow has an end and a size, so name the columns of its target and its value, in that order',
   ],
+  Choropleth: [1, 'a region has one fill, so name the one column that holds its value'],
 };
 
-/** What is wrong with the columns one of the four names, in words that follow "the
+/** What is wrong with the columns one of the five names, in words that follow "the
  * chart", or `undefined`. */
 export const chartMarkFieldProblem = (spec: ChartMarkMembers): string | undefined => {
   const reads = MARK_COLUMNS[spec.kind];
@@ -274,6 +278,7 @@ export const chartHandleProblem = (spec: ChartHandleMembers, index: number): str
   if (spec.kind === 'RangeBar') return 'has nothing to move on a range bar';
   if (spec.kind === 'Treemap') return 'has nothing to move on a treemap';
   if (spec.kind === 'Sankey') return 'has nothing to move on a flow diagram';
+  if (spec.kind === 'Choropleth') return 'has nothing to move on a map';
   if (spec.facetField !== undefined)
     return 'cannot move on a faceted chart, which has an axis in every panel';
 

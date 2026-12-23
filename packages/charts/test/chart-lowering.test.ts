@@ -867,6 +867,7 @@ describe.each([
         ...(mark.ribbon === undefined
           ? {}
           : { ribbon: [mark.ribbon.fromY, mark.ribbon.intoY, mark.ribbon.thickness] }),
+        ...(mark.rings === undefined ? {} : { rings: mark.rings }),
         state: mark.state,
         title: mark.title,
       }));
@@ -879,7 +880,12 @@ describe.each([
     for (const { markId } of stage(spec, rows).readout(undefined, WHOLE_VIEW)?.marks ?? []) {
       expect(drawing).toContain(`"markId":${JSON.stringify(markId)}`);
       const node = spec.kind === 'Sankey' && markId.startsWith(`${spec.xField}|`);
-      if (!node) expect(rowOfMarkId(spec, rows, markId)).toBeDefined();
+      // A region that no row names is drawn all the same.
+      const rowless =
+        spec.kind === 'Choropleth' &&
+        !rows.some((row) => markId === `${spec.yFields[0]}|${String(row[spec.xField])}`);
+      if (rowless) expect(rowOfMarkId(spec, rows, markId)).toBeUndefined();
+      else if (!node) expect(rowOfMarkId(spec, rows, markId)).toBeDefined();
     }
   });
 });

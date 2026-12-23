@@ -5266,11 +5266,13 @@ const dialect = (() => {
         // Phase 2654 — the chart channels' records, generic over the IDL.
         ChartHandle: recordDecoder('ChartHandle'),
         ChartInterval: recordDecoder('ChartInterval'),
+        ChartRegion: recordDecoder('ChartRegion'),
         ChartSeriesSpec: recordDecoder('ChartSeriesSpec'),
         ChartSort: recordDecoder('ChartSort'),
         ColumnErased: decodeColumnErased,
         ContentHash: decodeContentHash,
         DefaultSort: decodeDefaultSort,
+        DrawPoint: decodeDrawPoint,
         DrawStyle: decodeDrawStyle,
         DrawingAxisBinding: decodeDrawingAxisBinding(false),
         DrawingHandle: decodeDrawingHandle,

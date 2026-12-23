@@ -410,6 +410,18 @@ describe('the threshold and the viewport', () => {
     expect(marksExceed(2, spec)).toBe(true);
   });
 
+  it('counts a long path by its points (Phase 3131)', () => {
+    const path = (points: number): Shape => ({
+      kind: 'Curve',
+      commands: Array.from({ length: points }, (_, i) => ({ kind: 'LineTo', to: { x: i, y: 0 } })),
+      style: {},
+    });
+    expect(marksExceed(1, drawing([path(9)]))).toBe(false);
+    expect(marksExceed(1, drawing([path(10)]))).toBe(true);
+    expect(marksExceed(99, drawing([path(499)]))).toBe(false);
+    expect(marksExceed(99, drawing([path(500)]))).toBe(true);
+  });
+
   it('is 5,000 unless the policy says otherwise', () => {
     expect(CANVAS_MARK_THRESHOLD).toBe(5000);
     expect(canvasThreshold(undefined)).toBe(5000);

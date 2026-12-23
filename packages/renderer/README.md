@@ -65,8 +65,8 @@ Once the page is live, a chart with an x axis is read by a rule that follows the
 with a card of every series at the nearest row, and a chart with several series mutes them by its legend's own entries
 (Shift shows one alone). Neither needs anything from the document or the host.
 
-A box plot, a range bar, a treemap and a flow diagram have no such axis. Their picture is one tab stop: the arrow keys
-walk its marks in reading order, Enter chooses the one being read as a click does, and its edge is drawn over it.
+A box plot, a range bar, a treemap, a flow diagram and a map have no such axis. Their picture is one tab stop: the arrow
+keys walk its marks in reading order, Enter chooses the one being read as a click does, and its edge is drawn over it.
 
 A document can also name two state slots, which the chart writes through `runtime.setState` and reads from
 `sources.state`:

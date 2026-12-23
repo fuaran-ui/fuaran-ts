@@ -139,6 +139,8 @@ export interface LayoutMeasures {
   readonly unplacedSeriesLabels: number;
   /** The plot rectangle's area, in square canvas units. */
   readonly plotUnits: number;
+  /** Phase 3131 — rows that name no region of a map. */
+  readonly unmatchedRows: number;
   readonly scatterMarks: number;
   readonly scatterCells: number;
 }
@@ -202,6 +204,7 @@ export const UNMEASURED: LayoutMeasures = {
   hiddenLegendEntries: 0,
   unplacedSeriesLabels: 0,
   plotUnits: 0.0,
+  unmatchedRows: 0,
   scatterMarks: 0,
   scatterCells: 0,
 };
@@ -424,6 +427,7 @@ export const diagnosticsOf = (m: LayoutMeasures): ChartLayoutDiagnostics => {
       value: plotAreaFraction,
     });
   above('scatter-overplotted', MAXIMUM_OVERPLOT_RATIO, overplotRatio);
+  above('rows-unmatched', 0, m.unmatchedRows);
 
   return {
     findings,

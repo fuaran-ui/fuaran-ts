@@ -1,5 +1,6 @@
-// What a chart reads of a row, and what the rows of a `BoxPlot`, a `RangeBar`, a `Treemap`
-// and a `Sankey` hold (Phase 3130, D95) — the twin of the reference host's `ChartMarks`.
+// What a chart reads of a row, and what the rows of a `BoxPlot`, a `RangeBar`, a `Treemap`,
+// a `Sankey` (Phase 3130, D95) and a `Choropleth` (Phase 3131, D96) hold — the twin of the
+// reference host's `ChartMarks`.
 //
 // The pre-emit validator reads the rows it can see and the lowering every row it is given,
 // so a chart is refused in the same words before emission and at the drawing. A refusal's
@@ -9,6 +10,7 @@
 import { chartEndsOnTime, chartMarkFieldProblem } from './chartColumns.js';
 import type { ChartMarkMembers } from './chartColumns.js';
 import { isoDayNumber, isoInstantMs } from './instant.js';
+import type { ChartRegion } from './types.js';
 import { isDecimalCell } from './types.js';
 
 /** One data row — a field-name → scalar map (the canonical embedded-data shape). */
@@ -131,12 +133,32 @@ export interface ChartMarkFlows {
   readonly empty: number;
 }
 
-/** What the rows of one of the four kinds hold. */
+/** One region of a map, and what its row says of it. */
+export interface ChartMarkPlace {
+  readonly region: ChartRegion;
+  /** The region in words: its label where that is literal text, else its key. */
+  readonly name: string;
+  /** The row about it, where there is one. */
+  readonly row?: number | undefined;
+  /** The row's value; absent where it holds none or is withheld. */
+  readonly value?: number | undefined;
+  readonly withheld: boolean;
+}
+
+export interface ChartMarkPlaces {
+  /** Every region, in the document's order. */
+  readonly places: readonly ChartMarkPlace[];
+  /** Rows whose key is no region's. */
+  readonly unmatched: number;
+}
+
+/** What the rows of one of the five kinds hold. */
 export type ChartMarkRows =
   | { readonly kind: 'Boxes'; readonly held: ChartMarkLanes<ChartMarkGroup> }
   | { readonly kind: 'Spans'; readonly held: ChartMarkLanes<ChartMarkLane> }
   | { readonly kind: 'Tiles'; readonly held: ChartMarkTiles }
-  | { readonly kind: 'Flows'; readonly held: ChartMarkFlows };
+  | { readonly kind: 'Flows'; readonly held: ChartMarkFlows }
+  | { readonly kind: 'Regions'; readonly held: ChartMarkPlaces };
 
 /** The members of a chart these readings use. */
 export interface ChartMarkRowMembers extends ChartMarkMembers {
@@ -407,13 +429,128 @@ const flowsOf = (spec: ChartMarkRowMembers, rows: readonly ChartRow[]): Read<Cha
   };
 };
 
-/** The rows of one of the four kinds as what the kind draws, or what is wrong with them or
+// ─── Regions (Phase 3131, D96) ───────────────────────────────────────────────
+
+/** The most regions a map holds. */
+export const MAX_CHART_REGIONS = 2000;
+
+/** The most points its outlines hold between them. With {@link MAX_CHART_REGIONS} it keeps a
+ * map inside what a drawing may be as text, so that a reader without a script has it too. */
+export const MAX_CHART_REGION_POINTS = 30000;
+
+/** The most rings one region holds, each of which is looked for inside the others. */
+export const MAX_CHART_REGION_RINGS = 500;
+
+/** Whether a number is one a map can place: finite, and far enough from the largest a float
+ * holds that two of them can be subtracted. */
+const placed = (v: number): boolean => Math.abs(v) < 1e100;
+
+/** What is wrong with one region's outline. */
+const outlineProblem = ({ key, outline, labelAt }: ChartRegion): string | undefined => {
+  const named = (words: string): string => `has a region ${quoted(key)} ${words}`;
+  if (key === '') return 'has a region with no key, which no row can name';
+  if (outline.length === 0) return named('with no outline; give it at least one ring');
+  if (outline.length > MAX_CHART_REGION_RINGS)
+    return named(
+      `with an outline of ${outline.length} rings, and a region holds at most ${MAX_CHART_REGION_RINGS}`,
+    );
+  const ring = outline.find((r) => r.length % 2 !== 0 || r.length < 6);
+  if (ring !== undefined)
+    return named(
+      ring.length % 2 !== 0
+        ? `with a ring of ${ring.length} numbers; a ring is points, so each needs an x and a y`
+        : `with a ring of ${ring.length / 2} points; a ring needs at least 3`,
+    );
+  if (!outline.every((r) => r.every(placed)))
+    return named('with a coordinate that is no finite number');
+  if (labelAt !== undefined && !(placed(labelAt.x) && placed(labelAt.y)))
+    return named('with a place for its label that is no finite number');
+  const extent = (rest: number): number => {
+    let [least, most] = [Infinity, -Infinity];
+    for (const r of outline)
+      for (let i = rest; i < r.length; i += 2) {
+        least = Math.min(least, r[i]!);
+        most = Math.max(most, r[i]!);
+      }
+    return most - least;
+  };
+  return extent(0) > 1e-100 && extent(1) > 1e-100 ? undefined : named('whose outline has no area');
+};
+
+/** The keys that are not there once, with how often they are, in order of first appearance. */
+const repeated = (keys: readonly string[]): readonly (readonly [string, number])[] => {
+  const counts = new Map<string, number>();
+  for (const key of keys) counts.set(key, (counts.get(key) ?? 0) + 1);
+  return [...counts].filter(([, count]) => count > 1);
+};
+
+/** What is wrong with the regions a `Choropleth` states, whatever its rows hold. */
+export const chartRegionProblem = (
+  spec: Pick<ChartMarkMembers, 'kind' | 'regions'>,
+): string | undefined => {
+  if (spec.kind !== 'Choropleth') return undefined;
+  const regions = spec.regions ?? [];
+  if (regions.length === 0)
+    return 'has no regions; a map colours the outlines it is given, so state them in regions';
+  if (regions.length > MAX_CHART_REGIONS)
+    return `has ${regions.length} regions, and a map holds at most ${MAX_CHART_REGIONS}`;
+  const points = regions.reduce(
+    (sum, { outline }) => outline.reduce((n, ring) => n + Math.floor(ring.length / 2), sum),
+    0,
+  );
+  if (points > MAX_CHART_REGION_POINTS)
+    return `has outlines of ${points} points between them, and a map holds at most ${MAX_CHART_REGION_POINTS}; simplify them`;
+  for (const region of regions) {
+    const problem = outlineProblem(region);
+    if (problem !== undefined) return problem;
+  }
+  const [twice] = repeated(regions.map((region) => region.key));
+  return twice === undefined
+    ? undefined
+    : `has ${twice[1]} regions with the key ${quoted(twice[0])}; each needs its own`;
+};
+
+/** A `Choropleth`'s regions, each with the row about it. */
+const placesOf = (spec: ChartMarkRowMembers, rows: readonly ChartRow[]): Read<ChartMarkPlaces> => {
+  const [valueField] = spec.yFields as readonly [string];
+  const regions = spec.regions ?? [];
+  const known = new Set(regions.map((region) => region.key));
+  const about = rows
+    .map((row, i) => [chartCellText(row, spec.xField), i] as const)
+    .filter(([key]) => known.has(key));
+  const [twice] = repeated(about.map(([key]) => key));
+  if (twice !== undefined)
+    return {
+      problem: `has ${twice[1]} rows for the region ${quoted(twice[0])}; a region has one fill, so give it one row`,
+    };
+  const held = new Map(about);
+  return {
+    held: {
+      places: regions.map((region): ChartMarkPlace => {
+        const row = held.get(region.key);
+        const withheld = row !== undefined && chartRowWithheld(spec.withheldField, rows[row]!);
+        const { label } = region;
+        return {
+          region,
+          name: label?.kind === 'Literal' && label.value !== '' ? label.value : region.key,
+          row,
+          value:
+            row === undefined || withheld ? undefined : chartCellNumber(rows[row]!, valueField),
+          withheld,
+        };
+      }),
+      unmatched: rows.length - about.length,
+    },
+  };
+};
+
+/** The rows of one of the five kinds as what the kind draws, or what is wrong with them or
  * with the columns it names. */
 export const chartMarkRows = (
   spec: ChartMarkRowMembers,
   rows: readonly ChartRow[],
 ): ChartMarkRows | { readonly problem: string } => {
-  const problem = chartMarkFieldProblem(spec);
+  const problem = chartMarkFieldProblem(spec) ?? chartRegionProblem(spec);
   if (problem !== undefined) return { problem };
   const as = <K extends ChartMarkRows['kind'], T>(
     kind: K,
@@ -427,6 +564,8 @@ export const chartMarkRows = (
       return as('Spans', lanesOf(spec, rows));
     case 'Treemap':
       return as('Tiles', tilesOf(spec, rows));
+    case 'Choropleth':
+      return as('Regions', placesOf(spec, rows));
     default:
       return as('Flows', flowsOf(spec, rows));
   }

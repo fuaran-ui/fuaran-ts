@@ -68,6 +68,7 @@ const OWN_WORDS: Partial<Record<ChartLowerSpec['kind'], string>> = {
   RangeBar: 'Range bar chart',
   Treemap: 'Treemap',
   Sankey: 'Flow diagram',
+  Choropleth: 'Region map',
 };
 
 /** The chart's kind in words. Stacking earns a word only on the marks whose

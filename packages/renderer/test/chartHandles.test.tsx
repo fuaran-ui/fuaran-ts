@@ -94,6 +94,7 @@ const chart = (
         markers: true,
         exportable: false,
         showNavigator: false,
+        regions: [],
         handles,
         ...change,
       },

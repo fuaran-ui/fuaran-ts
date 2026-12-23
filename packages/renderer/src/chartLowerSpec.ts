@@ -135,6 +135,7 @@ export const chartLowerSpecOf = <TMsg>(
     // Phase 3130 — a box plot's outliers and a treemap's groups, carried as declared.
     ...(spec.outlierField !== undefined ? { outlierField: spec.outlierField } : {}),
     ...(spec.groupField !== undefined ? { groupField: spec.groupField } : {}),
+    ...(spec.regions.length > 0 ? { regions: spec.regions } : {}),
     // Phase 3129 — the values a reader drags, and the two keys none of them may take.
     ...(spec.handles.length > 0
       ? {

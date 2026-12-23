@@ -92,6 +92,7 @@ const chart = (id: string, change: Partial<ChartSpec<string>> = {}): TreeNode<st
         exportable: false,
         showNavigator: false,
         handles: [],
+        regions: [],
         ...change,
       },
     },
@@ -655,5 +656,83 @@ describe.each(SURFACES)('a chart read mark by mark on %s (Phase 3130)', (_, surf
     expect(plot().getAttribute('aria-label')).toBe(
       'Flow diagram. Use the arrow keys to read its values.',
     );
+  });
+});
+
+// ─── A map (Phase 3131, D96) ─────────────────────────────────────────────────
+
+/** A frame of land round a lake, an island in it, and a neighbour no row names. */
+const map = (change: Partial<ChartSpec<string>> = {}): TreeNode<string> =>
+  chart('m', {
+    source: {
+      kind: 'Static',
+      value: [
+        { code: 'F', n: 7 },
+        { code: 'I', n: 977, hide: true },
+      ],
+    },
+    kind: 'Choropleth',
+    xField: 'code',
+    yFields: ['n'],
+    xScale: 'Category',
+    markers: false,
+    withheldField: 'hide',
+    regions: [
+      {
+        key: 'F',
+        label: { kind: 'Literal', value: 'Frame' },
+        outline: [
+          [0, 0, 30, 0, 30, 30, 0, 30],
+          [6, 6, 24, 6, 24, 24, 6, 24],
+        ],
+      },
+      { key: 'I', outline: [[12, 12, 18, 12, 18, 18, 12, 18]] },
+      { key: 'E', outline: [[30, 0, 40, 0, 40, 30, 30, 30]] },
+    ],
+    ...change,
+  });
+
+describe.each(SURFACES)('a map read region by region on %s (Phase 3131)', (_, surface) => {
+  it('is walked in the order its regions are stated, each ringed by its own outline', () => {
+    show(surface, map());
+    expect(all('[tabindex="0"]')).toEqual([plot()]);
+    key(plot(), 'ArrowRight');
+    expect(live()).toBe('Frame: code F, n 7. 1 of 3');
+    // Both of its rings, and no box.
+    expect(edge()).toMatch(/^(M[\d. ]+Z){2}$/);
+    key(plot(), 'ArrowRight');
+    expect(live()).toBe('I: n withheld. 2 of 3');
+    key(plot(), 'ArrowRight');
+    expect(live()).toBe('E: n no value. 3 of 3');
+    expect(container.innerHTML).not.toContain('977');
+  });
+
+  it('reads the region under the pointer and nothing over a hole, and chooses its row', () => {
+    show(
+      surface,
+      map({ onPointClick: (row) => ({ kind: 'Dispatch', msg: (row as { code: string }).code }) }),
+    );
+    const { width, height } = BOX;
+    const drawn = container.querySelector('.fuaran-chart-mark path')!;
+    key(plot(), 'Home');
+    const box = drawn.getAttribute('d')!.split('Z')[0]!.slice(1).split(' ').map(Number);
+    const [x0, y0] = [box[0]!, box[1]!];
+    const unit = (box[2]! - x0) / 30;
+    const at = (x: number, y: number): readonly [number, number] => [
+      BOX.left + ((x0 + x * unit) * width) / 640,
+      BOX.top + ((y0 + y * unit) * height) / 400,
+    ];
+    point(plot(), 'pointermove', ...at(3, 15));
+    expect(card()?.[0]).toBe('Frame');
+    point(plot(), 'pointermove', ...at(9, 15));
+    expect(card()).toBeUndefined();
+    point(plot(), 'pointermove', ...at(15, 15));
+    expect(card()?.[0]).toBe('I');
+    for (const place of [at(3, 15), at(15, 15), at(35, 15)]) {
+      point(plot(), 'pointerdown', ...place);
+      point(plot(), 'pointerup', ...place);
+    }
+    // A withheld region gives its row to nobody, and the last has none.
+    expect(clicked).toEqual(['F']);
   });
 });
