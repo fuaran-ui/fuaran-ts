@@ -10,6 +10,7 @@ import type {
   ChartHandle,
   ChartKind,
   ChartLegendPosition,
+  ChartRow,
   ChartScale,
   ChartSeriesSpec,
   ChartXScale,
@@ -19,10 +20,15 @@ import type {
   TextSource,
 } from '@fuaran-ui/schema';
 
-import { decimalToFloat } from '@fuaran-ui/core-twins';
-import { chartDrawsSeries, isDecimalCell } from '@fuaran-ui/schema';
+import {
+  chartCellNumber as presentValueOf,
+  chartCellText as stringOf,
+  chartDrawsMarks,
+  chartDrawsSeries,
+  chartRowWithheld as isWithheldRow,
+  isDecimalCell,
+} from '@fuaran-ui/schema';
 
-import { formatNum } from './layout.js';
 import type { ChartAxisUnitMode } from './numberFormat.js';
 
 // ─── The chart spec (the neutral cross-host lowering input) ────────────────────
@@ -152,6 +158,10 @@ export interface ChartLowerSpec {
   readonly sizeField?: string;
   readonly sortBy?: { readonly field: string; readonly direction: 'asc' | 'desc' };
   readonly pathField?: string;
+  /** Phase 3130 (D95) — the column of a BoxPlot's outliers, one a row; and the column of
+   * the group each of a Treemap's tiles stands in. */
+  readonly outlierField?: string;
+  readonly groupField?: string;
   /**
    * Phase 2843 (D86) — the layout members. `orientation: 'Horizontal'` lays a
    * `Bar`'s categories down the left with its bars extending right (absent means
@@ -217,9 +227,6 @@ export interface ChartLowerStyle {
   readonly displayUnitMinExponent?: number;
 }
 
-/** One data row — a field-name → scalar map (the canonical embedded-data shape). */
-export type ChartRow = Readonly<Record<string, unknown>>;
-
 /**
  * The `ChartKind`s this module lowers to a real `Drawing`. The render dispatch
  * (client + server) consults THIS — so the first-party render branch and the
@@ -230,32 +237,13 @@ export const isLowered = (_kind: ChartKind): boolean => true;
 
 // ─── Row field extraction ─────────────────────────────────────────────────────
 
-/**
- * Phase 2809 (D38) — a value cell, or `undefined` when it is MISSING. Present is a
- * finite number, an exact decimal the float range holds, or a boolean (1/0, as
- * FUARAN087 and the Heatmap arm read it); everything else — an empty cell, a
- * string, a date, a non-finite number — is missing, and a missing value is drawn
- * as a GAP on every arm, never as a zero. Until this phase the series arms read it
- * as `0.0`, so a bar whose value was missing was drawn at height zero.
- *
- * Non-finite (Phase 640): NaN/Infinity would poison every domain computation.
- * Wire-carried data can never be non-finite, so that arm covers host-side rows
- * only. Phase 2006 — THE one place an exact decimal becomes a number: a screen
- * coordinate is a display projection of the number, and the row is untouched.
- */
-export const presentValueOf = (row: ChartRow, field: string): number | undefined => {
-  const v = row[field];
-  if (typeof v === 'number') return Number.isFinite(v) ? v : undefined;
-  if (typeof v === 'boolean') return v ? 1.0 : 0.0;
-  if (isDecimalCell(v)) return decimalToFloat(v.text) ?? undefined;
-  return undefined;
-};
+// Phase 3130 — one reading of a cell with the pre-emit validator's.
+export { isWithheldRow, presentValueOf, stringOf, type ChartRow };
 
-/** Phase 2809 (D38) — whether a row is WITHHELD: its cell in the declared
- * `withheldField` is the boolean `true`. Any other cell, or no declaration, leaves
- * the row to its values. A withheld row's values are never read. */
-export const isWithheldRow = (withheldField: string | undefined, row: ChartRow): boolean =>
-  withheldField !== undefined && row[withheldField] === true;
+/** Phase 3126 (D90) — the fact a row's mark was drawn from: its cell in `factField` as
+ * text, and none where that is empty. */
+export const factOf = (field: string | undefined, row: ChartRow): string | undefined =>
+  field === undefined ? undefined : stringOf(row, field) || undefined;
 
 /** Phase 2809 — the word a WITHHELD datum's readout ends in, where a released
  * datum's ends in its number. */
@@ -297,7 +285,11 @@ export const isTimeScale = (spec: ChartLowerSpec): boolean =>
 /** Whether the chart draws its x column on such an axis: a slice has none, and a bin has
  * its own. */
 export const drawsTimeAxis = (spec: ChartLowerSpec): boolean =>
-  spec.kind !== 'Pie' && spec.kind !== 'Donut' && spec.kind !== 'Histogram' && isTimeScale(spec);
+  spec.kind !== 'Pie' &&
+  spec.kind !== 'Donut' &&
+  spec.kind !== 'Histogram' &&
+  !chartDrawsMarks(spec.kind) &&
+  isTimeScale(spec);
 
 /** Whether the chart reads its series off its rows: it states them nowhere. */
 export const derivesSeries = (spec: ChartLowerSpec): boolean =>
@@ -319,8 +311,10 @@ export const scatterChannel = (
 /** The chart's `sortBy` when it is read: a Bar, Line, Area or Pie whose x is not
  * temporal (a temporal axis places each row at its date). */
 export const sortApplies = (spec: ChartLowerSpec): ChartLowerSpec['sortBy'] =>
-  !isTimeScale(spec) &&
-  (chartDrawsSeries(spec.kind) || spec.kind === 'Pie' || spec.kind === 'Donut')
+  (!isTimeScale(spec) &&
+    (chartDrawsSeries(spec.kind) || spec.kind === 'Pie' || spec.kind === 'Donut')) ||
+  spec.kind === 'BoxPlot' ||
+  spec.kind === 'RangeBar'
     ? spec.sortBy
     : undefined;
 
@@ -425,15 +419,6 @@ export const seriesFieldsOf = (
     ? // A bin's end says where a value stands, as `xField` does; it is not a series.
       derivedSeriesFields(spec.xField, rows, spec.columns).filter((f) => f !== spec.binEndField)
     : spec.yFields;
-
-export const stringOf = (row: ChartRow, field: string): string => {
-  const v = row[field];
-  if (typeof v === 'string') return v;
-  if (typeof v === 'boolean') return v ? 'true' : 'false';
-  if (typeof v === 'number') return formatNum(v);
-  if (v === null || v === undefined) return '';
-  return String(v);
-};
 
 export const capitalise = (s: string): string =>
   s.length === 0 ? s : s[0]!.toUpperCase() + s.slice(1);

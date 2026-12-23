@@ -55,7 +55,11 @@ export const chartZeroBased = (
   spec: ChartSeriesMembers,
   secondary: boolean,
 ): readonly [string, string] | undefined => {
-  if (spec.kind === 'Scatter') return undefined;
+  // A box and a span stand where their ends are and measure nothing from zero (D95).
+  if (spec.kind === 'Scatter' || spec.kind === 'BoxPlot' || spec.kind === 'RangeBar')
+    return undefined;
+  if (spec.kind === 'Treemap') return ['', 'a tile'];
+  if (spec.kind === 'Sankey') return ['', 'a flow'];
   if (spec.kind === 'Pie' || spec.kind === 'Donut') return ['', 'a slice'];
   if (spec.kind === 'Heatmap') return ['', 'a cell'];
   if (spec.kind === 'Histogram') return ['', 'a bar'];
@@ -104,10 +108,81 @@ export const chartNoWindow = (spec: {
   if (spec.kind === 'Pie') return 'a pie has no x axis';
   if (spec.kind === 'Donut') return 'a donut has no x axis';
   if (spec.kind === 'Heatmap') return 'a heatmap is a grid of cells';
+  if (spec.kind === 'BoxPlot') return "a box plot's groups are no stretch of an axis";
+  if (spec.kind === 'RangeBar') return "a range bar's rows are no stretch of an axis";
+  if (spec.kind === 'Treemap') return 'a treemap has no x axis';
+  if (spec.kind === 'Sankey') return 'a flow diagram has no x axis';
   if (spec.facetField !== undefined) return 'a faceted chart has an x axis in every panel';
   if (spec.kind === 'Bar' && spec.orientation === 'Horizontal')
     return "a horizontal chart's categories run down it";
   return undefined;
+};
+
+// ─── Boxes, spans, tiles and flows (Phase 3130, D95) ─────────────────────────
+//
+// What a `BoxPlot`, a `RangeBar`, a `Treemap` and a `Sankey` name: each reads `yFields` by
+// position. What their rows hold is read by `@fuaran-ui/core-twins`' `chartMarks`.
+
+/** The members that say what one of the four reads. */
+export interface ChartMarkMembers {
+  readonly kind: ChartKind;
+  readonly xField: string;
+  readonly yFields: readonly string[];
+  readonly yScale?: ChartYScale | undefined;
+  readonly outlierField?: string | undefined;
+  readonly groupField?: string | undefined;
+}
+
+/** Whether a kind is one of the four. */
+export const chartDrawsMarks = (kind: ChartKind): boolean =>
+  kind === 'BoxPlot' || kind === 'RangeBar' || kind === 'Treemap' || kind === 'Sankey';
+
+/** The columns that say which mark a row is, in the order a table reads them: a withheld
+ * row still says these. */
+export const chartMarkNames = (spec: ChartMarkMembers): readonly string[] =>
+  spec.kind === 'Treemap' && spec.groupField !== undefined
+    ? [spec.groupField, spec.xField]
+    : spec.kind === 'Sankey'
+      ? [spec.xField, ...spec.yFields.slice(0, 1)]
+      : [spec.xField];
+
+/** The columns that hold what a mark is worth, in the same order. */
+export const chartMarkValues = (spec: ChartMarkMembers): readonly string[] =>
+  spec.kind === 'Sankey'
+    ? spec.yFields.slice(1)
+    : spec.kind === 'BoxPlot' && spec.outlierField !== undefined
+      ? [...spec.yFields, spec.outlierField]
+      : spec.yFields;
+
+/** Whether a range bar's two ends are dates or instants: its value axis is declared so, as
+ * an x axis is by `xScale`. */
+export const chartEndsOnTime = (spec: Pick<ChartMarkMembers, 'kind' | 'yScale'>): boolean =>
+  spec.kind === 'RangeBar' && (spec.yScale?.kind === 'Temporal' || spec.yScale?.kind === 'Instant');
+
+/** How many value columns each of the four reads, and what they are. */
+const MARK_COLUMNS: Partial<Record<ChartKind, readonly [number, string]>> = {
+  BoxPlot: [
+    5,
+    'a box is five numbers, so name the columns of its lowest value, first quartile, median, third quartile and highest, in that order',
+  ],
+  RangeBar: [2, 'a span has two ends, so name the columns of its start and its end, in that order'],
+  Treemap: [1, 'a tile has one size, so name the one column that holds its value'],
+  Sankey: [
+    2,
+    'a flow has an end and a size, so name the columns of its target and its value, in that order',
+  ],
+};
+
+/** What is wrong with the columns one of the four names, in words that follow "the
+ * chart", or `undefined`. */
+export const chartMarkFieldProblem = (
+  spec: ChartMarkMembers & Pick<ChartSeriesMembers, 'series'>,
+): string | undefined => {
+  const reads = MARK_COLUMNS[spec.kind];
+  const named = spec.yFields.length;
+  return reads === undefined || spec.series !== undefined || named === reads[0]
+    ? undefined
+    : `names ${named} value ${named === 1 ? 'column' : 'columns'}; ${reads[1]}`;
 };
 
 // ─── The values a reader drags (Phase 3129, D94) ─────────────────────────────
@@ -134,6 +209,7 @@ export const chartHasTimeAxis = (
   spec.kind !== 'Donut' &&
   spec.kind !== 'Histogram' &&
   spec.kind !== 'Heatmap' &&
+  !chartDrawsMarks(spec.kind) &&
   !(spec.kind === 'Bar' && spec.orientation === 'Horizontal') &&
   (spec.xScale === 'Temporal' || spec.xScale === 'Instant');
 
@@ -196,6 +272,10 @@ export const chartHandleProblem = (spec: ChartHandleMembers, index: number): str
   if (spec.kind === 'Pie') return 'has nothing to move on a pie';
   if (spec.kind === 'Donut') return 'has nothing to move on a donut';
   if (spec.kind === 'Heatmap') return 'has nothing to move on a heatmap';
+  if (spec.kind === 'BoxPlot') return 'has nothing to move on a box plot';
+  if (spec.kind === 'RangeBar') return 'has nothing to move on a range bar';
+  if (spec.kind === 'Treemap') return 'has nothing to move on a treemap';
+  if (spec.kind === 'Sankey') return 'has nothing to move on a flow diagram';
   if (spec.facetField !== undefined)
     return 'cannot move on a faceted chart, which has an axis in every panel';
 

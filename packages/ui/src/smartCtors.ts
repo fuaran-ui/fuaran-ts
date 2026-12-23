@@ -1833,6 +1833,10 @@ export interface ChartOptions<TMsg> {
   readonly id: NodeId | string;
   readonly source: Binding<readonly unknown[]>;
   readonly xField: string;
+  /** The value columns, one series each on most kinds. Phase 3130 — four kinds read them by
+   * position: a `BoxPlot` its minimum, first quartile, median, third quartile and maximum;
+   * a `RangeBar` its start and end; a `Treemap` its value; and a `Sankey`, whose `xField`
+   * is the source, its target and value. */
   readonly yFields: readonly string[];
   readonly kind?: ChartKind;
   readonly title?: TextInput;
@@ -1850,7 +1854,8 @@ export interface ChartOptions<TMsg> {
   readonly xScale?: ChartXScale;
   /** Reference lines, range bands and event markers drawn over the plot. */
   readonly annotations?: readonly ChartAnnotation[];
-  /** Phase 3127 — how the value axis is scaled; other than from zero, on lines and points only. */
+  /** Phase 3127 — how the value axis is scaled; other than from zero, on lines, points, boxes
+   * and spans only, and as dates or instants on a `RangeBar` alone. */
   readonly yScale?: ChartYScale;
   /** How a line or an area runs between its points. */
   readonly curve?: CurveMethod;
@@ -1862,6 +1867,12 @@ export interface ChartOptions<TMsg> {
   readonly centreLabel?: TextInput;
   /** The column holding where each of a `Histogram`'s bins ends; `xField` is where it starts. */
   readonly binEndField?: string;
+  /** Phase 3130 — the column of a `BoxPlot`'s outliers, one a row. */
+  readonly outlierField?: string;
+  /** The column of the group each of a `Treemap`'s tiles stands in. */
+  readonly groupField?: string;
+  /** Which way a `Bar`, a `BoxPlot` or a `RangeBar` runs. */
+  readonly orientation?: Orientation;
   /** Phase 3128 — the State key the drawn stretch of the x axis is held under. Charts
    * sharing one zoom together, and their crosshairs move together. */
   readonly viewportStateKey?: string;
@@ -3018,6 +3029,9 @@ export const fuaran = {
             ...(o.innerRadius !== undefined ? { innerRadius: o.innerRadius } : {}),
             ...(o.centreLabel !== undefined ? { centreLabel: text(o.centreLabel) } : {}),
             ...(o.binEndField !== undefined ? { binEndField: o.binEndField } : {}),
+            ...(o.outlierField !== undefined ? { outlierField: o.outlierField } : {}),
+            ...(o.groupField !== undefined ? { groupField: o.groupField } : {}),
+            orientation: o.orientation,
             ...(o.viewportStateKey !== undefined ? { viewportStateKey: o.viewportStateKey } : {}),
             ...(o.brushStateKey !== undefined ? { brushStateKey: o.brushStateKey } : {}),
             showNavigator: o.showNavigator,

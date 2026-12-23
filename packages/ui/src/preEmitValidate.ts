@@ -39,7 +39,11 @@ import type {
 } from '@fuaran-ui/schema';
 import {
   MAX_DRAWING_HANDLES,
+  chartDrawsMarks,
+  chartEndsOnTime,
   chartHandleProblem,
+  chartMarkFieldProblem,
+  chartMarkRows,
   defaults,
   findSrcDocUnsafeReason,
   isFuaranCustomPropertyName,
@@ -537,6 +541,16 @@ export type PreEmitDefect =
       readonly code: 'CHART_HANDLE_INVALID';
       readonly nodeId: string;
       readonly problem: string;
+    }
+  /**
+   * FUARAN218 (error, Phase 3130, D95) — a `BoxPlot`, a `RangeBar`, a `Treemap` or a
+   * `Sankey` whose columns or static rows are not what the kind draws. The lowering
+   * refuses the same rows in the same words.
+   */
+  | {
+      readonly code: 'CHART_MARK_SHAPE';
+      readonly nodeId: string;
+      readonly problem: string;
     };
 
 /**
@@ -598,6 +612,7 @@ export const PRE_EMIT_FUARAN_CODES = {
   SLIDER_VALUE_OUT_OF_RANGE: 'FUARAN206',
   DRAWING_HANDLE_SCALE_INVALID: 'FUARAN216',
   CHART_HANDLE_INVALID: 'FUARAN217',
+  CHART_MARK_SHAPE: 'FUARAN218',
 } as const satisfies { readonly [K in PreEmitDefect['code']]: `FUARAN${string}` };
 
 /** A canonical pre-emit defect code this host raises (Phase 2418). */
@@ -845,6 +860,8 @@ export function describePreEmitDefect(d: PreEmitDefect): string {
       );
     case 'CHART_HANDLE_INVALID':
       return says('FUARAN217', `chart '${d.nodeId}' ${d.problem}`);
+    case 'CHART_MARK_SHAPE':
+      return says('FUARAN218', `chart '${d.nodeId}' ${d.problem}`);
   }
 }
 
@@ -979,11 +996,20 @@ function runPreEmit<TMsg>(
     const series = spec.series?.map((s) => s.field) ?? spec.yFields;
     for (let i = 0; i < series.length; i++) {
       const yf = series[i]!;
+      const t = schemaTypeOf(yf, produced);
       if (!schemaHas(yf, produced)) {
         defects.push({ code: 'CHART_FIELD_UNGROUNDED', nodeId, field: yf, schemaColumns });
-      } else if (!(spec.kind === 'Heatmap' && i === 0)) {
-        // On a Heatmap, yFields[0] is the categorical row field and only yFields[1] is the numeric value field.
-        const t = schemaTypeOf(yf, produced);
+      } else if (chartEndsOnTime(spec)) {
+        // A range bar's ends on an axis of dates are dates (Phase 3130, D95).
+        if (t !== undefined && t !== 'date' && !isTimestampType(t))
+          defects.push({
+            code: 'CHART_MARK_SHAPE',
+            nodeId,
+            problem: `reads '${yf}' as dates, and that column holds ${t}; name a date column, or drop yScale`,
+          });
+      } else if (!((spec.kind === 'Heatmap' || spec.kind === 'Sankey') && i === 0)) {
+        // yFields[0] is a Heatmap's categorical row field, and the node a Sankey's flow
+        // goes to: a name, on both.
         if (t !== undefined && !numeric(t))
           defects.push({ code: 'CHART_FIELD_TYPE_MISMATCH', nodeId, field: yf, columnType: t });
       }
@@ -1000,6 +1026,25 @@ function runPreEmit<TMsg>(
           nodeId,
           problem: `handles[${i}] ${problem}`,
         });
+    }
+  };
+
+  // Phase 3130 (D95) — what a box plot, a range bar, a treemap or a flow diagram is given to
+  // draw: its columns, and its rows where they are in the tree.
+  const checkChartMarks = (nodeId: string, spec: ChartSpec<TMsg>): void => {
+    const refuse = (problem: string): void => {
+      defects.push({ code: 'CHART_MARK_SHAPE', nodeId, problem });
+    };
+    if (!chartDrawsMarks(spec.kind)) return;
+    if (chartEndsOnTime(spec) && spec.valueFormat !== undefined)
+      refuse(
+        'declares valueFormat for ends that are dates, which the axis writes itself; drop valueFormat',
+      );
+    const columns = chartMarkFieldProblem(spec);
+    if (columns !== undefined) refuse(columns);
+    else if (spec.source.kind === 'Static' && Array.isArray(spec.source.value)) {
+      const read = chartMarkRows(spec, spec.source.value.filter(isObject));
+      if ('problem' in read) refuse(read.problem);
     }
   };
 
@@ -1955,6 +2000,7 @@ function runPreEmit<TMsg>(
           onReader?.(n.id, { reader: 'Chart', source: vis.spec.source as Binding<unknown> });
           checkChartGrounding(n.id, vis.spec);
           checkChartHandles(n.id, vis.spec);
+          checkChartMarks(n.id, vis.spec);
         }
         if (vis.kind === 'Grid') {
           const spec = vis.spec;

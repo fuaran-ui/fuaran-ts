@@ -750,7 +750,13 @@ const chartSeriesArb: fc.Arbitrary<ChartSeriesSpec> = fc.record(
 );
 
 const chartYScaleArb: fc.Arbitrary<ChartYScale> = fc.oneof(
-  fc.constantFrom<ChartYScale>({ kind: 'IncludeZero' }, { kind: 'FitData' }, { kind: 'Log10' }),
+  fc.constantFrom<ChartYScale>(
+    { kind: 'IncludeZero' },
+    { kind: 'FitData' },
+    { kind: 'Log10' },
+    { kind: 'Temporal' },
+    { kind: 'Instant' },
+  ),
   fc
     .constantFrom(0.5, 10, 1000)
     .map((linearThreshold) => ({ kind: 'SymLog' as const, linearThreshold })),
@@ -818,6 +824,10 @@ const visKindArb: fc.Arbitrary<VisKind<unknown>> = fc.oneof(
           'Heatmap',
           'Donut',
           'Histogram',
+          'BoxPlot',
+          'RangeBar',
+          'Treemap',
+          'Sankey',
         ),
         xField: nonEmptyStrArb,
         yFields: smallArr(nonEmptyStrArb),
@@ -840,6 +850,8 @@ const visKindArb: fc.Arbitrary<VisKind<unknown>> = fc.oneof(
         innerRadius: fc.constantFrom(0.4, 0.62),
         centreLabel: textSourceArb,
         binEndField: nonEmptyStrArb,
+        outlierField: nonEmptyStrArb,
+        groupField: nonEmptyStrArb,
         // Phase 3128 — where a reader's window and selection are held.
         viewportStateKey: nonEmptyStrArb,
         brushStateKey: nonEmptyStrArb,

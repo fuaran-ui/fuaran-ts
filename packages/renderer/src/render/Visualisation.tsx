@@ -108,7 +108,7 @@ import {
   type PresentedWindow,
   type RowWindow,
 } from '../treeModel.js';
-import { ChartExploration } from './ChartExploration.js';
+import { ChartExploration, ChartMarks } from './ChartExploration.js';
 import { DrawingCanvas, useCanvasAvailability } from './DrawingCanvas.js';
 import { deterministicCorrelationId, renderNode } from './core.js';
 
@@ -1214,9 +1214,13 @@ const ChartDrawing = <TMsg,>({
   };
   const threshold = mounted ? canvasThreshold(ctx.markSurface) : undefined;
   const whole = mounted && steps !== undefined ? reading.readout?.() : undefined;
+  // Phase 3130 (D95) — the marks of a chart that stand on no axis; a module that predates
+  // them publishes none.
+  const marks = whole?.marks ?? [];
   const explored =
     whole !== undefined &&
-    (whole.stops.length > 0 ||
+    (marks.length > 0 ||
+      whole.stops.length > 0 ||
       (whole.series.length > 1 && whole.legend.length > 0) ||
       reading.lower().handles.length > 0);
   const live = explored || (threshold !== undefined && marksExceed(threshold, drawing));
@@ -1246,8 +1250,22 @@ const ChartDrawing = <TMsg,>({
       pick={pick}
     />
   );
+  const named = (otherwise: string): string =>
+    spec.title !== undefined ? renderText(sources, spec.title) : otherwise;
   let surface = picture(drawing);
-  if (explored && steps !== undefined) {
+  if (marks.length > 0 && steps !== undefined) {
+    surface = (
+      <ChartMarks
+        steps={steps}
+        name={named(steps.kindWords(spec))}
+        width={drawing.viewBox.width}
+        height={drawing.viewBox.height}
+        marks={marks}
+        picture={surface}
+        pick={pick}
+      />
+    );
+  } else if (explored && steps !== undefined) {
     // Read from and written to the two state slots the document names.
     const windowed = chartNoWindow(spec) === undefined;
     const brushKey = windowed ? spec.brushStateKey : undefined;
@@ -1255,11 +1273,7 @@ const ChartDrawing = <TMsg,>({
     surface = (
       <ChartExploration
         steps={steps}
-        name={
-          spec.title !== undefined
-            ? renderText(sources, spec.title)
-            : `Chart of ${whole.series.map((s) => s.name).join(', ')}`
-        }
+        name={named(`Chart of ${whole.series.map((s) => s.name).join(', ')}`)}
         width={drawing.viewBox.width}
         height={drawing.viewBox.height}
         whole={whole}

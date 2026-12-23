@@ -317,3 +317,6 @@ export const temporalLabel = (step: TemporalStep, day: number): string => {
   if (nominal > 27.0) return mmm + ' ' + yy;
   return padTo(2, d) + ' ' + mmm + ' ' + yy;
 };
+
+/** A day in words, as a daily tick writes it. */
+export const dayText = (day: number): string => temporalLabel({ unit: 'Days', count: 1 }, day);

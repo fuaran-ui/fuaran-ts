@@ -33,11 +33,16 @@
 //     and says how many there were (`rowCount`).
 // ============================================================================
 
-import type { Format, TextSource } from '@fuaran-ui/schema';
+import type { DrawingSpec, Format, TextSource } from '@fuaran-ui/schema';
+import {
+  chartDrawsMarks,
+  chartEndsOnTime,
+  chartMarkNames,
+  chartMarkValues,
+} from '@fuaran-ui/schema';
 
 import { at, heatmapGrid } from './heatmap.js';
-import type { DrawingSpec } from '@fuaran-ui/schema';
-
+import { MAX_POINTS } from './admission.js';
 import type { Lowering } from './diagnostics.js';
 import type { ChartReadout, ChartView, HeldValue } from './exploration.js';
 import { WHOLE_VIEW } from './exploration.js';
@@ -81,9 +86,6 @@ export interface ChartTable {
 /** The most rows a chart's data table holds: the bound grid's limit, so the two
  * tables a reader meets are cut at the same place. */
 export const TABLE_ROW_LIMIT = 1000;
-
-/** The reference host's per-series point budget (`ChartLimits.defaults`). */
-const MAX_POINTS = 10_000;
 
 /** A value cell: "withheld", the hover tip's exact readout (unscaled, at the
  * datum's own precision), or empty when the value is missing. */
@@ -228,6 +230,30 @@ const heatmapTable = (spec: ChartLowerSpec, rows: readonly ChartRow[]): ChartTab
   };
 };
 
+/** The table of a kind drawn from its marks (Phase 3130, D95): the document's own columns in
+ * the order it names them, one row a row, in the order they are drawn. */
+const marksTable = (spec: ChartLowerSpec, rows: readonly ChartRow[]): ChartTable => {
+  const names = chartMarkNames(spec);
+  const values = chartMarkValues(spec);
+  /** A value: withheld with its row, and otherwise as the chart writes it. */
+  const value = (r: ChartRow, field: string): string => {
+    const withheld = isWithheldRow(spec.withheldField, r);
+    return chartEndsOnTime(spec) && !withheld
+      ? stringOf(r, field)
+      : tableCell(spec.valueFormat, withheld, presentValueOf(r, field));
+  };
+  const fields = [...names, ...values];
+  return {
+    caption: tableCaption(spec, false, []),
+    columns: fields,
+    fields,
+    rows: rows
+      .slice(0, TABLE_ROW_LIMIT)
+      .map((r) => [...names.map((f) => stringOf(r, f)), ...values.map((f) => value(r, f))]),
+    rowCount: rows.length,
+  };
+};
+
 /**
  * The data-table alternative of a chart: the values its marks are drawn from,
  * or `null` when there are none to read, because the chart has no rows or has more
@@ -257,6 +283,7 @@ const tableWithFields = (
 ): ChartTable | null => {
   if (rows.length === 0 || rows.length > MAX_POINTS) return null;
   if (spec.kind === 'Heatmap') return heatmapTable(spec, rows);
+  if (chartDrawsMarks(spec.kind)) return marksTable(spec, rows);
   if (fields.length > MAX_DERIVED_SERIES) return null;
   return seriesTable({ ...spec, yFields: [...fields] }, rows, named, held);
 };

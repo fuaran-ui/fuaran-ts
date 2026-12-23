@@ -3,6 +3,11 @@
 // draws in place of the chart and the data table is withheld by. A value left out without
 // a word would be a gap that says nothing. A withheld value is neither read nor counted.
 
+import type { ChartMarkRows } from '@fuaran-ui/schema';
+import { chartFlowNodes, chartMarkRows } from '@fuaran-ui/schema';
+import type { Format } from '@fuaran-ui/schema';
+import { chartBinWords, chartMarkValues, chartTimePlace, firstBinProblem } from '@fuaran-ui/schema';
+
 import type { ChartRefusal } from './diagnostics.js';
 import { exactValueText } from './numberFormat.js';
 import { negativeShares, plottedSeries } from './series.js';
@@ -17,7 +22,13 @@ import {
   stringOf,
 } from './spec.js';
 import { SUMMARY_MAX_NAME_CHARS, clampText } from './summary.js';
-import { chartBinWords, chartTimePlace, firstBinProblem } from '@fuaran-ui/schema';
+
+/** The reference host's cost caps (`ChartLimits.defaults`): the rows of a chart and the
+ * cells of a heatmap (Phase 790), and the ribbons of a flow diagram and the nodes they run
+ * between (Phase 3130, D95), past which its height can tell none apart. */
+export const MAX_POINTS = 10_000;
+const MAX_FLOWS = 1_000;
+const MAX_FLOW_NODES = 200;
 
 /** A refusal with its words: what the drawing shows and says. */
 export interface Refusal {
@@ -106,40 +117,45 @@ const shares = (spec: ChartLowerSpec, rows: readonly ChartRow[]): Refusal | unde
       );
 };
 
+/** A value a logarithmic axis has no place for: what holds it, the row, its format and it. */
+type Unplaced = readonly [string, ChartRow, Format | undefined, number];
+
+const onLogarithm = (spec: ChartLowerSpec, held: readonly Unplaced[]): Refusal | undefined => {
+  const unplaced = held.filter(([, , , v]) => v <= 0.0);
+  const [first] = unplaced;
+  if (first === undefined) return undefined;
+  const [name, row, format, v] = first;
+  const quoted = (text: string): string => `'${clampText(SUMMARY_MAX_NAME_CHARS, text)}'`;
+  return refuse(
+    'non-positive-on-log',
+    0,
+    unplaced.length,
+    `${quoted(name)} holds ${exactValueText(format, v)} at ${quoted(stringOf(row, spec.xField))}, and a logarithmic axis has no place for a value at or below zero${andOthers(unplaced.length)}.`,
+  );
+};
+
 const logarithms = (spec: ChartLowerSpec, rows: readonly ChartRow[]): Refusal | undefined => {
   if (spec.yScale?.kind !== 'Log10' && spec.y2Scale?.kind !== 'Log10') return undefined;
   const released = rows.filter((r) => !isWithheldRow(spec.withheldField, r));
-  const unplaced = plottedSeries(spec).flatMap((s) => {
-    const [scale, format] = s.secondary
-      ? [spec.y2Scale, spec.y2Format]
-      : [spec.yScale, spec.valueFormat];
-    if (scale?.kind !== 'Log10') return [];
-    const fields = [
-      s.field,
-      ...(s.interval === undefined ? [] : [s.interval.low, s.interval.high]),
-    ];
-    return released.flatMap((r) =>
-      fields.flatMap((field) => {
-        const v = presentValueOf(r, field);
-        return v !== undefined && v <= 0.0
-          ? [
-              `'${clampText(SUMMARY_MAX_NAME_CHARS, s.words)}' holds ${exactValueText(format, v)} at '${clampText(
-                SUMMARY_MAX_NAME_CHARS,
-                stringOf(r, spec.xField),
-              )}'`,
-            ]
-          : [];
-      }),
-    );
-  });
-  return unplaced.length === 0
-    ? undefined
-    : refuse(
-        'non-positive-on-log',
-        0,
-        unplaced.length,
-        `${unplaced[0]!}, and a logarithmic axis has no place for a value at or below zero${andOthers(unplaced.length)}.`,
+  return onLogarithm(
+    spec,
+    plottedSeries(spec).flatMap((s) => {
+      const [scale, format] = s.secondary
+        ? [spec.y2Scale, spec.y2Format]
+        : [spec.yScale, spec.valueFormat];
+      if (scale?.kind !== 'Log10') return [];
+      const fields = [
+        s.field,
+        ...(s.interval === undefined ? [] : [s.interval.low, s.interval.high]),
+      ];
+      return released.flatMap((r) =>
+        fields.flatMap((field): Unplaced[] => {
+          const v = presentValueOf(r, field);
+          return v === undefined ? [] : [[s.words, r, format, v]];
+        }),
       );
+    }),
+  );
 };
 
 /** Why a settled series chart whose series are named is not drawn over `rows`, or
@@ -150,3 +166,49 @@ export const refusalOf = (spec: ChartLowerSpec, rows: readonly ChartRow[]): Refu
   instants(spec, rows) ??
   shares(spec, rows) ??
   logarithms(spec, rows);
+
+/** What the rows of a kind drawn from its marks hold (Phase 3130, D95), read in drawing
+ * order, or why the chart is not drawn. What is wrong with them is said of the rows as they
+ * came, as the validator reads them. */
+export const admittedMarks = (
+  spec: ChartLowerSpec,
+  rows: readonly ChartRow[],
+  sorted: readonly ChartRow[],
+): ChartMarkRows | Refusal => {
+  if (rows.length > MAX_POINTS) return tooManyPoints(MAX_POINTS + 1, MAX_POINTS);
+  const came = chartMarkRows(spec, rows);
+  if ('problem' in came) return refuse('mark-shape', 0, 1, `the chart ${came.problem}.`);
+  if (came.kind === 'Flows') {
+    const { flows } = came.held;
+    const nodes = chartFlowNodes(flows).length;
+    if (flows.length > MAX_FLOWS)
+      return refuse(
+        'too-many-flows',
+        MAX_FLOWS,
+        flows.length,
+        `${flows.length} flows exceeds the limit of ${MAX_FLOWS}.`,
+      );
+    if (nodes > MAX_FLOW_NODES)
+      return refuse(
+        'too-many-flow-nodes',
+        MAX_FLOW_NODES,
+        nodes,
+        `flows between ${nodes} nodes exceeds the limit of ${MAX_FLOW_NODES}.`,
+      );
+  }
+  if (spec.yScale?.kind === 'Log10') {
+    const released = sorted.filter((r) => !isWithheldRow(spec.withheldField, r));
+    const refusal = onLogarithm(
+      spec,
+      chartMarkValues(spec).flatMap((field) =>
+        released.flatMap((r): Unplaced[] => {
+          const v = presentValueOf(r, field);
+          return v === undefined ? [] : [[field, r, spec.valueFormat, v]];
+        }),
+      ),
+    );
+    if (refusal !== undefined) return refusal;
+  }
+  const read = sorted === rows ? came : chartMarkRows(spec, sorted);
+  return 'problem' in read ? refuse('mark-shape', 0, 1, `the chart ${read.problem}.`) : read;
+};

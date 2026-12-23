@@ -9,6 +9,9 @@
 //  `<svg>` and a canvas are explored alike, and the picture's own tooltips do not
 //  open under it.
 //
+//  A chart whose marks stand on no axis (Phase 3130, D95) is read mark by mark, and
+//  `ChartMarks` is the whole of that.
+//
 //  Moving the rule re-renders nothing: the rule, its dots and its card are written
 //  straight to elements React created and leaves empty.
 // ============================================================================
@@ -19,6 +22,7 @@ import {
   type PointerEvent,
   type ReactElement,
   type ReactNode,
+  type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -32,6 +36,7 @@ import type {
   ChartNavigatorPart,
   ChartReadout,
   ChartReadoutEntry,
+  ChartReadoutMark,
   ChartStop,
   ChartView,
   ChartWindow,
@@ -46,6 +51,7 @@ import {
   releaseCapture,
   setCapture,
 } from '../DrawingManipulationControl.js';
+import { formatNum } from '../drawingSvg.js';
 import { readHeldHandles } from '../drawingHandlesModel.js';
 import { isWheelArmed } from '../drawingManipulationModel.js';
 
@@ -199,6 +205,136 @@ const DOTTED_ENTRIES = 64;
 
 const clamp = (lo: number, hi: number, v: number): number => Math.max(lo, Math.min(hi, v));
 const same = (a: Span, b: Span): boolean => a[0] === b[0] && a[1] === b[1];
+
+// ─── What every explored chart has ───────────────────────────────────────────
+
+type Host = RefObject<HTMLDivElement | null>;
+
+/** Where the picture stands in the component, in CSS pixels. */
+type Frame = readonly [left: number, top: number, width: number, height: number];
+
+/** {@link Frame}, measured after every render, and whenever the component's own size
+ * changes. */
+const useFrame = (hostRef: Host): Frame | undefined => {
+  const [frame, setFrame] = useState<Frame>();
+  const measure = (): void => {
+    const host = hostRef.current;
+    const picture = host?.querySelector('.fuaran-drawing');
+    if (!host || !picture) return;
+    const outer = host.getBoundingClientRect();
+    const inner = picture.getBoundingClientRect();
+    const next = [
+      inner.left - outer.left,
+      inner.top - outer.top,
+      inner.width,
+      inner.height,
+    ] as const;
+    if (inner.width > 0 && !next.every((v, k) => v === frame?.[k])) setFrame(next);
+  };
+  // The observer is attached once; what it does is this render's.
+  const latest = useRef(measure);
+  useLayoutEffect(() => {
+    latest.current = measure;
+    measure();
+  });
+  useEffect(() => {
+    if (hostRef.current === null || typeof ResizeObserver === 'undefined') return undefined;
+    const sizes = new ResizeObserver(() => latest.current());
+    sizes.observe(hostRef.current);
+    return () => sizes.disconnect();
+  }, [hostRef]);
+  return frame;
+};
+
+/** The style of a layer that stands exactly on the picture. */
+const overPicture = (frame: Frame | undefined): CSSProperties =>
+  frame === undefined
+    ? { display: 'none' }
+    : { left: frame[0], top: frame[1], width: frame[2], height: frame[3] };
+
+/** A box of the drawing's, as shares of its size. */
+const boxWithin = (
+  [width, height]: Span,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): { left: string; top: string; width: string; height: string } => ({
+  left: percent((100.0 * x0) / width),
+  top: percent((100.0 * y0) / height),
+  width: percent((100.0 * (x1 - x0)) / width),
+  height: percent((100.0 * (y1 - y0)) / height),
+});
+
+/** A point of the page in the drawing's units. */
+const pointWithin = (
+  layer: HTMLElement | null,
+  [width, height]: Span,
+  x: number,
+  y: number,
+): Span => {
+  const box = layer?.getBoundingClientRect();
+  return box === undefined
+    ? [0.0, 0.0]
+    : [
+        ((x - box.left) / Math.max(1.0, box.width)) * width,
+        ((y - box.top) / Math.max(1.0, box.height)) * height,
+      ];
+};
+
+/** A row of the card: a name, its value, and the colour that stands for it where one does. */
+const cardRow = (
+  name: string,
+  value: string,
+  colour: string | undefined,
+  released: boolean,
+): HTMLElement => {
+  const row = element('div', 'fuaran-chart-card-row');
+  if (!released) row.setAttribute('data-fuaran-empty', '');
+  if (colour !== undefined) {
+    const swatch = element('span', 'fuaran-chart-card-swatch');
+    swatch.style.background = colour;
+    row.append(swatch);
+  }
+  row.append(
+    element('span', 'fuaran-chart-card-name', name),
+    element('span', 'fuaran-chart-card-value', value),
+  );
+  return row;
+};
+
+/** Open the card beside a place on the page, clear of a stretch of it from top to bottom. */
+const openCard = (steps: Steps, card: HTMLElement, x: number, y: number, clearOf: Span): void => {
+  showCard(card, true);
+  const box = card.getBoundingClientRect();
+  const [left, top] = steps.placeCard(
+    [window.innerWidth, window.innerHeight],
+    [box.width, box.height],
+    x,
+    y,
+    clearOf,
+  );
+  card.style.left = `${left}px`;
+  card.style.top = `${top}px`;
+};
+
+/** The card and what is said aloud, which React creates and leaves empty. */
+const CardAndLive = ({ card, live }: { readonly card: Host; readonly live: Host }) => (
+  <>
+    <div ref={card} className="fuaran-chart-card" popover="manual" aria-hidden="true" />
+    <div ref={live} className="fuaran-chart-live" aria-live="polite" />
+  </>
+);
+
+/** What the plot says it is and how it is read. */
+const plotNamed = (name: string, shortcuts: string) =>
+  ({
+    role: 'application',
+    'aria-roledescription': 'chart',
+    'aria-label': `${name}. Use the arrow keys to read its values.`,
+    'aria-keyshortcuts': shortcuts,
+    tabIndex: 0,
+  }) as const;
 
 // ─── The navigator ───────────────────────────────────────────────────────────
 
@@ -395,10 +531,9 @@ export const ChartExploration = (props: ChartExplorationProps): ReactElement => 
   const [mutedFields, setMutedFields] = useState<readonly string[]>([]);
   const [windowDraft, setWindowDraft] = useState<Draft<ChartWindow>>();
   const [selectionDraft, setSelectionDraft] = useState<Draft<Selected>>();
-  // Where the picture stands in the component, in CSS pixels.
-  const [frame, setFrame] = useState<readonly [number, number, number, number]>();
 
   const hostRef = useRef<HTMLDivElement>(null);
+  const frame = useFrame(hostRef);
   const layerRef = useRef<HTMLDivElement>(null);
   const plotRef = useRef<HTMLDivElement>(null);
   const ruleRef = useRef<HTMLDivElement>(null);
@@ -478,16 +613,8 @@ export const ChartExploration = (props: ChartExplorationProps): ReactElement => 
     for (let k = begin; k <= end; k++) {
       const entry = entries[k]!;
       const { colour, name } = readout.series[entry.series]!;
-      const row = element('div', 'fuaran-chart-card-row');
+      const row = cardRow(name, entry.words, colour, entry.state === 'released');
       if (k === active) row.setAttribute('data-fuaran-active', '');
-      if (entry.state !== 'released') row.setAttribute('data-fuaran-empty', '');
-      const swatch = element('span', 'fuaran-chart-card-swatch');
-      swatch.style.background = colour;
-      row.append(
-        swatch,
-        element('span', 'fuaran-chart-card-name', name),
-        element('span', 'fuaran-chart-card-value', entry.words),
-      );
       el.append(row);
     }
     const left = entries.length - (end - begin + 1);
@@ -526,19 +653,15 @@ export const ChartExploration = (props: ChartExplorationProps): ReactElement => 
     });
     if (at.linked || entries.length === 0) return showCard(card, false);
     paintCard(card, stop, at.entry, entries);
-    showCard(card, true);
     const page = layer.getBoundingClientRect();
-    const box = card.getBoundingClientRect();
     const down = (y: number): number => page.top + (page.height * y) / height;
-    const [left, top] = steps.placeCard(
-      [window.innerWidth, window.innerHeight],
-      [box.width, box.height],
+    openCard(
+      steps,
+      card,
       page.left + (page.width * x) / width,
       at.near ?? down(entries[at.entry]?.y ?? (readout.y0 + readout.y1) / 2.0),
       [down(readout.y0), down(readout.y1)],
     );
-    card.style.left = `${left}px`;
-    card.style.top = `${top}px`;
   };
 
   // The one listener this chart joins its group with, and is not told of its own by.
@@ -617,15 +740,8 @@ export const ChartExploration = (props: ChartExplorationProps): ReactElement => 
   // ── Pointers ──────────────────────────────────────────────────────────────
 
   /** A point of the page in the drawing's units. */
-  const drawingPoint = (x: number, y: number): Span => {
-    const box = layerRef.current?.getBoundingClientRect();
-    return box === undefined
-      ? [0.0, 0.0]
-      : [
-          ((x - box.left) / Math.max(1.0, box.width)) * width,
-          ((y - box.top) / Math.max(1.0, box.height)) * height,
-        ];
-  };
+  const drawingPoint = (x: number, y: number): Span =>
+    pointWithin(layerRef.current, [width, height], x, y);
   const stopAt = (x: number, among = readout): number | undefined =>
     steps.nearestStop(among, drawingPoint(x, 0)[0]);
 
@@ -894,21 +1010,6 @@ export const ChartExploration = (props: ChartExplorationProps): ReactElement => 
 
   // ── Effects ───────────────────────────────────────────────────────────────
 
-  const measure = (): void => {
-    const host = hostRef.current;
-    const picture = host?.querySelector('.fuaran-drawing');
-    if (!host || !picture) return;
-    const outer = host.getBoundingClientRect();
-    const inner = picture.getBoundingClientRect();
-    const next = [
-      inner.left - outer.left,
-      inner.top - outer.top,
-      inner.width,
-      inner.height,
-    ] as const;
-    if (inner.width > 0 && !next.every((v, k) => v === frame?.[k])) setFrame(next);
-  };
-
   const onWheel = (ev: WheelEvent): void => {
     const host = hostRef.current;
     const armed = isWheelArmed(
@@ -930,9 +1031,9 @@ export const ChartExploration = (props: ChartExplorationProps): ReactElement => 
   };
 
   // The listeners below are attached once; what they do is this render's.
-  const latest = useRef({ measure, onWheel });
+  const latest = useRef(onWheel);
   useLayoutEffect(() => {
-    latest.current = { measure, onWheel };
+    latest.current = onWheel;
     listener.current = (stop) => {
       const place = stop === undefined ? undefined : whole.placeOf(stop);
       // On a continuous axis the nearest place; on categories the same one.
@@ -948,22 +1049,14 @@ export const ChartExploration = (props: ChartExplorationProps): ReactElement => 
           : undefined;
       paint();
     };
-    measure();
     paint();
   });
-
-  useEffect(() => {
-    if (hostRef.current === null || typeof ResizeObserver === 'undefined') return undefined;
-    const sizes = new ResizeObserver(() => latest.current.measure());
-    sizes.observe(hostRef.current);
-    return () => sizes.disconnect();
-  }, []);
 
   useEffect(() => {
     const host = hostRef.current;
     if (host === null || !zooms) return undefined;
     // React listens for a wheel passively, and an armed one has to be cancelled.
-    const turned = (ev: WheelEvent): void => latest.current.onWheel(ev);
+    const turned = (ev: WheelEvent): void => latest.current(ev);
     host.addEventListener('wheel', turned, { passive: false });
     return () => host.removeEventListener('wheel', turned);
   }, [zooms]);
@@ -982,12 +1075,8 @@ export const ChartExploration = (props: ChartExplorationProps): ReactElement => 
 
   // ── Markup ────────────────────────────────────────────────────────────────
 
-  const boxStyle = (x0: number, y0: number, x1: number, y1: number) => ({
-    left: percent((100.0 * x0) / width),
-    top: percent((100.0 * y0) / height),
-    width: percent((100.0 * (x1 - x0)) / width),
-    height: percent((100.0 * (y1 - y0)) / height),
-  });
+  const boxStyle = (x0: number, y0: number, x1: number, y1: number) =>
+    boxWithin([width, height], x0, y0, x1, y1);
 
   const selectionBox = (): ReactNode => {
     if (selection === undefined || !selects) return null;
@@ -1044,15 +1133,7 @@ export const ChartExploration = (props: ChartExplorationProps): ReactElement => 
   return (
     <div ref={hostRef} className="fuaran-chart-explore">
       {props.picture(view)}
-      <div
-        ref={layerRef}
-        className="fuaran-chart-explore-layer"
-        style={
-          frame === undefined
-            ? { display: 'none' }
-            : { left: frame[0], top: frame[1], width: frame[2], height: frame[3] }
-        }
-      >
+      <div ref={layerRef} className="fuaran-chart-explore-layer" style={overPicture(frame)}>
         {selectionBox()}
         <div
           ref={spanRef}
@@ -1075,11 +1156,7 @@ export const ChartExploration = (props: ChartExplorationProps): ReactElement => 
             className="fuaran-chart-plot"
             data-fuaran-drags={selects || zooms ? 'true' : 'false'}
             style={boxStyle(readout.x0, readout.y0, readout.x1, readout.y1)}
-            role="application"
-            aria-roledescription="chart"
-            aria-label={`${props.name}. Use the arrow keys to read its values.`}
-            aria-keyshortcuts={shortcuts}
-            tabIndex={0}
+            {...plotNamed(props.name, shortcuts)}
             onKeyDown={onKey}
             onBlur={() => read(undefined)}
             onPointerDown={onDown}
@@ -1141,8 +1218,7 @@ export const ChartExploration = (props: ChartExplorationProps): ReactElement => 
           />
         )}
       </div>
-      <div ref={cardRef} className="fuaran-chart-card" popover="manual" aria-hidden="true" />
-      <div ref={liveRef} className="fuaran-chart-live" aria-live="polite" />
+      <CardAndLive card={cardRef} live={liveRef} />
       {!zooms && !selects && status.length === 0 ? null : (
         <div className="fuaran-chart-bar">
           <span className="fuaran-chart-status">{status.join('. ')}</span>
@@ -1162,6 +1238,149 @@ export const ChartExploration = (props: ChartExplorationProps): ReactElement => 
           moveTo={zoomTo}
         />
       ) : null}
+    </div>
+  );
+};
+
+// ─── A chart read mark by mark ───────────────────────────────────────────────
+
+/** The edge of a mark, as an SVG path in the drawing's units. */
+export const markOutline = ({ x0, y0, x1, y1, ribbon }: ChartReadoutMark): string => {
+  const place = (...values: readonly number[]): string => values.map(formatNum).join(' ');
+  if (ribbon === undefined) return `M${place(x0, y0)}H${place(x1)}V${place(y1)}H${place(x0)}Z`;
+  const { fromY, intoY, thickness } = ribbon;
+  const middle = (x0 + x1) / 2.0;
+  return [
+    `M${place(x0, fromY)}`,
+    `C${place(middle, fromY, middle, intoY, x1, intoY)}`,
+    `L${place(x1, intoY + thickness)}`,
+    `C${place(middle, intoY + thickness, middle, fromY + thickness, x0, fromY + thickness)}Z`,
+  ].join('');
+};
+
+export interface ChartMarksProps {
+  readonly steps: Steps;
+  /** The chart's name, for the plot's label. */
+  readonly name: string;
+  /** The drawing's own size. */
+  readonly width: number;
+  readonly height: number;
+  readonly marks: readonly ChartReadoutMark[];
+  readonly picture: ReactNode;
+  /** Called with the id of the mark a reader chose. */
+  readonly pick: (markId: string) => void;
+}
+
+/** Boxes, spans, tiles and flows (Phase 3130, D95) have no axis a reader steps along, so
+ * the picture is one tab stop and its marks are walked in the order they are read. */
+export const ChartMarks = (props: ChartMarksProps): ReactElement => {
+  const { steps, marks, width, height } = props;
+  const hostRef = useRef<HTMLDivElement>(null);
+  const frame = useFrame(hostRef);
+  const layerRef = useRef<HTMLDivElement>(null);
+  const edgeRef = useRef<SVGPathElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const liveRef = useRef<HTMLDivElement>(null);
+
+  /** The mark being read, by its identity, for the rows may change under it; and where on
+   * the page the pointer is, when one is reading. */
+  const reading = useRef<{ readonly markId: string; readonly near: Span | undefined }>(undefined);
+  const pressed = useRef<Span>(undefined);
+
+  const at = (): number | undefined => {
+    const found = marks.findIndex((mark) => mark.markId === reading.current?.markId);
+    return found < 0 ? undefined : found;
+  };
+
+  const paint = (): void => {
+    const [edge, card, layer] = [edgeRef.current, cardRef.current, layerRef.current];
+    if (edge === null || card === null || layer === null) return;
+    const mark = marks[at() ?? -1];
+    edge.setAttribute('d', mark === undefined ? '' : markOutline(mark));
+    if (mark === undefined) return showCard(card, false);
+    card.replaceChildren(
+      element('div', 'fuaran-chart-card-title', mark.title),
+      ...mark.lines.map(([name, words]) =>
+        cardRow(name, words, undefined, mark.state === 'released'),
+      ),
+    );
+    const page = layer.getBoundingClientRect();
+    const across = (x: number): number => page.left + (page.width * x) / width;
+    const down = (y: number): number => page.top + (page.height * y) / height;
+    const [x, y] = reading.current?.near ?? [
+      across((mark.x0 + mark.x1) / 2.0),
+      down((mark.y0 + mark.y1) / 2.0),
+    ];
+    openCard(steps, card, x, y, [down(mark.y0), down(mark.y1)]);
+  };
+
+  const read = (next: number | undefined, near?: Span): void => {
+    reading.current = next === undefined ? undefined : { markId: marks[next]!.markId, near };
+    paint();
+  };
+  const readAt = ({ clientX: x, clientY: y }: PointerEvent): void =>
+    read(steps.markAt(marks, ...pointWithin(layerRef.current, [width, height], x, y)), [x, y]);
+  const pick = (): void => {
+    const mark = marks[at() ?? -1];
+    if (mark?.state === 'released') props.pick(mark.markId);
+  };
+
+  useLayoutEffect(paint);
+
+  const onKey = (ev: KeyboardEvent): void => {
+    if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+    const step = steps.markStep(marks.length, at(), ev.key);
+    if (step === undefined) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (step.kind === 'Click') return pick();
+    if (step.kind === 'Dismiss') return read(undefined);
+    read(step.mark);
+    if (liveRef.current !== null) liveRef.current.textContent = steps.markWords(marks, step.mark);
+  };
+
+  const onUp = (ev: PointerEvent): void => {
+    const from = pressed.current;
+    pressed.current = undefined;
+    if (from === undefined) return;
+    if (Math.abs(ev.clientX - from[0]) + Math.abs(ev.clientY - from[1]) > DRAG_THRESHOLD) return;
+    readAt(ev);
+    pick();
+  };
+
+  return (
+    <div ref={hostRef} className="fuaran-chart-explore">
+      {props.picture}
+      <div ref={layerRef} className="fuaran-chart-explore-layer" style={overPicture(frame)}>
+        <svg
+          className="fuaran-chart-mark"
+          viewBox={`0 0 ${width} ${height}`}
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <path ref={edgeRef} fill="none" vectorEffect="non-scaling-stroke" />
+        </svg>
+        <div
+          className="fuaran-chart-plot"
+          style={boxWithin([width, height], 0.0, 0.0, width, height)}
+          {...plotNamed(props.name, 'ArrowLeft ArrowRight ArrowUp ArrowDown Home End Enter Escape')}
+          onKeyDown={onKey}
+          onBlur={() => read(undefined)}
+          onPointerDown={(ev) => {
+            pressed.current = [ev.clientX, ev.clientY];
+          }}
+          onPointerMove={readAt}
+          onPointerUp={onUp}
+          onPointerCancel={() => {
+            pressed.current = undefined;
+            read(undefined);
+          }}
+          onPointerLeave={(ev) => {
+            if (ev.pointerType !== 'touch') read(undefined);
+          }}
+        />
+      </div>
+      <CardAndLive card={cardRef} live={liveRef} />
     </div>
   );
 };

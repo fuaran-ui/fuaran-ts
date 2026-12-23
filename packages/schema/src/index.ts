@@ -13,6 +13,7 @@ export * from './result.js';
 export * from './bounded.js';
 export * from './defaults.js';
 export * from './chartColumns.js';
+export * from './chartMarks.js';
 export * from './drawingScales.js';
 export * from './knots.js';
 export * from './binding.js';

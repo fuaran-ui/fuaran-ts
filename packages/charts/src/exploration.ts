@@ -21,7 +21,10 @@ import {
   scaleOfHeld,
 } from '@fuaran-ui/schema';
 
+import { ribbonAt } from './geometry.js';
 import { r2 } from './layout.js';
+import type { ChartLowerSpec } from './spec.js';
+import { summaryKindWords } from './summary.js';
 
 /** One end of a window, as the data holds it: a number, or a category's or an
  * instant's own text. */
@@ -99,6 +102,29 @@ export interface ChartLegendBox {
   readonly height: number;
 }
 
+/** A mark that is read alone, in a chart whose marks stand on no axis a reader steps along
+ * (Phase 3130, D95): a box, a span, a tile, a node or a ribbon. */
+export interface ChartReadoutMark {
+  /** Its identity (`data-fuaran-mark`). */
+  readonly markId: string;
+  readonly title: string;
+  /** Its values, each under its column's name, or under none. */
+  readonly lines: readonly (readonly [string, string])[];
+  readonly state: 'released' | 'missing' | 'withheld';
+  /** Its box, in the drawing's units. */
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+  /** Where a flow's ribbon runs within that box: its upper edge's height at either side,
+   * and how thick it is throughout. */
+  readonly ribbon?: {
+    readonly fromY: number;
+    readonly intoY: number;
+    readonly thickness: number;
+  };
+}
+
 /** What a client reads a lowered chart by. */
 export interface ChartReadout {
   /** The plot's box, in the drawing's units. */
@@ -112,6 +138,8 @@ export interface ChartReadout {
   /** The stops inside the window, left to right. Empty on a chart that has no x axis
    * to step along. */
   readonly stops: readonly ChartReadoutStop[];
+  /** The marks a reader steps through where there is no stop to: in reading order. */
+  readonly marks: readonly ChartReadoutMark[];
   readonly series: readonly ChartReadoutSeries[];
   readonly legend: readonly ChartLegendBox[];
   /** The values are shares of what is shown. */
@@ -133,6 +161,114 @@ export interface ChartReadout {
    * writes one. */
   readonly handleWords: (index: number, value: number) => string;
 }
+
+/** The readout of a chart that is read by its marks, or by its legend alone. */
+export const stoplessReadout = (
+  held: Partial<Pick<ChartReadout, 'marks' | 'series' | 'legend' | 'shares'>>,
+): ChartReadout => ({
+  x0: 0.0,
+  y0: 0.0,
+  x1: 0.0,
+  y1: 0.0,
+  axis: 'category',
+  band: 0.0,
+  stops: [],
+  marks: [],
+  series: [],
+  legend: [],
+  shares: false,
+  planar: false,
+  window: undefined,
+  entries: () => [],
+  placeOf: () => undefined,
+  xAt: (place) => place,
+  yAt: (value) => value,
+  valueWords: String,
+  handleWords: (_, value) => String(value),
+  ...held,
+});
+
+// ── Marks ────────────────────────────────────────────────────────────────────
+
+/** How far from a mark a pointer still finds it, in the drawing's units. */
+const MARK_REACH = 8.0;
+
+/** How far a point is from a mark: 0 inside it. */
+const distanceTo = (x: number, y: number, mark: ChartReadoutMark): number => {
+  const away = (at: number, lo: number, hi: number): number => Math.max(0.0, lo - at, at - hi);
+  const { x0, x1, ribbon } = mark;
+  const across = away(x, x0, x1);
+  let [top, bottom] = [mark.y0, mark.y1];
+  if (ribbon !== undefined) {
+    top = ribbonAt(x0, ribbon.fromY, x1, ribbon.intoY, Math.max(x0, Math.min(x1, x)));
+    bottom = top + ribbon.thickness;
+  }
+  const down = away(y, top, bottom);
+  return Math.sqrt(across * across + down * down);
+};
+
+/** The mark at a point: the smallest of those it is inside, for a small mark stands on a
+ * larger one, else the nearest within {@link MARK_REACH}. */
+const markAt = (marks: readonly ChartReadoutMark[], x: number, y: number): number | undefined => {
+  let best: readonly [number, number, number] | undefined;
+  for (const [i, mark] of marks.entries()) {
+    const away = distanceTo(x, y, mark);
+    if (away > MARK_REACH) continue;
+    const size = (mark.x1 - mark.x0) * (mark.ribbon?.thickness ?? mark.y1 - mark.y0);
+    if (best === undefined || away < best[0] || (away === best[0] && size < best[1]))
+      best = [away, size, i];
+  }
+  return best?.[2];
+};
+
+/** What a key asks of a chart that is read mark by mark. */
+export type ChartMarkStep =
+  | { readonly kind: 'Read'; readonly mark: number }
+  | { readonly kind: 'Click' }
+  | { readonly kind: 'Dismiss' };
+
+/** The step a key takes along `count` marks: they have one order, so either pair of arrows
+ * walks it. */
+const markStep = (
+  count: number,
+  at: number | undefined,
+  key: string,
+): ChartMarkStep | undefined => {
+  if (count === 0) return undefined;
+  const read = (mark: number): ChartMarkStep => ({ kind: 'Read', mark });
+  const along = (by: number): ChartMarkStep =>
+    read(at === undefined ? (by > 0 ? 0 : count - 1) : Math.max(0, Math.min(count - 1, at + by)));
+  switch (key) {
+    case 'ArrowRight':
+    case 'ArrowDown':
+      return along(1);
+    case 'ArrowLeft':
+    case 'ArrowUp':
+      return along(-1);
+    case 'Home':
+      return read(0);
+    case 'End':
+      return read(count - 1);
+    case 'Enter':
+    case ' ':
+      return at === undefined ? undefined : { kind: 'Click' };
+    case 'Escape':
+      return at === undefined ? undefined : { kind: 'Dismiss' };
+    default:
+      return undefined;
+  }
+};
+
+/** A chart's kind in words, for one that has no title. */
+const kindWords = (spec: Pick<ChartLowerSpec, 'kind'>): string =>
+  summaryKindWords(spec.kind, false, []);
+
+/** What is said when the reader steps to a mark. */
+const markWords = (marks: readonly ChartReadoutMark[], at: number): string => {
+  const { title, lines } = marks[at]!;
+  const words = lines.map(([name, value]) => (name === '' ? value : `${name} ${value}`));
+  return `${title}: ${words.join(', ')}. ${at + 1} of ${marks.length}`;
+};
 
 // ── Windows ──────────────────────────────────────────────────────────────────
 
@@ -645,6 +781,10 @@ export const chartExploration = {
   entryWords,
   growSpan,
   keyStep,
+  kindWords,
+  markAt,
+  markStep,
+  markWords,
   navigated,
   navigatorKey,
   nearestEntry,

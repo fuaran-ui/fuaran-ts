@@ -11,6 +11,7 @@ import type { TemporalStep } from './temporalAxis.js';
 import {
   TEMPORAL_LADDER,
   extentOf,
+  dayText,
   temporalLabel,
   temporalTickCount,
   temporalTicks,
@@ -73,11 +74,14 @@ export const instantTimeText = (stepMs: number, ms: number): string => {
 };
 
 /** The day an instant falls on, as a daily tick writes it. */
-export const instantDayText = (ms: number): string =>
-  temporalLabel({ unit: 'Days', count: 1 }, dayOf(ms));
+export const instantDayText = (ms: number): string => dayText(dayOf(ms));
 
 /** An instant written alone, to the precision the axis is ticked at. */
 export const instantLabel = (step: InstantStep, ms: number): string =>
   typeof step === 'number'
     ? `${instantDayText(ms)} ${instantTimeText(step, ms)}`
     : temporalLabel(step, dayOf(ms));
+
+/** An instant to the minute, or finer where it is. */
+export const exactInstantText = (ms: number): string =>
+  instantLabel([60000, 1000].find((step) => ms % step === 0) ?? 1, ms);

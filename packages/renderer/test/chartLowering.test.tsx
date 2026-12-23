@@ -180,6 +180,9 @@ const BRIDGE_DISPOSITIONS: Record<keyof ChartSpec<never>, BridgeDisposition> = {
   viewportStateKey: 'not-a-lowering-input',
   brushStateKey: 'not-a-lowering-input',
   showNavigator: 'not-a-lowering-input',
+  // Phase 3130 — a box plot's outliers and a treemap's groups cross as declared.
+  outlierField: 'threaded',
+  groupField: 'threaded',
   // Phase 3129 — the values a reader drags cross as declared, a label unresolved as an
   // annotation's is, with the two keys above, which no handle may take.
   handles: 'threaded',
@@ -318,6 +321,12 @@ const fieldCases: ReadonlyArray<
     { kind: 'Scatter', xField: 'revenue', yFields: ['cost'], sizeField: 'revenue' },
     'revenue',
   ],
+  [
+    'outlierField',
+    { kind: 'BoxPlot', yFields: Array(5).fill('cost'), outlierField: 'revenue' },
+    'revenue',
+  ],
+  ['groupField', { kind: 'Treemap', yFields: ['cost'], groupField: 'quarter' }, 'quarter'],
   [
     'sortBy',
     { sortBy: { field: 'revenue', direction: 'desc' } },

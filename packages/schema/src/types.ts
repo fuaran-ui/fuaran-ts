@@ -249,14 +249,18 @@ export type ChartDataLabels = EnumCase<'ChartDataLabels'>;
  * Phase 3127 (D91) — how a value axis is scaled. `IncludeZero`, which is what an
  * absent member means, is linear from zero; `FitData` is linear over the data's own
  * range; `Log10` is logarithmic, and holds no value at or below zero; `SymLog` is
- * logarithmic either side of zero and linear within `linearThreshold` of it. The last
- * three are read where every mark on the axis is a line or a point.
+ * logarithmic either side of zero and linear within `linearThreshold` of it. Those
+ * three are read where every mark on the axis is a line, a point, a box or a span.
+ * `Temporal` and `Instant` (Phase 3130, D95) say that a `RangeBar`'s two ends are dates or
+ * timestamps, as `xScale` says it of an x column, and no other kind reads them.
  */
 export type ChartYScale =
   | { readonly kind: 'IncludeZero' }
   | { readonly kind: 'FitData' }
   | { readonly kind: 'Log10' }
-  | { readonly kind: 'SymLog'; readonly linearThreshold: number };
+  | { readonly kind: 'SymLog'; readonly linearThreshold: number }
+  | { readonly kind: 'Temporal' }
+  | { readonly kind: 'Instant' };
 
 /**
  * Phase 882 — what a chart's x axis MEANS: the scale its x column is read on.

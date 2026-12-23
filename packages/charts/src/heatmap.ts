@@ -25,14 +25,7 @@
 // last stop — plain IEEE arithmetic in a fixed order, so every host picks the
 // same stop and the same literal hex.
 
-import type {
-  ChartScale,
-  DrawStyle,
-  DrawingSpec,
-  Shape,
-  TextAnchor,
-  TextSource,
-} from '@fuaran-ui/schema';
+import type { ChartScale, DrawStyle, Shape, TextAnchor, TextSource } from '@fuaran-ui/schema';
 
 import {
   AXIS_LABEL_PADDING,
@@ -53,21 +46,20 @@ import {
   MARGIN_LEFT_MAX_SHARE,
   MARGIN_RIGHT,
   MARGIN_TOP,
-  SUBTITLE_BASELINE_Y,
   SUBTITLE_FONT_SIZE,
   TEXT_LINE_HEIGHT_FACTOR,
   TICK_FONT_SIZE,
+  TICK_LABEL_BASELINE_DY,
   TICK_LABEL_GAP,
   W,
   Y_AXIS_TITLE_DEGREES,
   Y_AXIS_TITLE_OFFSET_X,
   niceDomain,
   r2,
-  TITLE_BASELINE_Y,
-  TITLE_FONT_SIZE,
 } from './layout.js';
 import type { Lowered, Lowering } from './diagnostics.js';
-import { tooManyPoints } from './admission.js';
+import { MAX_POINTS, tooManyPoints } from './admission.js';
+import { boundText, onCanvas, titleBlock } from './canvas.js';
 import { plotUnitsOf, refused, truncatedCount } from './diagnostics.js';
 import { formatValue } from './numberFormat.js';
 import {
@@ -85,13 +77,19 @@ import {
   withheldTip,
 } from './shapes.js';
 import type { ChartLowerSpec, ChartRow } from './spec.js';
-import { WITHHELD_WORD, capitalise, isWithheldRow, presentValueOf, stringOf } from './spec.js';
 import {
-  SUMMARY_CLAUSE_SEPARATOR,
-  SUMMARY_MAX_CHARS,
+  WITHHELD_WORD,
+  capitalise,
+  factOf,
+  isWithheldRow,
+  presentValueOf,
+  stringOf,
+} from './spec.js';
+import {
   SUMMARY_MAX_NAME_CHARS,
   clampText,
   summaryKindWords,
+  summaryOf,
   withheldClause,
 } from './summary.js';
 import { textFitsBox, textLineHeight, textWidth, truncateToWidth } from './textMetrics.js';
@@ -125,11 +123,6 @@ export const RAMP_LABEL_INK = '#1a1a19';
 
 /** The geometric gap between neighbouring cells. */
 export const HEATMAP_CELL_GAP = 2.0;
-
-const TICK_LABEL_BASELINE_DY = 4.0;
-
-/** The reference host's Phase-790 point budget, applied to the cell grid. */
-const MAX_HEATMAP_CELLS = 10_000;
 
 // ─── The grid ─────────────────────────────────────────────────────────────────
 
@@ -188,8 +181,8 @@ export const heatmapGrid = (spec: ChartLowerSpec, rows: readonly ChartRow[]): He
     if (v === undefined) continue;
     cells.set(key, v);
     // Phase 3126 — the fact id of the row a present cell was read from, if it has one.
-    const fact = spec.factField === undefined ? '' : stringOf(r, spec.factField);
-    if (fact !== '') facts.set(key, fact);
+    const fact = factOf(spec.factField, r);
+    if (fact !== undefined) facts.set(key, fact);
   }
   return { rowField, valueField, xKeys, rowKeys, cells, withheld, facts };
 };
@@ -254,11 +247,11 @@ const heatmapScale = (scale: ChartScale | undefined, values: readonly number[]):
  * the budget + 1, then the cell grid), then the cell grid. */
 export const lowerHeatmap = (spec: ChartLowerSpec, rows: readonly ChartRow[]): Lowering => {
   const refusedAt = (observed: number): Lowering =>
-    refused(spec, tooManyPoints(observed, MAX_HEATMAP_CELLS));
-  if (rows.length > MAX_HEATMAP_CELLS) return refusedAt(MAX_HEATMAP_CELLS + 1);
+    refused(spec, tooManyPoints(observed, MAX_POINTS));
+  if (rows.length > MAX_POINTS) return refusedAt(MAX_POINTS + 1);
   const grid = heatmapGrid(spec, rows);
   const cellCount = grid.xKeys.length * grid.rowKeys.length;
-  return cellCount > MAX_HEATMAP_CELLS ? refusedAt(cellCount) : drawHeatmap(spec, grid);
+  return cellCount > MAX_POINTS ? refusedAt(cellCount) : drawHeatmap(spec, grid);
 };
 
 const drawHeatmap = (spec: ChartLowerSpec, grid: HeatmapGrid): Lowered => {
@@ -275,9 +268,6 @@ const drawHeatmap = (spec: ChartLowerSpec, grid: HeatmapGrid): Lowered => {
       : fallbackField === ''
         ? undefined
         : literal(capitalise(fallbackField));
-  const boundText = (fontSize: number, extent: number, t: TextSource): TextSource =>
-    t.kind === 'Literal' ? literal(truncateToWidth(fontSize, extent, t.value)) : t;
-
   const xTitle = axisTitleOf(spec.xTitle, spec.xField);
   const yTitle = axisTitleOf(spec.yTitle, grid.rowField);
   const n = grid.xKeys.length;
@@ -519,29 +509,7 @@ const drawHeatmap = (spec: ChartLowerSpec, grid: HeatmapGrid): Lowered => {
     }
   }
 
-  // ── Title + subtitle (the shipped Left alignment) ──
-  const titleShapes: Shape[] =
-    spec.title !== undefined
-      ? [
-          label(
-            r2(plotX0),
-            TITLE_BASELINE_Y,
-            spec.title,
-            textStyle(undefined, 'Start', TITLE_FONT_SIZE, 'Loud'),
-          ),
-        ]
-      : [];
-  const subtitleShapes: Shape[] =
-    spec.subtitle !== undefined
-      ? [
-          label(
-            r2(plotX0),
-            SUBTITLE_BASELINE_Y,
-            boundText(SUBTITLE_FONT_SIZE, plotW, spec.subtitle),
-            textStyle(LABEL_OPACITY, 'Start', SUBTITLE_FONT_SIZE, 'Normal'),
-          ),
-        ]
-      : [];
+  const { titleShapes, subtitleShapes } = titleBlock(spec.title, spec.subtitle, plotX0, plotX1);
 
   // ── The accessible summary ──
   const name = (s: string): string => clampText(SUMMARY_MAX_NAME_CHARS, s);
@@ -556,9 +524,8 @@ const drawHeatmap = (spec: ChartLowerSpec, grid: HeatmapGrid): Lowered => {
     ...withheldClause(grid.withheld.size),
   ];
 
-  const drawing: DrawingSpec = {
-    viewBox: { minX: 0.0, minY: 0.0, width: W, height: H },
-    shapes: [
+  return {
+    drawing: onCanvas(spec.title, summaryOf(clauses), [
       ...cells,
       ...cellLabels,
       ...rowLabelShapes,
@@ -567,16 +534,7 @@ const drawHeatmap = (spec: ChartLowerSpec, grid: HeatmapGrid): Lowered => {
       ...legend,
       ...titleShapes,
       ...subtitleShapes,
-    ],
-    style: {},
-    handles: [],
-    ...(spec.title !== undefined ? { title: spec.title } : {}),
-    description: literal(
-      clampText(SUMMARY_MAX_CHARS, clauses.join(SUMMARY_CLAUSE_SEPARATOR) + '.'),
-    ),
-  };
-  return {
-    drawing,
+    ]),
     readout: () => undefined,
     measure: () => ({
       xLabelDegrees: n === 0 ? undefined : 0.0,

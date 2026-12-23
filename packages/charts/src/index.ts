@@ -9,7 +9,8 @@
 //
 //  Lowered arms: Bar (grouped + stacked), Line, Area (overlaid + stacked),
 //  Scatter (linear numeric x, point marks), Pie and Donut (polar, cubic-approximated
-//  wedges), Histogram (rows that are bins already), Heatmap (a cell grid).
+//  wedges), Histogram (rows that are bins already), Heatmap (a cell grid), BoxPlot,
+//  RangeBar, Treemap and Sankey (`marks.ts`).
 //
 //  Deterministic (R2): a fixed pixel viewBox, a `{1,2,5}·10ⁿ` nice-tick rule, and
 //  round-half-up coordinate rounding to 2 dp, so the output depends only on the
@@ -65,9 +66,11 @@ export {
   type ChartKeyModifiers,
   type ChartKeyStep,
   type ChartLegendBox,
+  type ChartMarkStep,
   type ChartNavigatorPart,
   type ChartReadout,
   type ChartReadoutEntry,
+  type ChartReadoutMark,
   type ChartReadoutSeries,
   type ChartReadoutStop,
   type ChartStop,

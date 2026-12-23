@@ -3,8 +3,10 @@
 // One module of the package split along its section boundaries (Phase 2076); the
 // package entry (index.ts) re-exports the public surface unchanged.
 
+import type { ChartYScale } from '@fuaran-ui/schema';
 import { chartDrawsSeries } from '@fuaran-ui/schema';
 
+import { formatNum } from './layout.js';
 import { ELLIPSIS } from './textMetrics.js';
 import type { PlottedSeries } from './series.js';
 import type { ChartLowerSpec } from './spec.js';
@@ -26,7 +28,7 @@ import { WITHHELD_WORD } from './spec.js';
 
 /** The clause separator + terminator. Periods, not commas: a screen reader
  * pauses at a sentence boundary. */
-export const SUMMARY_CLAUSE_SEPARATOR = '. ';
+const SUMMARY_CLAUSE_SEPARATOR = '. ';
 
 /** At most this many series are NAMED before the summary folds the rest into a
  * count — a legibility bound, not a technical one. */
@@ -46,7 +48,7 @@ export const SUMMARY_MAX_ANNOTATIONS_NAMED = 4;
 export const SUMMARY_MAX_NAME_CHARS = 32;
 
 /** The whole summary's character cap. */
-export const SUMMARY_MAX_CHARS = 320;
+const SUMMARY_MAX_CHARS = 320;
 
 /** Truncate to at most `maxChars`, marking the cut with the ellipsis. The cut
  * never splits a UTF-16 surrogate pair — a boundary landing between a high and a
@@ -59,6 +61,15 @@ export const clampText = (maxChars: number, s: string): string => {
   return s.slice(0, cut) + ELLIPSIS;
 };
 
+/** The kinds that are not called by their name and "chart". */
+const OWN_WORDS: Partial<Record<ChartLowerSpec['kind'], string>> = {
+  Histogram: 'Histogram',
+  BoxPlot: 'Box plot',
+  RangeBar: 'Range bar chart',
+  Treemap: 'Treemap',
+  Sankey: 'Flow diagram',
+};
+
 /** The chart's kind in words. Stacking earns a word only on the marks whose
  * geometry it changes — the same rule the lowering itself applies.
  *
@@ -69,7 +80,8 @@ export const summaryKindWords = (
   normalized: boolean,
   plotted: readonly PlottedSeries[],
 ): string => {
-  if (kind === 'Histogram') return kind;
+  const own = OWN_WORDS[kind];
+  if (own !== undefined) return own;
   if (!chartDrawsSeries(kind)) return `${kind} chart`;
   const marks = (['Area', 'Bar', 'Line'] as const).flatMap((mark) => {
     const drawn = plotted.filter((s) => s.kind === mark);
@@ -83,8 +95,34 @@ export const summaryKindWords = (
     : `Combined ${marks.slice(0, -1).join(', ')} and ${marks[marks.length - 1]!} chart`;
 };
 
+/** What a summary says of an axis scaled any other way than from zero (Phase 3127, D91). An
+ * axis of dates says so in every value read off it. */
+export const scaleClauses = (axis: string, scale: ChartYScale | undefined): string[] => {
+  switch (scale?.kind) {
+    case 'FitData':
+      return [`${axis} does not start at zero`];
+    case 'Log10':
+      return [`${axis} is logarithmic`];
+    case 'SymLog':
+      return [
+        `${axis} is symmetric logarithmic, linear within ${formatNum(scale.linearThreshold)} of zero`,
+      ];
+    default:
+      return [];
+  }
+};
+
+/** A summary: its clauses in order, bounded. */
+export const summaryOf = (clauses: readonly string[]): string =>
+  clampText(SUMMARY_MAX_CHARS, `${clauses.join(SUMMARY_CLAUSE_SEPARATOR)}.`);
+
 /** Phase 2809 (D38) — the summary clause that counts `k` withheld values: none
  * when nothing is withheld, so a chart with no withheld value gains no clause.
  * Phase 2810 — shared by the series arms and the Heatmap arm (one value a cell). */
 export const withheldClause = (k: number): string[] =>
   k === 0 ? [] : k === 1 ? [`1 value ${WITHHELD_WORD}`] : [`${k} values ${WITHHELD_WORD}`];
+
+/** As {@link withheldClause}, for a chart that draws no withheld flow at all (Phase 3130,
+ * D95). */
+export const withheldFlowsClause = (k: number): string[] =>
+  k === 0 ? [] : [`${k} ${k === 1 ? 'flow' : 'flows'} ${WITHHELD_WORD}`];

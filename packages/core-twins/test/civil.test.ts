@@ -3,7 +3,12 @@
 //  independent oracle, and against the one copy that cannot import it.
 // ============================================================================
 
-import { epochSecondsOfInstant, isoDayNumber } from '@fuaran-ui/schema';
+import {
+  DecimalCell,
+  chartCellNumber,
+  epochSecondsOfInstant,
+  isoDayNumber,
+} from '@fuaran-ui/schema';
 import type { Cell, Table } from '@fuaran-ui/schema';
 import { describe, expect, it } from 'vitest';
 
@@ -16,6 +21,7 @@ import {
 } from '../src/civil.js';
 import { cellAt } from '../src/column.js';
 import { evalPipeline } from '../src/dataframe.js';
+import { decimalToFloat } from '../src/decimalText.js';
 import { col } from './tables.js';
 
 /** Days since the epoch by the host's own date type — an INDEPENDENT oracle for
@@ -200,6 +206,16 @@ describe('civil — the schema package reads a day as this module does (Phase 31
     (text) => {
       const day = parseIsoDay(text);
       expect(isoDayNumber(text)).toBe(day && daysFromCivil(day.year, day.month, day.day));
+    },
+  );
+});
+
+describe("decimal text — schema's reading of a chart cell cannot drift from decimalToFloat", () => {
+  // The same bound as the calendar's: schema cannot import this package.
+  it.each(['0', '-0', '-0.00', '007.50', '-12.25', '0.1', '9'.repeat(400), '1e3', '+1', '.5', ''])(
+    '%s',
+    (text) => {
+      expect(chartCellNumber({ v: new DecimalCell(text) }, 'v')).toBe(decimalToFloat(text));
     },
   );
 });

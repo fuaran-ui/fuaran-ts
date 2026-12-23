@@ -1636,13 +1636,19 @@ const decodeChartYScale = (w: Walk, path: string, j: JsonAst): R<ChartYScale> =>
     case 'IncludeZero':
     case 'FitData':
     case 'Log10':
+    case 'Temporal':
+    case 'Instant':
       return ok({ kind: disc.value });
     case 'SymLog': {
       const threshold = reqField(w, path, fo.value, 'linearThreshold', 'JSON number', requireFloat);
       return threshold.ok ? ok({ kind: 'SymLog', linearThreshold: threshold.value }) : threshold;
     }
     default:
-      return unknownDuCase(path, disc.value, 'IncludeZero, FitData, Log10, SymLog');
+      return unknownDuCase(
+        path,
+        disc.value,
+        'IncludeZero, FitData, Log10, SymLog, Temporal, Instant',
+      );
   }
 };
 

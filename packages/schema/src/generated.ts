@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = '3dc5833179bc675b993aa1b6aaa3a40ed0963fb5a5548f40f4156be90aa5b53b';
+export const IDL_SHA256 = '49342820a694a567f77eefd79d12938859478005ecbfb58d2c853e91dddb841c';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -503,7 +503,20 @@ export const ENUM_CASES = {
   CaptureSource: ['Camera', 'Microphone'],
   ChannelDirection: ['OutOnly', 'TwoWay'],
   ChartDataLabels: ['Off', 'Ends'],
-  ChartKind: ['Line', 'Bar', 'Area', 'Pie', 'Scatter', 'Heatmap', 'Donut', 'Histogram'],
+  ChartKind: [
+    'Line',
+    'Bar',
+    'Area',
+    'Pie',
+    'Scatter',
+    'Heatmap',
+    'Donut',
+    'Histogram',
+    'BoxPlot',
+    'RangeBar',
+    'Treemap',
+    'Sankey',
+  ],
   ChartLegendPosition: ['Top', 'Right', 'Bottom', 'None', 'EndsWithSeries'],
   ChartSeriesAxis: ['Primary', 'Secondary'],
   ChartSeriesKind: ['Bar', 'Line', 'Area'],
@@ -813,6 +826,8 @@ export const KIND_FIELDS = {
       type: T_list_record_ChartHandle,
       dflt: { $type: 'list', items: [] },
     },
+    { name: 'outlierField', opt: 'optional', type: T_str },
+    { name: 'groupField', opt: 'optional', type: T_str },
     { name: 'onPointClick', opt: 'optional', type: T_fn },
   ],
   CodeBlock: [
@@ -1897,6 +1912,8 @@ export const UNION_CASES = {
     FitData: [],
     Log10: [],
     SymLog: [{ name: 'linearThreshold', opt: 'required', type: T_float }],
+    Temporal: [],
+    Instant: [],
   },
   ColumnWidth: {
     Auto: [],

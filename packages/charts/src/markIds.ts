@@ -5,12 +5,13 @@
 // format is the lowering's own (`withMark`, `placeInPanel`), and a second
 // statement of it elsewhere would be free to drift.
 
-import { chartTimePlace } from '@fuaran-ui/schema';
+import { chartDrawsMarks, chartTimePlace } from '@fuaran-ui/schema';
 
 import { heatmapCellKey } from './heatmap.js';
 import { formatNum } from './layout.js';
+import { markOf } from './marks.js';
 import type { ChartLowerSpec, ChartRow } from './spec.js';
-import { facetApplies, isTimeScale, presentValueOf, stringOf } from './spec.js';
+import { facetApplies, isTimeScale, isWithheldRow, presentValueOf, stringOf } from './spec.js';
 
 /** The x key a row contributes to its mark's id, in the form its kind stamps. */
 export const unfacetedMarkKeyOf = (spec: ChartLowerSpec): ((row: ChartRow) => string) => {
@@ -37,6 +38,36 @@ const markKeyOf = (spec: ChartLowerSpec): ((row: ChartRow) => string) => {
   return facet === undefined ? unfaceted : (row) => `${stringOf(row, facet)}|${unfaceted(row)}`;
 };
 
+/** The identities a row's marks carry, in the kinds whose marks are not one a row (Phase
+ * 3130, D95). */
+const marksOfRow = (spec: ChartLowerSpec, row: ChartRow): readonly string[] => {
+  const text = (field: string): string => stringOf(row, field);
+  const name = text(spec.xField);
+  const withheld = isWithheldRow(spec.withheldField, row);
+  const [first, second, third] = spec.yFields as readonly [string, string, string];
+  switch (spec.kind) {
+    case 'BoxPlot': {
+      const outlier = spec.outlierField;
+      return [
+        ...(withheld || spec.yFields.every((f) => presentValueOf(row, f) !== undefined)
+          ? [markOf(third, name)]
+          : []),
+        ...(outlier !== undefined && presentValueOf(row, outlier) !== undefined
+          ? [markOf(outlier, name, text(outlier))]
+          : []),
+      ];
+    }
+    case 'RangeBar':
+      return [withheld ? markOf(first, name) : markOf(first, name, text(first), text(second))];
+    case 'Treemap':
+      return [
+        markOf(first, ...(spec.groupField === undefined ? [] : [text(spec.groupField)]), name),
+      ];
+    default:
+      return [markOf(second, name, text(first))];
+  }
+};
+
 /**
  * The row a mark was drawn from, by the id it carries (`data-fuaran-mark`):
  * the first whose key is the id's after its first `|`, as a category key may
@@ -48,6 +79,7 @@ export const rowOfMarkId = (
   rows: readonly ChartRow[],
   markId: string,
 ): ChartRow | undefined => {
+  if (chartDrawsMarks(spec.kind)) return rows.find((r) => marksOfRow(spec, r).includes(markId));
   const cut = markId.indexOf('|');
   if (cut < 0) return undefined;
   const key = markId.slice(cut + 1);

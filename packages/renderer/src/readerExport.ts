@@ -25,6 +25,7 @@
 
 import type { ChartLowerSpec, ChartRow, ChartTable } from '@fuaran-ui/charts';
 import type { CellValue, ColumnErased } from '@fuaran-ui/schema';
+import { chartMarkNames } from '@fuaran-ui/schema';
 
 import { renderCellValue } from './bindings.js';
 import { projectRowFieldValue } from './rowCells.js';
@@ -202,10 +203,10 @@ export const chartRecords = (
     }
     return [columns, records];
   }
-  // The x, bin-end, facet and path-order cells say WHERE a row was drawn, which a
-  // withheld row still is; every other column is a value.
+  // The x, bin-end, facet and path-order cells, and the names a mark goes by, say WHERE a
+  // row was drawn, which a withheld row still is; every other column is a value.
   const positional = new Set(
-    [spec.xField, spec.binEndField, spec.facetField, spec.pathField].filter(
+    [...chartMarkNames(spec), spec.binEndField, spec.facetField, spec.pathField].filter(
       (f): f is string => f !== undefined,
     ),
   );

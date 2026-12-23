@@ -21,6 +21,7 @@ import type {
 } from '@fuaran-ui/schema';
 
 import type { Refusal } from './admission.js';
+import { onCanvas } from './canvas.js';
 import type { ChartReadout } from './exploration.js';
 import {
   H,
@@ -104,6 +105,9 @@ export interface ChartRefusal {
     | 'negative-shares'
     | 'non-positive-on-log'
     | 'not-an-instant'
+    | 'mark-shape'
+    | 'too-many-flows'
+    | 'too-many-flow-nodes'
     | `bin-${ChartBinProblem}`;
   readonly limit: number;
   readonly observed: number;
@@ -179,16 +183,28 @@ export const refusalShapes = (title: TextSource | undefined, words: string): Sha
 /** The drawing a refused lowering produces: the canvas, the refusal in words, and the
  * same words as the accessible description — the reference host's refusal drawing. */
 export const refused = (spec: ChartLowerSpec, { refusal, words }: Refusal): Lowering => ({
-  drawing: {
-    viewBox: { minX: 0.0, minY: 0.0, width: W, height: H },
-    shapes: refusalShapes(spec.title, words),
-    style: {},
-    handles: [],
-    ...(spec.title !== undefined ? { title: spec.title } : {}),
-    description: literal(words),
-  },
+  drawing: onCanvas(spec.title, words, refusalShapes(spec.title, words)),
   refusal,
 });
+
+/** A picture with no label, no legend and no plot: what an arm that measures its own adds
+ * to. */
+export const UNMEASURED: LayoutMeasures = {
+  xLabelDegrees: undefined,
+  xLabelStride: 0,
+  truncatedCategoryLabels: 0,
+  truncatedTickLabels: 0,
+  truncatedLegendLabels: 0,
+  suppressedDataLabels: 0,
+  suppressedAnnotationLabels: 0,
+  legendPlacement: 'None',
+  legendBandOverflow: undefined,
+  hiddenLegendEntries: 0,
+  unplacedSeriesLabels: 0,
+  plotUnits: 0.0,
+  scatterMarks: 0,
+  scatterCells: 0,
+};
 
 // ─── The measures ─────────────────────────────────────────────────────────────
 
@@ -257,10 +273,7 @@ export const sharedMeasures = (
 ): LayoutMeasures => {
   const { legendEntries, legendTexts, legendPos, bandOverflow } = legendBox;
   return {
-    xLabelDegrees: undefined,
-    xLabelStride: 0,
-    truncatedCategoryLabels: 0,
-    truncatedTickLabels: 0,
+    ...UNMEASURED,
     truncatedLegendLabels: truncatedCount(
       legendEntries.map(([, t]) => t),
       legendTexts,
@@ -277,10 +290,7 @@ export const sharedMeasures = (
               plot.PLOT_Y0 + LEGEND_ROW_PITCH_Y * j + LEGEND_SWATCH_SIZE > frm.canvas.height,
           ).length
         : 0,
-    unplacedSeriesLabels: 0,
     plotUnits: plotUnitsOf(plot.PLOT_W, plot.PLOT_H),
-    scatterMarks: 0,
-    scatterCells: 0,
   };
 };
 

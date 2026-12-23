@@ -562,3 +562,98 @@ describe('a chart before the page is live (Phase 3128)', () => {
     expect(container.querySelector('.fuaran-chart-plot')).toBeNull();
   });
 });
+
+// ─── Marks on no axis (Phase 3130, D95) ──────────────────────────────────────
+
+const FLOWS = [
+  { from: 'Visit', to: 'Basket', n: 40 },
+  { from: 'Visit', to: 'Leave', n: 60 },
+  { from: 'Basket', to: 'Order', n: 31 },
+  { from: 'Basket', to: 'Error', n: 977, hide: true },
+];
+const flows = (change: Partial<ChartSpec<string>> = {}): TreeNode<string> =>
+  chart('f', {
+    source: { kind: 'Static', value: FLOWS },
+    kind: 'Sankey',
+    xField: 'from',
+    yFields: ['to', 'n'],
+    xScale: 'Category',
+    markers: false,
+    withheldField: 'hide',
+    ...change,
+  });
+const edge = () => container.querySelector('.fuaran-chart-mark path')!.getAttribute('d');
+
+describe.each(SURFACES)('a chart read mark by mark on %s (Phase 3130)', (_, surface) => {
+  it('is one tab stop over the whole picture, whose marks are walked by either pair', () => {
+    show(surface, flows());
+    expect(all('[tabindex="0"]')).toEqual([plot()]);
+    expect(plot().getAttribute('aria-label')).toContain('Visits');
+    expect([plot().style.width, plot().style.height]).toEqual(['100%', '100%']);
+    expect(edge()).toBe('');
+    expect(key(plot(), 'ArrowRight').defaultPrevented).toBe(true);
+    expect(live()).toBe('Visit: out 100. 1 of 7');
+    expect(card()).toEqual(['Visit', 'out100']);
+    expect(edge()).toMatch(/^M[\d. ]+H[\d.]+V[\d.]+H[\d.]+Z$/);
+    key(plot(), 'ArrowDown');
+    expect(live()).toBe('Visit to Leave: n 60. 2 of 7');
+    // A flow's edge is its ribbon's own, not its box's.
+    expect(edge()).toMatch(/^M[\d. ]+C[\d. ]+L[\d. ]+C[\d. ]+Z$/);
+    key(plot(), 'End');
+    expect(live()).toContain('7 of 7');
+    key(plot(), 'ArrowUp');
+    expect(live()).toContain('6 of 7');
+    key(plot(), 'Home');
+    expect(live()).toContain('1 of 7');
+    expect(key(plot(), 'Escape').defaultPrevented).toBe(true);
+    expect([edge(), card()]).toEqual(['', undefined]);
+    // Nothing is left to put away, and a held key is the page's.
+    expect(key(plot(), 'Escape').defaultPrevented).toBe(false);
+    expect(key(plot(), 'ArrowRight', { ctrlKey: true }).defaultPrevented).toBe(false);
+  });
+
+  it('reads the mark under the pointer, and chooses it by a click or by Enter', () => {
+    show(
+      surface,
+      flows({ onPointClick: (row) => ({ kind: 'Dispatch', msg: (row as { to: string }).to }) }),
+    );
+    // The first column's one node stands at the left edge of the picture.
+    const [x, y] = [BOX.left + (BOX.width * 30) / 640, BOX.top + BOX.height / 2];
+    point(plot(), 'pointermove', x, y);
+    expect(card()?.[0]).toBe('Visit');
+    point(plot(), 'pointermove', BOX.left + BOX.width * 0.2, BOX.top + BOX.height * 0.3);
+    expect(card()?.[0]).toBe('Visit to Leave');
+    point(plot(), 'pointerdown', BOX.left + BOX.width * 0.2, BOX.top + BOX.height * 0.3);
+    point(plot(), 'pointerup', BOX.left + BOX.width * 0.2, BOX.top + BOX.height * 0.3);
+    expect(clicked).toEqual(['Leave']);
+    key(plot(), 'Enter');
+    expect(clicked).toEqual(['Leave', 'Leave']);
+    // A drag chooses nothing.
+    point(plot(), 'pointerdown', BOX.left + BOX.width * 0.2, BOX.top + BOX.height * 0.3);
+    point(plot(), 'pointerup', BOX.left + BOX.width * 0.4, BOX.top + BOX.height * 0.3);
+    expect(clicked).toHaveLength(2);
+    point(plot(), 'pointerout', 5, 5, { relatedTarget: document.body });
+    expect(card()).toBeUndefined();
+  });
+
+  it('says that something is withheld and nothing of what', () => {
+    show(surface, flows());
+    for (let k = 0; k < 7; k++) {
+      key(plot(), 'ArrowRight');
+      expect(live()).not.toContain('Error');
+    }
+    // The table names the flow, and says its value is withheld.
+    expect(container.innerHTML).toContain('1 flow withheld');
+    expect(container.innerHTML).not.toContain('977');
+  });
+
+  it('calls a chart with no title by its kind', () => {
+    const tree = flows();
+    if (tree.kind.kind === 'Visualisation' && tree.kind.visualisation.kind === 'Chart')
+      delete (tree.kind.visualisation.spec as { title?: unknown }).title;
+    show(surface, tree);
+    expect(plot().getAttribute('aria-label')).toBe(
+      'Flow diagram. Use the arrow keys to read its values.',
+    );
+  });
+});

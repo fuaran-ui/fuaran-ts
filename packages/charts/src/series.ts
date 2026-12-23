@@ -59,7 +59,9 @@ export interface PlottedSeries {
  * The chart with Phase 3127's members (D91) kept only where they are drawn, and
  * otherwise as if they had not been stated: a scale nothing on the axis can be read on
  * (FUARAN212), a curve, markers or names at the ends where no mark is a line
- * (FUARAN172), and a hole or a centre that is not one (FUARAN214).
+ * (FUARAN172), and a hole or a centre that is not one (FUARAN214). A `RangeBar`'s axis
+ * fits its spans where it states no scale (Phase 3130, D95), and is the one axis of values
+ * that may be of dates.
  */
 const appliedMembers = (spec: ChartLowerSpec): ChartLowerSpec => {
   const {
@@ -74,15 +76,17 @@ const appliedMembers = (spec: ChartLowerSpec): ChartLowerSpec => {
     binEndField,
     ...kept
   } = spec;
+  const spans = spec.kind === 'RangeBar';
   const scale = (declared: ChartYScale | undefined, secondary: boolean): ChartYScale | undefined =>
     declared === undefined ||
     declared.kind === 'IncludeZero' ||
+    ((declared.kind === 'Temporal' || declared.kind === 'Instant') && (!spans || secondary)) ||
     (declared.kind === 'SymLog' &&
       !(declared.linearThreshold > 0.0 && Number.isFinite(declared.linearThreshold))) ||
     chartZeroBased(spec, secondary) !== undefined
       ? undefined
       : declared;
-  const left = scale(yScale, false);
+  const left = scale(yScale ?? (spans ? { kind: 'FitData' } : undefined), false);
   const right = scale(y2Scale, true);
   const lines = chartDrawsLines(spec);
   const ends = chartOnlyLines(spec) && spec.facetField === undefined;

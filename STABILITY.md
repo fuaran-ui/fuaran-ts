@@ -3715,3 +3715,25 @@ Before this repo flips public (public GitHub repository, published-to-npm packag
   `heldInRows`.
 - **`@fuaran-ui/renderer-server` rides its untagged slot**: a chart is drawn with the values the sources' state holds
   under its handles' keys. The markup names no key and says nothing of a slider.
+
+### Unreleased — box plots, range bars, treemaps and flow diagrams (Phase 3130, D95)
+
+- **`@fuaran-ui/schema` rides the untagged `0.32.0`**: `ChartKind` gains `BoxPlot`, `RangeBar`, `Treemap` and `Sankey`,
+  and `ChartYScale` `Temporal` and `Instant`, so an exhaustive `switch` over either gains arms. `ChartSpec` gains the
+  optional `outlierField` and `groupField`. The package also exports what the four kinds read of a row (`chartMarkRows`,
+  `chartMarkNames`, `chartMarkValues`) and what is wrong with their columns (`chartMarkFieldProblem`).
+- **`@fuaran-ui/ops` rides the untagged `0.35.3`**: the codec reads and writes all of them. An earlier version refuses a
+  document that uses one, by the token's name.
+- **`@fuaran-ui/ui` rides the untagged `0.30.3`**: `fuaran.chart` takes `outlierField`, `groupField` and `orientation`.
+  `preEmitValidate` gains `CHART_MARK_SHAPE` (`FUARAN218`): columns or static rows none of the four could draw.
+- **`@fuaran-ui/charts` rides the untagged `0.18.1`**: the four are drawn as the reference host draws them.
+  `ChartReadout` gains **the required `marks`**, and `chartExploration` the steps through them; `ChartRefusal`'s codes
+  gain `mark-shape`, `too-many-flows` and `too-many-flow-nodes`. **Two things change for other charts.** A bar on a
+  `Temporal` or `Instant` x axis stands inside its plot, where the first and the last were drawn half outside, so every
+  mark on that axis moves toward the middle by up to half a bar's slot. And `tableModel` answers for a chart refused for
+  what its rows hold (a zero on a logarithmic axis, a bin out of order, too many cells); only too many rows or too many
+  series now leave a chart without a table.
+- **`@fuaran-ui/renderer` rides the untagged `0.33.1`**: the picture of any of the four is one tab stop whose marks are
+  read by the arrow keys, by pointer or by touch, on an `<svg>` and a canvas alike. The stylesheet gains
+  `fuaran-chart-mark`.
+- **`@fuaran-ui/renderer-server` rides its untagged slot**: it serves the four, with their tables.

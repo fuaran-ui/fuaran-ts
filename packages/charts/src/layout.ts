@@ -5,6 +5,7 @@
 // One module of the package split along its section boundaries (Phase 2076); the
 // package entry (index.ts) re-exports the public surface unchanged.
 
+export { chartNumberText as formatNum } from '@fuaran-ui/schema';
 import type { ChartLegendPosition } from '@fuaran-ui/schema';
 import { decadeOf, pow10 } from '@fuaran-ui/schema';
 
@@ -29,6 +30,9 @@ export const MARGIN_BOTTOM_MAX_SHARE = 0.35;
  * also absorbs the few percent by which a real font differs from the table. */
 export const AXIS_LABEL_PADDING = 6.0;
 
+/** From the middle of a line of tick labels to its baseline. */
+export const TICK_LABEL_BASELINE_DY = 4.0;
+
 // The plot rectangle is NOT a module constant since Phase 879: it depends on
 // the text the chart is going to print, so it is computed per lowering.
 
@@ -52,6 +56,20 @@ const PALETTE = [
 ] as const;
 
 export const colourFor = (i: number): string => PALETTE[i % PALETTE.length]!;
+
+/** The ink words are written in on a mark of `fill`, a `#rrggbb` literal (Phase 3130,
+ * D95): black or white, whichever stands out more. One of the two always clears WCAG's
+ * 4.5:1. The luminance is a cubic within a hundredth of sRGB's own curve, so that every
+ * host reaches the same answer by adding and multiplying. */
+export const inkOn = (fill: string): string => {
+  const linear = (at: number): number => {
+    const c = parseInt(fill.slice(at, at + 2), 16) / 255.0;
+    return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878);
+  };
+  const level = 0.2126 * linear(1) + 0.7152 * linear(3) + 0.0722 * linear(5) + 0.05;
+  // Black's own level is 0.05 and white's 1.05.
+  return level * level < 1.05 * 0.05 ? '#ffffff' : '#000000';
+};
 
 // ─── Surface-relative ink (theme-aware chart lowering, S4 / D8) ───────────────
 export const INK = 'currentColor';
@@ -294,16 +312,4 @@ export const niceDomain = (lo: number, hi: number): Domain => {
   const count = Math.round((niceHi - niceLo) / step);
   const ticks = Array.from({ length: count + 1 }, (_, i) => (first + i) * step);
   return { niceLo, niceHi, step, ticks };
-};
-
-/**
- * Canonical number form for a label/measure — whole values drop the decimal.
- * Mirrors the F# `DrawingSvg.formatNum`: a whole value renders as a plain integer,
- * else the shortest round-trip layout (JS `Number.toString`, the David-Gay family
- * shared with .NET "R" / CPython repr).
- */
-export const formatNum = (n: number): string => {
-  if (Number.isNaN(n) || !Number.isFinite(n)) return '0';
-  if (n === Math.floor(n) && Math.abs(n) < 1e15) return String(Math.trunc(n));
-  return String(n);
 };

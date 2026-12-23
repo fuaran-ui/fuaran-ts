@@ -19,6 +19,7 @@ import { describe, expect, it } from 'vitest';
 import {
   lower,
   lowerNode,
+  stage,
   tableModel,
   tryLowerWithDiagnostics,
   TABLE_ROW_LIMIT,
@@ -36,6 +37,8 @@ import type {
   TextSource,
 } from '@fuaran-ui/schema';
 
+import { WHOLE_VIEW } from '../src/exploration.js';
+import { rowOfMarkId } from '../src/markIds.js';
 import { derivedSeriesFields, seriesFieldsOf } from '../src/spec.js';
 
 import { wireCorpusRoot } from '../../../dev-scripts/corpus-root.mjs';
@@ -795,12 +798,14 @@ describe('chart lowering — layout members (Phase 2843)', () => {
 
 // Phase 3126 — the series stated one by one (`chart-lowering/series/`, WIRE_FORMAT
 // §3.6.47, D90) — and Phase 3127's analytical forms (`forms/`, §3.6.48, D91). An input
-// is a whole Chart node in canonical JSON beside its rows, so the codec that reads it is
-// the host's own and no member can go unread here; each case has its drawing, its layout
+// — and Phase 3130's boxes, spans, tiles and flows (`marks/`, §3.6.51, D95). An input is a
+// whole Chart node in canonical JSON beside its rows, so the codec that reads it is the
+// host's own and no member can go unread here; each case has its drawing, its layout
 // diagnostics and its data table.
 describe.each([
   ['series', 26],
   ['forms', 99],
+  ['marks', 62],
 ])('chart lowering — whole Chart nodes in %s/', (family, atLeast) => {
   const dir = join(CHART_LOWERING_DIR, family);
   const names = existsSync(dir)
@@ -847,6 +852,35 @@ describe.each([
   it.each(names)('%s — the table is byte-identical to the golden', (name) => {
     const { spec, rows } = read(name);
     expect(tableJson(tableModel(spec, rows))).toBe(golden(name, 'table'));
+  });
+
+  if (family !== 'marks') return;
+
+  it.each(names)('%s — the marks a client steps through are the golden', (name) => {
+    const { spec, rows } = read(name);
+    const marks = stage(spec, rows)
+      .readout(undefined, WHOLE_VIEW)
+      ?.marks.map((mark) => ({
+        box: [mark.x0, mark.y0, mark.x1, mark.y1],
+        lines: mark.lines,
+        mark: mark.markId,
+        ...(mark.ribbon === undefined
+          ? {}
+          : { ribbon: [mark.ribbon.fromY, mark.ribbon.intoY, mark.ribbon.thickness] }),
+        state: mark.state,
+        title: mark.title,
+      }));
+    expect(JSON.stringify(marks ?? null)).toBe(golden(name, 'marks'));
+  });
+
+  it.each(names)('%s — every mark a client reads is drawn, and finds its row', (name) => {
+    const { spec, rows } = read(name);
+    const drawing = golden(name, 'expected');
+    for (const { markId } of stage(spec, rows).readout(undefined, WHOLE_VIEW)?.marks ?? []) {
+      expect(drawing).toContain(`"markId":${JSON.stringify(markId)}`);
+      const node = spec.kind === 'Sankey' && markId.startsWith(`${spec.xField}|`);
+      if (!node) expect(rowOfMarkId(spec, rows, markId)).toBeDefined();
+    }
   });
 });
 

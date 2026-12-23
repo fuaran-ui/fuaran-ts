@@ -27,7 +27,7 @@ import { sanitizePaintValue } from './sanitize.js';
 
 /** Canonical SVG number form — matches the F# `DrawingSvg.formatNum` (whole →
  * no decimal; else the shortest round-trip). JS `String` already drops `.0`. */
-const formatNum = (n: number): string => (Number.isFinite(n) ? String(n) : '0');
+export const formatNum = (n: number): string => (Number.isFinite(n) ? String(n) : '0');
 
 /** XML-escape text / attribute content (raw markup rides innerHTML). `&` first. */
 const escape = (s: string): string =>

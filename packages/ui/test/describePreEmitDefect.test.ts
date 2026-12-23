@@ -198,6 +198,7 @@ const samples: {
     detail: 'why',
   },
   CHART_HANDLE_INVALID: { code: 'CHART_HANDLE_INVALID', nodeId, problem: 'why' },
+  CHART_MARK_SHAPE: { code: 'CHART_MARK_SHAPE', nodeId, problem: 'why' },
 };
 
 describe('describePreEmitDefect', () => {
