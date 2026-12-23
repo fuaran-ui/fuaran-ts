@@ -1,14 +1,15 @@
 // ============================================================================
-//  The three evaluator faults fuaran-core#623 corrected in the reference, held
-//  to the reference's own answers (fuaran#3232).
+//  The evaluator faults fuaran-core#623 corrected in the reference, held to the
+//  reference's own answers (fuaran#3232, fuaran#3233).
 //
 //  This host does not yet run the authored `laws/dataframeParity` family as a
 //  whole (the conformance package's capability manifest names it pending). The
-//  three vectors below carry the corrected behaviour this host's evaluator now
+//  vectors below carry the corrected behaviour this host's evaluator now
 //  shares with the reference — `round` reads the fraction exactly, a rolling
 //  mean whose window total left the float range is summed again at a quarter,
-//  and `abs` of the least int32 is refused — so they are run here by id, from
-//  the corpus copy, and compared byte for byte (a refusal as a refusal).
+//  `abs` of the least int32 is refused, and `stddev` over very small values is
+//  computed at a power of two — so they are run here by id, from the corpus
+//  copy, and compared byte for byte (a refusal as a refusal).
 // ============================================================================
 
 import { readFileSync } from 'node:fs';
@@ -45,6 +46,7 @@ const RUN = [
   'apply-round-fraction-exact',
   'window-rollingmean-past-range',
   'apply-abs-least-int32',
+  'stddev-small-values',
 ];
 
 describe('dataframeParity — the fuaran-core#623 corrections', () => {

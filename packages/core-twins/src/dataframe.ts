@@ -1478,8 +1478,70 @@ const presentNums = (col: DataColumn, rows: ArrayLike<number>): number[] => {
   return nums;
 };
 
-/** `mean` / `stddev` (population) / `median` over numbers already read as floats. */
-const floatAgg = (fn: 'mean' | 'stddev' | 'median', nums: readonly number[]): Cell => {
+/** The smallest positive normal float, 2^-1022. A quantity below it has lost significand bits. */
+const MIN_NORMAL = 2 ** -1022;
+
+/**
+ * The power of two that brings the largest magnitude of finite values into (1/2, 1]: halved while
+ * that magnitude is above one, doubled while it is at most a half, up to 2^1000 (past which every
+ * square is normal). One where every value is zero.
+ */
+const powerOfTwoScale = (nums: readonly number[]): number => {
+  const maxAbs = nums.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+  let scale = 1;
+  while (maxAbs * scale > 1) scale *= 0.5;
+  while (maxAbs > 0 && maxAbs * scale <= 0.5 && scale < 2 ** 1000) scale *= 2;
+  return scale;
+};
+
+/** The mean squared deviation of the values times `scale`, by the plain formula. */
+const meanSquareDeviation = (nums: readonly number[], scale: number): number => {
+  const mean = nums.reduce((a, x) => a + x * scale, 0) / nums.length;
+  const squares = nums.reduce((a, x) => a + (x * scale - mean) * (x * scale - mean), 0);
+  return squares / nums.length;
+};
+
+/**
+ * The standard deviation by Welford's recurrence over the scaled values, where no intermediate can
+ * leave the float range.
+ */
+const recurrenceStdDev = (nums: readonly number[]): number => {
+  const scale = powerOfTwoScale(nums);
+  let mean = 0;
+  let m2 = 0;
+  nums.forEach((x, i) => {
+    const y = x * scale;
+    const d = y - mean;
+    mean += d / (i + 1);
+    m2 += d * (y - mean);
+  });
+  return Math.sqrt(m2 / nums.length) / scale;
+};
+
+/**
+ * The POPULATION standard deviation, as the reference computes it (fuaran-core#623): the plain
+ * formula; over finite values, the same formula at a power of two where the mean squared deviation
+ * fell below the normal range, and the scaled recurrence where the plain formula overflowed. A
+ * deviation that is itself past the float range is refused.
+ */
+const floatStdDev = (nums: readonly number[]): DR<Cell> => {
+  if (nums.length === 0) return dok(NULL);
+  const meanSquare = meanSquareDeviation(nums, 1);
+  const plain = Math.sqrt(meanSquare);
+  if (!nums.every(Number.isFinite) || (Number.isFinite(plain) && meanSquare >= MIN_NORMAL))
+    return dok({ kind: 'Float', value: plain });
+  if (Number.isFinite(plain)) {
+    const scale = powerOfTwoScale(nums);
+    return dok({ kind: 'Float', value: Math.sqrt(meanSquareDeviation(nums, scale)) / scale });
+  }
+  const scaled = recurrenceStdDev(nums);
+  return Number.isFinite(scaled)
+    ? dok({ kind: 'Float', value: scaled })
+    : derr({ kind: 'AggError', detail: 'stddev overflowed the float range' });
+};
+
+/** `mean` / `median` over numbers already read as floats. */
+const floatAgg = (fn: 'mean' | 'median', nums: readonly number[]): Cell => {
   if (nums.length === 0) return NULL;
   const n = nums.length;
   if (fn === 'median') {
@@ -1490,10 +1552,7 @@ const floatAgg = (fn: 'mean' | 'stddev' | 'median', nums: readonly number[]): Ce
       value: n % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2,
     };
   }
-  const mean = nums.reduce((a, x) => a + x, 0) / n;
-  if (fn === 'mean') return { kind: 'Float', value: mean };
-  const variance = nums.reduce((a, x) => a + (x - mean) * (x - mean), 0) / n;
-  return { kind: 'Float', value: Math.sqrt(variance) };
+  return { kind: 'Float', value: nums.reduce((a, x) => a + x, 0) / n };
 };
 
 /**
@@ -1563,7 +1622,7 @@ const aggDecimal = (fn: AggFn, cells: readonly Cell[]): DR<Cell> => {
           });
         nums.push(f);
       }
-      return dok(floatAgg(fn, nums));
+      return fn === 'stddev' ? floatStdDev(nums) : dok(floatAgg(fn, nums));
     }
   }
 };
@@ -1618,8 +1677,9 @@ const aggregateRows = (
         col.data.kind === 'Ints' ? { kind: 'Int', value: total } : { kind: 'Float', value: total },
       );
     }
-    case 'mean':
     case 'stddev':
+      return floatStdDev(presentNums(col, rows));
+    case 'mean':
     case 'median':
       return dok(floatAgg(fn, presentNums(col, rows)));
     case 'countDistinct':

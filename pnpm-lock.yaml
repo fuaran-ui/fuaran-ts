@@ -642,7 +642,7 @@ importers:
         specifier: ^0.32.0
         version: link:../../packages/schema
       '@fuaran-ui/ui':
-        specifier: ^0.30.3
+        specifier: ^0.30.4
         version: link:../../packages/ui
       react:
         specifier: ^19.0.0

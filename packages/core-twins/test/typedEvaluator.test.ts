@@ -159,3 +159,62 @@ describe('what a typed column needs ruled', () => {
     expect(aggregateCells('sum', 'int', [S('x')]).ok).toBe(false);
   });
 });
+
+describe('a standard deviation over very small and very large values', () => {
+  // The reference's figures (fuaran-core#623), on every path that computes one: a group, a pivot and
+  // a decimal column. No window function is a standard deviation; the rolling mean over the same
+  // small values is held beside them.
+  const D = (value: string): Cell => ({ kind: 'Decimal', value });
+  const table = (type: 'float' | 'decimal', cells: Cell[]): Table => ({
+    schema: [
+      { name: 'k', type: 'string' },
+      { name: 'y', type },
+    ],
+    columns: [
+      col('k', 'string', ['a', 'a', 'b', 'b', 'c', 'c'].slice(0, cells.length).map(S)),
+      col('y', type, cells),
+    ],
+  });
+  const floats = table('float', [1e-200, 3e-200, 2e-310, 6e-310, 1e200, -1e200].map(F));
+  const group: Transform = {
+    kind: 'groupBy',
+    keys: ['k'],
+    aggs: [{ name: 'sd', fn: 'stddev', of: 'y' }],
+  };
+
+  it('answers in a group', () => {
+    expect(cellsOf(run([group], floats), 'sd')).toEqual([F(1e-200), F(2e-310), F(1e200)]);
+  });
+
+  it('answers in a pivot', () => {
+    const t = run(
+      [{ kind: 'pivot', spec: { index: [], on: 'k', values: 'y', agg: 'stddev' } }],
+      floats,
+    );
+    expect(['a', 'b', 'c'].map((name) => cellsOf(t, name))).toEqual([
+      [F(1e-200)],
+      [F(2e-310)],
+      [F(1e200)],
+    ]);
+  });
+
+  it('answers over a decimal column', () => {
+    const zeros = '0.' + '0'.repeat(199);
+    const decimals = table('decimal', [D(zeros + '1'), D(zeros + '3')]);
+    expect(cellsOf(run([group], decimals), 'sd')).toEqual([F(1e-200)]);
+  });
+
+  it('a window of the same values answers its rolling mean', () => {
+    const t = run(
+      [
+        {
+          kind: 'window',
+          spec: { partitionBy: ['k'], orderBy: [], fn: 'rollingMean', of: 'y', as: 'm' },
+        },
+      ],
+      floats,
+    );
+    const means = cellsOf(t, 'm');
+    expect([means[1], means[3]]).toEqual([F(2e-200), F(4e-310)]);
+  });
+});

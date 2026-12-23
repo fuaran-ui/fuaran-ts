@@ -3603,6 +3603,15 @@ titles, the pie, and the accessible summary), composed in that order. The lowere
   own.
 - No golden of a chart that states no series moves.
 
+### Unreleased — `@fuaran-ui/ops` 0.35.4, `@fuaran-ui/charts` 0.18.2, `@fuaran-ui/op-stream` 0.12.7 and `@fuaran-ui/ui` 0.30.4 — the DataFrame twin's standard deviation answers very small and very large values as the reference does (Phase 3233)
+
+- **Patch fix: the bundled DataFrame twin.** Each of the four bundles the workspace-internal `core-twins`, whose `stddev` squared each deviation as it stood. No export, type or signature changes. What a caller sees, over finite values:
+  - **Very small values answer their true spread.** `stddev` of `1e-200` and `3e-200` answered `0`, because the squares fell below the float range; it answers `1e-200`.
+  - **Very large values answer a finite figure.** `stddev` of `1e200` and `-1e200` answered an infinity, because the squares left the float range; it answers `1e200`. A deviation that is itself past the range is refused as an `AggError`.
+  - Every column whose mean squared deviation is a normal float answers the bytes it did.
+- The `stddev-small-values` vector of the `dataframeParity` family is certified by id (`packages/ops/test/dataframeParityFaults.test.ts`); the family as a whole stays declared pending in the capability manifest, whose `hostVersion` moves to `0.35.4`.
+- Every range a sibling publishes against these four is a caret on the same minor, so no dependent advances with them. The `ts-starter` template's `@fuaran-ui/ui` pin moves to `^0.30.4`.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.
