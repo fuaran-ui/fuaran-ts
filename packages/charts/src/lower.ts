@@ -1097,6 +1097,10 @@ const categoryAxis = (
       ? resolveWindow(isContinuousX, placeOf, places, declaredWindow)
       : undefined;
 
+  /** Whether the window holds a row. */
+  const holds = (i: number): boolean =>
+    window === undefined || (places[i]![0] >= window[0] && places[i]![1] <= window[1]);
+
   /** §4l rule 3 on the X axis — A TEMPORAL ADDRESS ENTERS THE EXTENT, before the
    * ticks are chosen, on the same terms the row dates do. A launch marked a month
    * after the last datum is still drawn, and the axis says so; a recession band
@@ -1203,9 +1207,13 @@ const categoryAxis = (
     window,
     placeOf,
     places,
-    /** Whether the window holds a row. */
-    holds: (i: number): boolean =>
-      window === undefined || (places[i]![0] >= window[0] && places[i]![1] <= window[1]),
+    holds,
+    /** Phase 3130 (D95) — the rows whose bars stand on a time axis, whose slots the axis is
+     * inset for; 0 where it draws no bar. A facet grid's panels share one. */
+    barRows:
+      isTemporal && data.plotted.some((s) => s.kind === 'Bar')
+        ? places.filter((_, i) => holds(i)).length
+        : 0,
   };
 };
 export type CategoryAxis = ReturnType<typeof categoryAxis>;
@@ -1662,6 +1670,12 @@ const plotArea = (
         ? categories.filter((_, i) => xAxis.holds(i)).length
         : xAxis.window[1] - firstBand + 1;
   const bandW = held > 0 ? marksW / held : marksW;
+
+  // Phase 3130 (D95) — a bar on a time axis stands over its date, so the axis's first and
+  // last dates stand half a slot in from the plot's ends, as the first and last categories
+  // of a band axis do, and never more than a quarter of the way.
+  const inset = xAxis.barRows > 0 ? marksW * Math.min(0.25, 0.5 / xAxis.barRows) : 0.0;
+  const scaleW = marksW - 2.0 * inset;
   const centreX = (i: number): number => r2(PLOT_X0 + bandW * (i - firstBand + 0.5));
 
   /** The `i`th BAND BOUNDARY — `n` bands have `n+1` of them, boundary `0` on the
@@ -1702,14 +1716,15 @@ const plotArea = (
     if (xTicks.length < 2) return PLOT_W;
     let minGap = span;
     for (let i = 1; i < xTicks.length; i++) minGap = Math.min(minGap, xTicks[i]! - xTicks[i - 1]!);
-    return (marksW * minGap) / span;
+    return (scaleW * minGap) / span;
   })();
 
   /** The x-scale before rounding. Split out by Phase 882 so the bar arms can
    * derive an UNROUNDED slot origin from it: rounding a centre and then
    * subtracting half a width would round twice, and the band arms' goldens pin
    * the single-rounding form. */
-  const xScaleRaw = (v: number): number => PLOT_X0 + ((v - xNiceLo) / (xNiceHi - xNiceLo)) * marksW;
+  const xScaleRaw = (v: number): number =>
+    PLOT_X0 + inset + ((v - xNiceLo) / (xNiceHi - xNiceLo)) * scaleW;
 
   // Phase 3127 (D91) — times within a day take two rows: the times, and under the first
   // of each day the day's name, so no two midnights look alike. A time is never cut or
@@ -4200,6 +4215,7 @@ const lowerSeries = (
           xTicks: shared.xAxis.xTicks,
           xTickText: shared.xAxis.xTickText,
           xClock: shared.xAxis.xClock,
+          barRows: shared.xAxis.barRows,
         }
       : ownXAxis;
   const frm = frame(spec, data, vAxis, xAxis, canvas);
@@ -4757,7 +4773,20 @@ const lowerFaceted = (
   const legendBox = legendLayout(spec, data, frm, false);
   const plot = plotArea(spec, data, vAxis, xAxis, frm, legendBox);
   const titles = legendAndTitles(spec, frm, legendBox, plot);
-  const shared: SharedScales = { dataMin: data.dataMin, dataMax: data.dataMax, xAxis };
+  const shared: SharedScales = {
+    dataMin: data.dataMin,
+    dataMax: data.dataMax,
+    // One scale for every panel, so its ends leave room for the widest slot.
+    xAxis:
+      xAxis.barRows === 0
+        ? xAxis
+        : {
+            ...xAxis,
+            barRows: Math.min(
+              ...keys.map((key) => rows.filter((r) => stringOf(r, field) === key).length),
+            ),
+          },
+  };
 
   // The grid: the smallest square number of columns that holds the panels.
   let columns = 0;
