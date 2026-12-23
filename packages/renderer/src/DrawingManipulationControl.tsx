@@ -249,9 +249,7 @@ export function DrawingHandles(props: DrawingHandlesProps): ReactElement {
   const { viewBox: vb, readNum } = props;
   const span = Math.max(vb.width, vb.height);
 
-  const drawingPoint = (
-    ev: PointerEvent<SVGGElement>,
-  ): readonly [number, number] | undefined =>
+  const drawingPoint = (ev: PointerEvent<SVGGElement>): readonly [number, number] | undefined =>
     clientToViewBox(
       latest.current.viewBox,
       readOwnerSvgRect(ev.currentTarget),

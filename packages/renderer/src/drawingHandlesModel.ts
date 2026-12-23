@@ -330,9 +330,7 @@ export const moveHandleToViewBoxUpdates = (
     if (key === undefined) return [];
     const s = usable(scale);
     const next =
-      s === undefined
-        ? clamp(bounds[0], bounds[1], place)
-        : scaleValueAt(s, bounds, h.step, place);
+      s === undefined ? clamp(bounds[0], bounds[1], place) : scaleValueAt(s, bounds, h.step, place);
     return isFiniteNum(next) && next !== current ? [[key, next]] : [];
   };
   return [
