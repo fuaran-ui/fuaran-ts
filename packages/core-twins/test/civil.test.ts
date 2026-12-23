@@ -3,7 +3,7 @@
 //  independent oracle, and against the one copy that cannot import it.
 // ============================================================================
 
-import { epochSecondsOfInstant } from '@fuaran-ui/schema';
+import { epochSecondsOfInstant, isoDayNumber } from '@fuaran-ui/schema';
 import type { Cell, Table } from '@fuaran-ui/schema';
 import { describe, expect, it } from 'vitest';
 
@@ -13,7 +13,6 @@ import {
   daysInMonth,
   isLeapYear,
   parseIsoDay,
-  parseIsoInstant,
 } from '../src/civil.js';
 import { cellAt } from '../src/column.js';
 import { evalPipeline } from '../src/dataframe.js';
@@ -195,44 +194,12 @@ describe('civil — dateDiffDays keeps the reference spelling on unvalidated mon
   });
 });
 
-describe('civil — parseIsoInstant (Phase 3127)', () => {
-  const at = (iso: string): number => new Date(iso).getTime();
-
-  it.each([
-    ['1970-01-01', 0],
-    ['1969-12-31T23:59:59.999Z', -1],
-    ['2026-03-01T09:30Z', at('2026-03-01T09:30:00.000Z')],
-    // Without an offset the time is UTC, never the reader's own zone.
-    ['2026-03-01T09:30', at('2026-03-01T09:30:00.000Z')],
-    ['2024-02-29T23:59:59Z', at('2024-02-29T23:59:59.000Z')],
-    ['2024-02-29T23:30-01:00', at('2024-03-01T00:30:00.000Z')],
-    ['2025-12-31T23:30-01:00', at('2026-01-01T00:30:00.000Z')],
-    ['2026-01-01T00:15+05:45', at('2025-12-31T18:30:00.000Z')],
-    // A fraction is cut to the millisecond, not rounded into the next one.
-    ['2026-03-01T09:30:00.1239999Z', at('2026-03-01T09:30:00.123Z')],
-    ['1899-06-15T12:00Z', at('1899-06-15T12:00:00.000Z')],
-  ])('%s', (text, ms) => {
-    expect(parseIsoInstant(text)).toBe(ms);
-  });
-
-  it.each([
-    '',
-    '2026-03-01 09:30',
-    '2026-03-01T',
-    '2026-03-01T9:30',
-    '2026-03-01T24:00',
-    '2026-03-01T09:60',
-    '2026-03-01T09:30:60',
-    '2026-03-01T09:30:',
-    '2026-03-01T09:30.5',
-    '2026-03-01T09:30:00.',
-    '2026-03-01T09:30z',
-    '2026-03-01T09:30+0100',
-    '2026-03-01T09:30+24:00',
-    '2026-03-01T09:30Z ',
-    '2023-02-29T09:30Z',
-    '01/03/2026',
-  ])('refuses %j', (text) => {
-    expect(parseIsoInstant(text)).toBeUndefined();
-  });
+describe('civil — the schema package reads a day as this module does (Phase 3129)', () => {
+  it.each(['1970-01-01', '1899-06-15', '2024-02-29T23:59:59Z', '2023-02-29', '01/03/2026', ''])(
+    '%j',
+    (text) => {
+      const day = parseIsoDay(text);
+      expect(isoDayNumber(text)).toBe(day && daysFromCivil(day.year, day.month, day.day));
+    },
+  );
 });

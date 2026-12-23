@@ -39,8 +39,9 @@ import type { DrawingSpec } from '@fuaran-ui/schema';
 
 import { refusalOf } from './admission.js';
 import type { Lowering } from './diagnostics.js';
-import type { ChartReadout, ChartView } from './exploration.js';
+import type { ChartReadout, ChartView, HeldValue } from './exploration.js';
 import { WHOLE_VIEW } from './exploration.js';
+import { movedCells, movedRows } from './handles.js';
 import { MAX_DERIVED_SERIES, loweringOf } from './lower.js';
 import { exactValueText } from './numberFormat.js';
 import { literal } from './shapes.js';
@@ -101,10 +102,16 @@ const tableCaption = (
 /** A field, its cell, and its header where that is not the field's name. */
 type Column = readonly [string, (r: ChartRow, i: number) => string, string?];
 
-/** The table of a series chart (every kind but `Heatmap`), over admitted rows. */
-const seriesTable = (spec: ChartLowerSpec, admitted: readonly ChartRow[]): ChartTable => {
-  const rows = sortedRows(spec, admitted);
+/** The table of a series chart (every kind but `Heatmap`), over admitted rows in drawing
+ * order, with the values a reader `held` in place of the cells they moved (Phase 3129). */
+const seriesTable = (
+  spec: ChartLowerSpec,
+  sorted: readonly ChartRow[],
+  held: readonly HeldValue[],
+): ChartTable => {
   const plotted = plottedSeries(spec);
+  const moved = movedCells(spec, sorted, plotted, held);
+  const rows = movedRows(sorted, plotted, moved);
   // Phase 3126 — each series' values are the rows' own (never a share of a total) in
   // its own axis's format.
   const formatOf = (s: PlottedSeries): Format | undefined =>
@@ -123,14 +130,16 @@ const seriesTable = (spec: ChartLowerSpec, admitted: readonly ChartRow[]): Chart
   );
   // The interval's ends, normalised low to high as the marks draw them, and
   // empty where either end is missing.
-  const interval: Column[] = plotted.flatMap((s): Column[] => {
+  const interval: Column[] = plotted.flatMap((s, j): Column[] => {
     const iv = s.interval;
     if (iv === undefined) return [];
     const fmt = formatOf(s);
     const ends = (r: ChartRow, i: number): readonly [number, number] | undefined => {
       const lo = read(iv.low, r, i);
       const hi = read(iv.high, r, i);
-      return lo !== undefined && hi !== undefined
+      return lo !== undefined &&
+        hi !== undefined &&
+        !moved.some((cell) => cell.series === j && cell.row === i)
         ? [Math.min(lo, hi), Math.max(lo, hi)]
         : undefined;
     };
@@ -230,22 +239,25 @@ export const tableModel = (spec: ChartLowerSpec, rows: readonly ChartRow[]): Cha
   return tableWithFields(
     settled,
     spec.kind === 'Heatmap' ? [] : seriesFieldsOf(settled, rows),
-    rows,
+    sortedRows(settled, rows),
+    [],
   );
 };
 
-/** {@link tableModel} of a chart whose series `fields` are already read. */
+/** {@link tableModel} of a chart whose series `fields` are already read and whose rows are in
+ * drawing order. */
 const tableWithFields = (
   spec: ChartLowerSpec,
   fields: readonly string[],
   rows: readonly ChartRow[],
+  held: readonly HeldValue[],
 ): ChartTable | null => {
   if (rows.length === 0 || rows.length > MAX_POINTS) return null;
   if (spec.kind === 'Heatmap') return heatmapTable(spec, rows);
   if (fields.length > MAX_DERIVED_SERIES) return null;
   const named = { ...spec, yFields: [...fields] };
   // What the lowering refuses is drawn as the refusal and has no table.
-  return refusalOf(named, rows) === undefined ? seriesTable(named, rows) : null;
+  return refusalOf(named, rows) === undefined ? seriesTable(named, rows, held) : null;
 };
 
 // ─── One reading per chart (Phase 3059) ──────────────────────────────────────
@@ -262,17 +274,23 @@ export interface StagedChart {
   /** What a client steps through on that drawing: `undefined` for a chart the caps
    * refuse, and for one with neither an x axis nor series to mute. */
   readonly readout: (style?: ChartLowerStyle, view?: ChartView) => ChartReadout | undefined;
-  /** The data table: `tableModel(spec, rows)`. */
-  readonly tableModel: () => ChartTable | null;
-  /** The rows in drawing order, an export's records: `sortedRows(spec, rows)`. */
-  readonly sortedRows: () => readonly ChartRow[];
+  /** The data table, `tableModel(spec, rows)`, with the values a `view` holds in place of the
+   * cells they moved (Phase 3129, D94). */
+  readonly tableModel: (view?: ChartView) => ChartTable | null;
+  /** The rows in drawing order, an export's records, `sortedRows(spec, rows)`, with the
+   * values a `view` holds in them. */
+  readonly sortedRows: (view?: ChartView) => readonly ChartRow[];
 }
+
+const sameHeld = (a: readonly HeldValue[] = [], b: readonly HeldValue[] = []): boolean =>
+  a.length === b.length && a.every(([i, v], k) => i === b[k]![0] && v === b[k]![1]);
 
 const sameView = (a: ChartView, b: ChartView): boolean =>
   a.muted.length === b.muted.length &&
   a.muted.every((j, k) => j === b.muted[k]) &&
   a.window?.from === b.window?.from &&
-  a.window?.to === b.window?.to;
+  a.window?.to === b.window?.to &&
+  sameHeld(a.held, b.held);
 
 /** Read a chart once ({@link StagedChart}). Nothing is read until it is asked. */
 export const stage = (declared: ChartLowerSpec, rows: readonly ChartRow[]): StagedChart => {
@@ -288,7 +306,7 @@ export const stage = (declared: ChartLowerSpec, rows: readonly ChartRow[]): Stag
   // last few (Phase 3128).
   let views: (readonly [ChartLowerStyle | undefined, ChartView, Lowering])[] = [];
   const loweredIn = (style: ChartLowerStyle | undefined, view: ChartView): Lowering => {
-    const isWhole = view.muted.length === 0 && view.window === undefined;
+    const isWhole = sameView(view, WHOLE_VIEW);
     const held = isWhole
       ? whole.get(style)
       : views.find(([s, v]) => s === style && sameView(v, view))?.[2];
@@ -302,7 +320,7 @@ export const stage = (declared: ChartLowerSpec, rows: readonly ChartRow[]): Stag
     return lowered;
   };
   const readouts = new WeakMap<Lowering, { readonly value: ChartReadout | undefined }>();
-  let table: { value: ChartTable | null } | undefined;
+  let table: { held: readonly HeldValue[]; value: ChartTable | null } | undefined;
   return {
     lower: (style, view = WHOLE_VIEW) => loweredIn(style, view).drawing,
     readout: (style, view = WHOLE_VIEW) => {
@@ -314,10 +332,20 @@ export const stage = (declared: ChartLowerSpec, rows: readonly ChartRow[]): Stag
       }
       return held.value;
     },
-    tableModel: () => {
-      table ??= { value: tableWithFields(spec, reading().fields, reading().sorted) };
+    tableModel: ({ held = [] } = WHOLE_VIEW) => {
+      if (table === undefined || !sameHeld(table.held, held))
+        table = {
+          held,
+          value: tableWithFields(spec, reading().fields, reading().sorted, held),
+        };
       return table.value;
     },
-    sortedRows: () => reading().sorted,
+    sortedRows: ({ held = [] } = WHOLE_VIEW) => {
+      const { fields, sorted } = reading();
+      if (held.length === 0 || spec.kind === 'Heatmap') return sorted;
+      const named = { ...spec, yFields: [...fields] };
+      const plotted = plottedSeries(named);
+      return movedRows(sorted, plotted, movedCells(named, sorted, plotted, held));
+    },
   };
 };

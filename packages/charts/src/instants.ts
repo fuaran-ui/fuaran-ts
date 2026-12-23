@@ -5,7 +5,7 @@
 // multiples of a clock step; from a day up they are `Temporal`'s own, over whole UTC
 // days. No `Date`, no locale, no reader's time zone.
 
-import { DAY_MS } from '@fuaran-ui/core-twins';
+import { CLOCK_STEPS, DAY_MS } from '@fuaran-ui/schema';
 
 import type { TemporalStep } from './temporalAxis.js';
 import {
@@ -17,14 +17,6 @@ import {
 } from './temporalAxis.js';
 
 const HOUR_MS = 3600000;
-
-/** The clock steps under a day, in milliseconds. */
-const CLOCK_STEPS: readonly number[] = [
-  ...[1, 2, 5, 10, 20, 50, 100, 200, 500],
-  ...[1, 2, 5, 10, 15, 30].map((seconds) => seconds * 1000),
-  ...[1, 2, 5, 10, 15, 30].map((minutes) => minutes * 60000),
-  ...[1, 2, 3, 6, 12].map((hours) => hours * HOUR_MS),
-];
 
 /** How far apart the ticks stand: a clock step in milliseconds, or one of the
  * calendar's. */

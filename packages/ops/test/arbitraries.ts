@@ -27,6 +27,7 @@ import type {
   AriaRole,
   Binding,
   CellFormat,
+  ChartHandle,
   ChartSeriesSpec,
   ChartYScale,
   ColumnErased,
@@ -755,6 +756,39 @@ const chartYScaleArb: fc.Arbitrary<ChartYScale> = fc.oneof(
     .map((linearThreshold) => ({ kind: 'SymLog' as const, linearThreshold })),
 );
 
+const handleEndArb = fc.constantFrom(-12.5, 0, 0.1, 40, 1e6);
+const handleDateArb = fc.constantFrom('2026-01-05', '2026-03-01T09:30', '2026-03-01T09:30:15.250Z');
+
+const chartHandleArb: fc.Arbitrary<ChartHandle> = fc.record(
+  {
+    label: textSourceArb,
+    stateKey: nonEmptyStrArb,
+    step: fc.constantFrom(0.5, 1, 900),
+    moves: fc.oneof(
+      fc.record({
+        kind: fc.constantFrom('ReferenceLine' as const, 'ReferenceLineX' as const),
+        max: handleEndArb,
+        min: handleEndArb,
+        value: handleEndArb,
+      }),
+      fc.record({
+        kind: fc.constant('EventMarker' as const),
+        at: handleDateArb,
+        max: handleDateArb,
+        min: handleDateArb,
+      }),
+      fc.record({
+        kind: fc.constant('Point' as const),
+        max: handleEndArb,
+        min: handleEndArb,
+        series: nonEmptyStrArb,
+        x: nonEmptyStrArb,
+      }),
+    ),
+  },
+  { requiredKeys: ['label', 'stateKey', 'moves'] },
+);
+
 const visKindArb: fc.Arbitrary<VisKind<unknown>> = fc.oneof(
   fc.record({ columns: gridColumnsArb, editable: boolArb }).map(
     (r) =>
@@ -810,6 +844,8 @@ const visKindArb: fc.Arbitrary<VisKind<unknown>> = fc.oneof(
         viewportStateKey: nonEmptyStrArb,
         brushStateKey: nonEmptyStrArb,
         showNavigator: boolArb,
+        // Phase 3129 — the values a reader drags.
+        handles: smallArr(chartHandleArb),
         exportable: boolArb,
       },
       {
@@ -821,6 +857,7 @@ const visKindArb: fc.Arbitrary<VisKind<unknown>> = fc.oneof(
           'orientation',
           'normalized',
           'markers',
+          'handles',
           'exportable',
         ],
       },

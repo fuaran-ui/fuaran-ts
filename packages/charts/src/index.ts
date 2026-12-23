@@ -73,8 +73,11 @@ export {
   type ChartStop,
   type ChartView,
   type ChartWindow,
+  type HeldValue,
   chartExploration,
 } from './exploration.js';
 // Phase 3125 — the row a clicked mark was drawn from.
 export { rowOfMarkId } from './markIds.js';
+// Phase 3129 — the rows with the values a reader holds in them.
+export { heldInRows } from './handles.js';
 export { lowerSparklineNode, tryLowerSparkline } from './sparkline.js';

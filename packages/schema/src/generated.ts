@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = '99e29b66b8f7da273ae8a3f6c454b92116c3be706ebf106cc1608622d1814bb6';
+export const IDL_SHA256 = '3dc5833179bc675b993aa1b6aaa3a40ed0963fb5a5548f40f4156be90aa5b53b';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -96,6 +96,11 @@ const T_union_ChartYScale = {
 } as const satisfies IdlType;
 const T_enum_CurveMethod = { $type: 'enum', name: 'CurveMethod' } as const satisfies IdlType;
 const T_float = { $type: 'float' } as const satisfies IdlType;
+const T_record_ChartHandle = { $type: 'record', name: 'ChartHandle' } as const satisfies IdlType;
+const T_list_record_ChartHandle = {
+  $type: 'list',
+  of: T_record_ChartHandle,
+} as const satisfies IdlType;
 const T_int = { $type: 'int' } as const satisfies IdlType;
 const T_list_int = { $type: 'list', of: T_int } as const satisfies IdlType;
 const T_json = { $type: 'json' } as const satisfies IdlType;
@@ -284,6 +289,11 @@ const T_list_record_AffordanceAlias = {
   $type: 'list',
   of: T_record_AffordanceAlias,
 } as const satisfies IdlType;
+const T_union_ChartHandleMove = {
+  $type: 'union',
+  name: 'ChartHandleMove',
+  args: [],
+} as const satisfies IdlType;
 const T_enum_ChartSeriesKind = {
   $type: 'enum',
   name: 'ChartSeriesKind',
@@ -317,9 +327,15 @@ const T_enum_HashStrictness = { $type: 'enum', name: 'HashStrictness' } as const
 const T_enum_Emphasis = { $type: 'enum', name: 'Emphasis' } as const satisfies IdlType;
 const T_enum_TextAnchor = { $type: 'enum', name: 'TextAnchor' } as const satisfies IdlType;
 const T_record_RangePair = { $type: 'record', name: 'RangePair' } as const satisfies IdlType;
+const T_record_DrawingScale = { $type: 'record', name: 'DrawingScale' } as const satisfies IdlType;
 const T_record_DrawingAxisBinding = {
   $type: 'record',
   name: 'DrawingAxisBinding',
+} as const satisfies IdlType;
+const T_union_DrawingScaleKind = {
+  $type: 'union',
+  name: 'DrawingScaleKind',
+  args: [],
 } as const satisfies IdlType;
 const T_enum_DeterminismSource = {
   $type: 'enum',
@@ -790,6 +806,12 @@ export const KIND_FIELDS = {
       opt: 'omitDefault',
       type: T_bool,
       dflt: { $type: 'bool', value: false },
+    },
+    {
+      name: 'handles',
+      opt: 'omitDefault',
+      type: T_list_record_ChartHandle,
+      dflt: { $type: 'list', items: [] },
     },
     { name: 'onPointClick', opt: 'optional', type: T_fn },
   ],
@@ -1280,6 +1302,12 @@ export const RECORD_FIELDS = {
     { name: 'label', opt: 'required', type: T_union_TextSource },
     { name: 'onClick', opt: 'optional', type: T_fn },
   ],
+  ChartHandle: [
+    { name: 'label', opt: 'required', type: T_union_TextSource },
+    { name: 'moves', opt: 'required', type: T_union_ChartHandleMove },
+    { name: 'stateKey', opt: 'required', type: T_str },
+    { name: 'step', opt: 'optional', type: T_float },
+  ],
   ChartInterval: [
     { name: 'low', opt: 'required', type: T_str },
     { name: 'high', opt: 'required', type: T_str },
@@ -1369,9 +1397,11 @@ export const RECORD_FIELDS = {
     { name: 'step', opt: 'optional', type: T_float },
     { name: 'x', opt: 'optional', type: T_float },
     { name: 'xBounds', opt: 'optional', type: T_record_RangePair },
+    { name: 'xScale', opt: 'optional', type: T_record_DrawingScale },
     { name: 'xStateKey', opt: 'optional', type: T_str },
     { name: 'y', opt: 'optional', type: T_float },
     { name: 'yBounds', opt: 'optional', type: T_record_RangePair },
+    { name: 'yScale', opt: 'optional', type: T_record_DrawingScale },
     { name: 'yStateKey', opt: 'optional', type: T_str },
   ],
   DrawingManipulation: [
@@ -1381,6 +1411,13 @@ export const RECORD_FIELDS = {
     { name: 'x', opt: 'optional', type: T_record_DrawingAxisBinding },
     { name: 'y', opt: 'optional', type: T_record_DrawingAxisBinding },
     { name: 'zoom', opt: 'optional', type: T_record_DrawingAxisBinding },
+  ],
+  DrawingScale: [
+    { name: 'kind', opt: 'required', type: T_union_DrawingScaleKind },
+    { name: 'placeFrom', opt: 'required', type: T_float },
+    { name: 'placeTo', opt: 'required', type: T_float },
+    { name: 'valueFrom', opt: 'required', type: T_float },
+    { name: 'valueTo', opt: 'required', type: T_float },
   ],
   EffectClass: [
     { name: 'determinism', opt: 'required', type: T_enum_DeterminismSource },
@@ -1821,6 +1858,29 @@ export const UNION_CASES = {
     Category: [{ name: 'key', opt: 'required', type: T_str }],
     Date: [{ name: 'iso', opt: 'required', type: T_str }],
   },
+  ChartHandleMove: {
+    ReferenceLine: [
+      { name: 'max', opt: 'required', type: T_float },
+      { name: 'min', opt: 'required', type: T_float },
+      { name: 'value', opt: 'required', type: T_float },
+    ],
+    ReferenceLineX: [
+      { name: 'max', opt: 'required', type: T_float },
+      { name: 'min', opt: 'required', type: T_float },
+      { name: 'value', opt: 'required', type: T_float },
+    ],
+    EventMarker: [
+      { name: 'at', opt: 'required', type: T_str },
+      { name: 'max', opt: 'required', type: T_str },
+      { name: 'min', opt: 'required', type: T_str },
+    ],
+    Point: [
+      { name: 'max', opt: 'required', type: T_float },
+      { name: 'min', opt: 'required', type: T_float },
+      { name: 'series', opt: 'required', type: T_str },
+      { name: 'x', opt: 'required', type: T_str },
+    ],
+  },
   ChartScale: {
     Sequential: [
       { name: 'min', opt: 'optional', type: T_float },
@@ -1856,6 +1916,15 @@ export const UNION_CASES = {
       { name: 'to', opt: 'required', type: T_record_DrawPoint },
     ],
     Close: [],
+  },
+  DrawingScaleKind: {
+    Linear: [],
+    Log10: [],
+    SymLog: [{ name: 'linearThreshold', opt: 'required', type: T_float }],
+    Day: [],
+    Instant: [
+      { name: 'zoned', opt: 'omitDefault', type: T_bool, dflt: { $type: 'bool', value: false } },
+    ],
   },
   FormFieldKind: {
     Text: [

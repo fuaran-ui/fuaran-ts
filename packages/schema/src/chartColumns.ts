@@ -2,7 +2,17 @@
 // host's `ChartColumns` and `ChartBins`. The pre-emit validator asks these of a tree and
 // the lowering of the chart it is given, so what one refuses the other never draws.
 
-import type { ChartKind, ChartSpec } from './types.js';
+import { instantIsZoned, scaleHasPlaceFor } from './drawingScales.js';
+import type { ScaleBounds } from './drawingScales.js';
+import { isoDayNumber, isoInstantMs } from './instant.js';
+import type {
+  ChartHandle,
+  ChartHandleMove,
+  ChartKind,
+  ChartSpec,
+  ChartYScale,
+  DrawingScaleKind,
+} from './types.js';
 
 type ChartSeriesSpec = NonNullable<ChartSpec<unknown>['series']>[number];
 type SeriesKind = NonNullable<ChartSeriesSpec['kind']>;
@@ -98,6 +108,170 @@ export const chartNoWindow = (spec: {
   if (spec.kind === 'Bar' && spec.orientation === 'Horizontal')
     return "a horizontal chart's categories run down it";
   return undefined;
+};
+
+// ─── The values a reader drags (Phase 3129, D94) ─────────────────────────────
+
+/** The members that say what a chart's handles may move. */
+export interface ChartHandleMembers extends ChartSeriesMembers {
+  readonly xScale?: ChartSpec<unknown>['xScale'] | undefined;
+  readonly yScale?: ChartYScale | undefined;
+  readonly y2Scale?: ChartYScale | undefined;
+  readonly stacked?: boolean;
+  readonly orientation?: ChartSpec<unknown>['orientation'] | undefined;
+  readonly facetField?: string | undefined;
+  readonly viewportStateKey?: string | undefined;
+  readonly brushStateKey?: string | undefined;
+  readonly handles?: readonly ChartHandle[] | undefined;
+}
+
+/** Whether the chart's x axis is a continuous run of dates or of instants. A slice has no
+ * axis, a bin has its own, and a horizontal chart's categories are never one. */
+export const chartHasTimeAxis = (
+  spec: Pick<ChartHandleMembers, 'kind' | 'xScale' | 'orientation'>,
+): boolean =>
+  spec.kind !== 'Pie' &&
+  spec.kind !== 'Donut' &&
+  spec.kind !== 'Histogram' &&
+  spec.kind !== 'Heatmap' &&
+  !(spec.kind === 'Bar' && spec.orientation === 'Horizontal') &&
+  (spec.xScale === 'Temporal' || spec.xScale === 'Instant');
+
+/** Where a time axis puts a date, in its own units: a day on a `Temporal` axis, which
+ * discards the time of day, and a millisecond on an `Instant` one, which keeps it. */
+export const chartTimePlace = (
+  spec: Pick<ChartHandleMembers, 'xScale'>,
+  iso: string,
+): number | undefined => (spec.xScale === 'Instant' ? isoInstantMs(iso) : isoDayNumber(iso));
+
+/** The two ends a chart's handle moves between, in its axis's own units; `NaN` for a date
+ * the axis cannot place. */
+export const chartHandleEnds = (
+  spec: Pick<ChartHandleMembers, 'xScale'>,
+  { moves }: Pick<ChartHandle, 'moves'>,
+): ScaleBounds =>
+  moves.kind === 'EventMarker'
+    ? [chartTimePlace(spec, moves.min) ?? NaN, chartTimePlace(spec, moves.max) ?? NaN]
+    : [moves.min, moves.max];
+
+const statedSeries = (spec: ChartSeriesMembers, field: string): ChartSeriesSpec | undefined =>
+  spec.series?.find((s) => s.field === field);
+
+/** What the axis a handle moves along is written in. */
+export const chartHandleKind = (
+  spec: ChartHandleMembers,
+  { moves }: Pick<ChartHandle, 'moves'>,
+): DrawingScaleKind => {
+  if (moves.kind === 'ReferenceLineX') return { kind: 'Linear' };
+  if (moves.kind === 'EventMarker')
+    return spec.xScale === 'Instant'
+      ? { kind: 'Instant', zoned: instantIsZoned(moves.at) }
+      : { kind: 'Day' };
+  const scale =
+    moves.kind === 'Point' && statedSeries(spec, moves.series)?.axis === 'Secondary'
+      ? spec.y2Scale
+      : spec.yScale;
+  return scale?.kind === 'Log10' || scale?.kind === 'SymLog' ? scale : { kind: 'Linear' };
+};
+
+/**
+ * Why the chart's `index`th handle cannot be dragged, in words that follow "handles[n]", or
+ * `undefined` where it can. The validator refuses what this names (FUARAN217) and the
+ * lowering draws no handle for it, so the two agree.
+ */
+export const chartHandleProblem = (spec: ChartHandleMembers, index: number): string | undefined => {
+  const handles = spec.handles ?? [];
+  const { label, moves, stateKey, step } = handles[index]!;
+  const [least, most] = chartHandleEnds(spec, { moves });
+  const between = (v: number): boolean => v >= least && v <= most;
+  const earlier = (same: (move: ChartHandleMove, key: string) => boolean): number | undefined => {
+    const at = handles.slice(0, index).findIndex((h) => same(h.moves, h.stateKey));
+    return at < 0 ? undefined : at;
+  };
+  const noPlaceBelow = (): string | undefined =>
+    scaleHasPlaceFor(chartHandleKind(spec, { moves }), least) || !Number.isFinite(least)
+      ? undefined
+      : 'moves down to zero or below, which a logarithmic axis has no place for';
+
+  if (spec.kind === 'Pie') return 'has nothing to move on a pie';
+  if (spec.kind === 'Donut') return 'has nothing to move on a donut';
+  if (spec.kind === 'Heatmap') return 'has nothing to move on a heatmap';
+  if (spec.facetField !== undefined)
+    return 'cannot move on a faceted chart, which has an axis in every panel';
+
+  const onAxis = ((): string | undefined => {
+    switch (moves.kind) {
+      case 'ReferenceLine':
+        return noPlaceBelow();
+      case 'ReferenceLineX':
+        return chartHasNumberAxis(spec) && !chartHasTimeAxis(spec)
+          ? undefined
+          : 'moves a line along a numeric x axis, which this chart has not';
+      case 'EventMarker':
+        return chartHasTimeAxis(spec)
+          ? undefined
+          : 'moves a marker along an x axis of dates or instants, which this chart has not';
+      case 'Point': {
+        if (spec.kind === 'Histogram')
+          return "moves a histogram's bar, whose value belongs to its bin";
+        const { series, x } = moves;
+        const one = statedSeries(spec, series);
+        const derived = spec.series === undefined && spec.yFields.length === 0;
+        if (
+          !derived &&
+          one === undefined &&
+          !(spec.series === undefined && spec.yFields.includes(series))
+        )
+          return `moves a point of '${series}', which is no series of the chart`;
+        const stacked = spec.stacked ?? false;
+        if (
+          one === undefined
+            ? stacked && (spec.kind === 'Bar' || spec.kind === 'Area')
+            : (chartSeriesKind(spec.kind, one) !== 'Line' &&
+                (stacked || one.stackGroup !== undefined)) ||
+              ((spec.normalized ?? false) && one.axis !== 'Secondary')
+        )
+          return `moves a point of '${series}', which is drawn as a part of a stack`;
+        const taken = earlier((m) => m.kind === 'Point' && m.series === series && m.x === x);
+        return (
+          noPlaceBelow() ??
+          (taken === undefined ? undefined : `moves the point handles[${taken}] moves`)
+        );
+      }
+    }
+  })();
+  if (onAxis !== undefined) return onAxis;
+
+  if (!(least < most)) return 'moves between two ends that are not in order; min must be below max';
+  const rest =
+    moves.kind === 'EventMarker'
+      ? (chartTimePlace(spec, moves.at) ?? NaN)
+      : moves.kind === 'Point'
+        ? least
+        : moves.value;
+  if (!between(rest)) return 'rests outside the two ends it moves between';
+
+  if (label.kind === 'Literal' && label.value.trim() === '')
+    return 'has an empty label, which is the name a reader is told';
+  if (stateKey.trim() === '')
+    return 'declares an empty stateKey; name the State key its value is held under';
+  if (stateKey.startsWith('host.'))
+    return `declares stateKey '${stateKey}'; a key under 'host.' is the host's own, so a reader's gesture would be refused`;
+  if (spec.viewportStateKey === stateKey || spec.brushStateKey === stateKey)
+    return `holds its value under '${stateKey}', where the chart holds a stretch of its x axis`;
+  if (step !== undefined && !(step > 0.0 && step < Infinity))
+    return 'declares a step that is not above zero';
+  if (
+    step !== undefined &&
+    moves.kind === 'EventMarker' &&
+    spec.xScale === 'Temporal' &&
+    !Number.isInteger(step)
+  )
+    return 'declares a step that is not a whole number of days';
+  const other = earlier((_, key) => key === stateKey);
+  return other === undefined
+    ? undefined
+    : `holds its value under '${stateKey}', as handles[${other}] does; give each its own key`;
 };
 
 // ─── A histogram's bins ───────────────────────────────────────────────────────

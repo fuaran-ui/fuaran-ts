@@ -6,6 +6,7 @@
 // package entry (index.ts) re-exports the public surface unchanged.
 
 import type { ChartLegendPosition } from '@fuaran-ui/schema';
+import { decadeOf, pow10 } from '@fuaran-ui/schema';
 
 // ─── Layout constants (the fixed canonical drawing space) ────────────────────
 
@@ -247,58 +248,6 @@ export const TITLE_FONT_SIZE = 18.0;
 
 /** Round-half-up to 2 dp — the single deterministic rule every host reproduces. */
 export const r2 = (x: number): number => Math.floor(x * 100.0 + 0.5) / 100.0;
-
-// ── Powers of ten and logarithms by `+ - * /` alone (Phase 3127, D91) ──
-//
-// A host's own `log10` and `pow` are not required to agree with another's in the last
-// bit, and a tick that lands on a decade in one host and just short of it in the next is
-// a different picture. These agree because IEEE arithmetic does.
-
-/** `10^k`, exact for `|k| <= 22` going up and correctly rounded going down. */
-export const pow10 = (k: number): number => {
-  let p = 1.0;
-  for (let i = Math.abs(k); i > 0; i--) p *= 10.0;
-  return k < 0 ? 1.0 / p : p;
-};
-
-/** The greatest whole `k` with `10^k <= x`, for a finite `x` above zero. */
-export const decadeOf = (x: number): number => {
-  let k = 0;
-  let p = 1.0;
-  if (x >= 1.0)
-    while (p * 10.0 <= x && k < 400) {
-      p *= 10.0;
-      k++;
-    }
-  else
-    while (1.0 / p > x && k > -400) {
-      p *= 10.0;
-      k--;
-    }
-  return k;
-};
-
-const LN_2 = 0.6931471805599453;
-const LN_10 = 2.302585092994046;
-
-/** `log10 x` for a finite `x` above zero: the decade, and the logarithm of what is left
- * of it by the area-tangent series, whose eighteenth term is below a double's last bit
- * once the mantissa is under two. */
-export const log10 = (x: number): number => {
-  if (!(x > 0.0)) return -400.0;
-  const decade = decadeOf(x);
-  let m = x / pow10(decade);
-  let halvings = 0;
-  while (m >= 2.0) {
-    m /= 2.0;
-    halvings++;
-  }
-  const t = (m - 1.0) / (m + 1.0);
-  const t2 = t * t;
-  let sum = 0.0;
-  for (let n = 18; n >= 0; n--) sum = sum * t2 + 1.0 / (2 * n + 1);
-  return decade + (halvings * LN_2 + 2.0 * t * sum) / LN_10;
-};
 
 /** A "nice" `{1,2,5}·10ⁿ` number for the magnitude of `x` (axis ticks). */
 const niceNum = (x: number, roundIt: boolean): number => {

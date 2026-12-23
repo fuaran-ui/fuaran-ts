@@ -3,21 +3,13 @@
 // chart has kept (`settledSpec`), and `undefined` is the linear axis from zero.
 
 import type { ChartYScale } from '@fuaran-ui/schema';
+import { decadeOf, log10, pow10, symLog } from '@fuaran-ui/schema';
 
 import type { Domain } from './layout.js';
-import { TARGET_TICK_COUNT, decadeOf, log10, niceDomain, pow10 } from './layout.js';
+import { TARGET_TICK_COUNT, niceDomain } from './layout.js';
 
 export const isLogarithmic = (scale: ChartYScale | undefined): boolean =>
   scale?.kind === 'Log10' || scale?.kind === 'SymLog';
-
-/** The logarithm-like coordinate of a `SymLog` axis: linear inside the threshold, where
- * one unit is the threshold, and one unit a decade beyond it. The two meet at the
- * threshold, so the scale has no jump there. */
-const symLog = (threshold: number, v: number): number => {
-  const size = Math.abs(v) / threshold;
-  if (size <= 1.0) return v / threshold;
-  return v < 0.0 ? -1.0 - log10(size) : 1.0 + log10(size);
-};
 
 /** Where a value stands along the axis, in units a linear rule can place. */
 export const placeOn = (scale: ChartYScale | undefined): ((v: number) => number) => {

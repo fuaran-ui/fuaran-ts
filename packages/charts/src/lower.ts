@@ -11,6 +11,9 @@ import type {
   CurveCommand,
   DrawPoint,
   DrawStyle,
+  DrawingHandle,
+  DrawingScale,
+  DrawingScaleKind,
   DrawingSpec,
   Format,
   Node,
@@ -19,9 +22,11 @@ import type {
   TextSource,
 } from '@fuaran-ui/schema';
 import {
+  chartHandleKind,
   chartHasNumberAxis,
   chartNoWindow,
   chartOnlyLines,
+  chartTimePlace,
   defaults,
   nodeId,
 } from '@fuaran-ui/schema';
@@ -170,6 +175,8 @@ import type {
   Span,
 } from './exploration.js';
 import { WHOLE_VIEW, cutToX, resolveWindow } from './exploration.js';
+import type { DrawnHandle } from './handles.js';
+import { drawingHandles, drawnHandles, movedCells, movedRows, withHandleLines } from './handles.js';
 import { lowerHeatmap } from './heatmap.js';
 import { unfacetedMarkKeyOf } from './markIds.js';
 import type { PlottedSeries } from './series.js';
@@ -206,7 +213,6 @@ import {
   sortApplies,
   sortedRows,
   stringOf,
-  timePlace,
 } from './spec.js';
 import {
   SUMMARY_CLAUSE_SEPARATOR,
@@ -336,8 +342,7 @@ const lowerAdmitted = (
         spec,
         rows,
         style,
-        view.muted,
-        chartNoWindow(spec) === undefined ? view.window : undefined,
+        chartNoWindow(spec) === undefined ? view : { ...view, window: undefined },
         undefined,
         layoutClausesOf(spec),
       )
@@ -372,13 +377,10 @@ const presentRuns = (n: number, present: (i: number) => boolean): (readonly [num
 // rule, the annotation members and the value extent.
 const seriesData = (
   spec: ChartLowerSpec,
-  sourceRows: readonly ChartRow[],
+  rows: readonly ChartRow[],
   style: ChartLowerStyle | undefined,
   mutedSeries: readonly number[],
 ) => {
-  // Phase 2654 (D39) — a declared order is applied BEFORE layout, so every stage
-  // below reads the rows in it and nothing else needs to know.
-  const rows = sortedRows(spec, sourceRows);
   const axisUnitMode: ChartAxisUnitMode = style?.axisUnitMode ?? 'Words';
   const minUnitExponent = style?.displayUnitMinExponent ?? DISPLAY_UNIT_MIN_EXPONENT;
   const categories = rows.map((r) => stringOf(r, spec.xField));
@@ -618,8 +620,27 @@ const seriesData = (
         ? [1.0, 10.0]
         : [0.0, scale?.kind === 'FitData' ? 1.0 : 0.0];
 
+  // Phase 3129 (D94) — what a reader may drag, each found on the data. An axis reaches both
+  // ends of each, so that no drag between them moves it.
+  const handles = drawnHandles(spec, rows, plotted, muted);
+  const reachedOn = (secondary: boolean): number[] =>
+    handles.flatMap(({ handle, point, ends }) =>
+      (
+        point === undefined
+          ? handle.moves.kind === 'ReferenceLine' && !secondary
+          : plotted[point[0]]!.secondary === secondary
+      )
+        ? [...ends]
+        : [],
+    );
+  /** The x places the axis reaches for a handle's two ends. */
+  const handleReach = handles.flatMap(({ handle: { moves }, ends }) =>
+    moves.kind === 'ReferenceLineX' || moves.kind === 'EventMarker' ? [...ends] : [],
+  );
+
   const [dataMin, dataMax] = extentOr(spec.yScale, [
     ...drawnOn(false),
+    ...reachedOn(false),
     // §4l rule 3 — AN ADDRESS PARTICIPATES IN THE DOMAIN IT ADDRESSES, on the
     // same terms the series data does, and BEFORE the axis is nice-d. A
     // threshold above every bar is still drawn, and the axis says so; clamping
@@ -633,7 +654,7 @@ const seriesData = (
   ]);
   // The right axis spans its own series alone: an annotation addresses the left.
   const rightExtent = plotted.some((s) => s.secondary)
-    ? extentOr(spec.y2Scale, drawnOn(true))
+    ? extentOr(spec.y2Scale, [...drawnOn(true), ...reachedOn(true)])
     : undefined;
   return {
     rows,
@@ -659,6 +680,8 @@ const seriesData = (
     rangeBandsDeclared,
     valueBands,
     intervals,
+    handles,
+    handleReach,
     sizeField,
     sizes,
     pathField,
@@ -670,6 +693,53 @@ const seriesData = (
   };
 };
 export type SeriesData = ReturnType<typeof seriesData>;
+
+/** The chart as a reader has it: its rows read without the muted series and, Phase 3129
+ * (D94), with each value a handle holds in place of the cell or the line it moves, so the
+ * marks, their words and the readout all say it.
+ *
+ * The rows keep the order their own values gave them, and the axes keep the extent of the
+ * chart at rest, which reaches both ends of every handle: nothing but the moved value moves
+ * under a drag. */
+const viewedData = (
+  declared: ChartLowerSpec,
+  sourceRows: readonly ChartRow[],
+  style: ChartLowerStyle | undefined,
+  { muted, held = [] }: ChartView,
+): readonly [ChartLowerSpec, SeriesData] => {
+  // Phase 2654 (D39) — a declared order is applied BEFORE layout, so every stage reads the
+  // rows in it and nothing else needs to know.
+  const rows = sortedRows(declared, sourceRows);
+  const resting = withHandleLines(declared, []);
+  const rest = seriesData(resting, rows, style, muted);
+  if (held.length === 0) return [resting, rest];
+  const spec = withHandleLines(declared, held);
+  const moved = movedCells(spec, rows, rest.plotted, held);
+  const data = seriesData(spec, movedRows(rows, rest.plotted, moved), style, muted);
+  // A low and a high measured about the value that was there say nothing of the one that
+  // is, and neither does the fact it was drawn from.
+  const without = <T>(cells: (T | undefined)[][]): (T | undefined)[][] =>
+    cells.map((column, j) =>
+      column.map((cell, i) =>
+        moved.some(({ series, row }) => series === j && row === i) ? undefined : cell,
+      ),
+    );
+  return [
+    spec,
+    {
+      ...data,
+      dataMin: rest.dataMin,
+      dataMax: rest.dataMax,
+      rightExtent: rest.rightExtent,
+      intervals: without(data.intervals),
+      facts: without(data.facts),
+      handles: rest.handles.map((h) => ({
+        ...h,
+        now: held.find(([i]) => i === h.index)?.[1] ?? h.now,
+      })),
+    },
+  ];
+};
 
 /** Phase 3126 (D90) — two axes on one set of gridlines. Each keeps its own nice
  * step, and both take the larger count of steps above zero and the larger count
@@ -901,7 +971,9 @@ const categoryAxis = (
   // timestamp cell carries through the row bridge. So the mark identity keeps
   // the ISO string while the geometry uses the integer, and neither has to be
   // derived from the other.
-  const timeValues: number[] = isTemporal ? categories.map((c) => timePlace(spec, c) ?? 0.0) : [];
+  const timeValues: number[] = isTemporal
+    ? categories.map((c) => chartTimePlace(spec, c) ?? 0.0)
+    : [];
 
   // ── Event markers (Phase 1491 — §4l) ───────────────────────────────────────
   //
@@ -931,7 +1003,7 @@ const categoryAxis = (
       const i = categories.indexOf(at.key);
       return i < 0 ? undefined : i;
     }
-    if (at.kind === 'Date' && isTemporal) return timePlace(spec, at.iso);
+    if (at.kind === 'Date' && isTemporal) return chartTimePlace(spec, at.iso);
     return undefined;
   };
 
@@ -984,7 +1056,7 @@ const categoryAxis = (
   // axis's ends: nothing widens them.
   /** Where an end of a window falls on the axis. */
   const placeOf = (stop: ChartStop): number | undefined => {
-    if (isTemporal) return typeof stop === 'string' ? timePlace(spec, stop) : undefined;
+    if (isTemporal) return typeof stop === 'string' ? chartTimePlace(spec, stop) : undefined;
     if (isNumericX) return typeof stop === 'number' && Number.isFinite(stop) ? stop : undefined;
     const at = categories.indexOf(typeof stop === 'string' ? stop : formatNum(stop));
     return at < 0 ? undefined : at;
@@ -1020,6 +1092,7 @@ const categoryAxis = (
     : (window ?? [
         ...timeValues,
         ...eventMarkers.map(([at]) => at),
+        ...data.handleReach,
         ...xBands.flatMap(([, a, b]) => [a, b]),
       ]);
 
@@ -1067,6 +1140,7 @@ const categoryAxis = (
     const present = [
       ...(spec.kind === 'Histogram' ? bins.flat() : xValues).filter((x) => !Number.isNaN(x)),
       ...referenceLinesX.map(([v]) => v),
+      ...data.handleReach,
     ];
     return present.length === 0 ? niceDomain(0.0, 1.0) : niceDomain(...extentOf(present));
   };
@@ -3914,7 +3988,91 @@ const readoutOf = (
     xAt: isContinuousX ? plot.xScale : (place) => plot.centreX(Math.trunc(place)),
     yAt: plot.yScale,
     valueWords: vAxis.tipValueText,
+    handleWords: handleWordsOf(spec, vAxis),
   };
+};
+
+/** `ChartReadout.handleWords`: a value as its axis writes one alone, a date to the day and an
+ * instant to the minute or finer. */
+const handleWordsOf =
+  (spec: ChartLowerSpec, vAxis: ValueAxis): ChartReadout['handleWords'] =>
+  (index, v) => {
+    const handle = spec.handles![index]!;
+    const { moves } = handle;
+    const { kind } = chartHandleKind(spec, handle);
+    if (kind === 'Day') return temporalLabel({ unit: 'Days', count: 1 }, v);
+    if (kind === 'Instant')
+      return instantLabel(v % 60000 === 0 ? 60000 : v % 1000 === 0 ? 1000 : 1, v);
+    if (moves.kind === 'ReferenceLineX') return formatNum(v);
+    const right =
+      moves.kind === 'Point' &&
+      spec.series?.find((s) => s.field === moves.series)?.axis === 'Secondary'
+        ? vAxis.right
+        : undefined;
+    return (right ?? vAxis).tipValueText(v);
+  };
+
+/** The scale of a value axis between two places in the drawing, for `drawingHandles`. */
+const valueScaleBetween =
+  (vAxis: ValueAxis, placeFrom: number, placeTo: number) =>
+  (secondary: boolean, kind: DrawingScaleKind): DrawingScale => {
+    const { niceLo, niceHi } = (secondary ? vAxis.right : undefined) ?? vAxis;
+    return {
+      kind,
+      placeFrom: r2(placeFrom),
+      placeTo: r2(placeTo),
+      valueFrom: niceLo,
+      valueTo: niceHi,
+    };
+  };
+
+/** Where a moved point stands on the category axis: the middle of its own bar, or its place
+ * on the line. */
+const pointAcross = (
+  { slots }: SeriesData,
+  marks: SeriesMarks,
+  [j, row]: readonly [number, number],
+): number => {
+  const slot = slots.findIndex((members) => members.includes(j));
+  return slot < 0 ? marks.xCentre(row) : marks.slotX(row, slot) + marks.slotW / 2.0;
+};
+
+/** The vertical frame's handles. A value outside the window has nothing here to drag. */
+const verticalHandles = (
+  spec: ChartLowerSpec,
+  data: SeriesData,
+  vAxis: ValueAxis,
+  xAxis: CategoryAxis,
+  plot: PlotArea,
+  marks: SeriesMarks,
+): readonly DrawingHandle[] => {
+  const { window } = xAxis;
+  const inside = ({ handle: { moves }, point, now }: DrawnHandle): boolean =>
+    window === undefined ||
+    (point !== undefined
+      ? xAxis.holds(point[1])
+      : moves.kind === 'ReferenceLine' || (now >= window[0] && now <= window[1]));
+  return drawingHandles(spec, data.plotted, data.handles.filter(inside), {
+    horizontal: false,
+    alongValues: valueScaleBetween(vAxis, plot.PLOT_Y1, plot.PLOT_Y0),
+    alongX: (kind) => ({
+      kind,
+      placeFrom: plot.xScale(xAxis.xNiceLo),
+      placeTo: plot.xScale(xAxis.xNiceHi),
+      valueFrom: xAxis.xNiceLo,
+      valueTo: xAxis.xNiceHi,
+    }),
+    across: ({ handle: { moves }, point }) =>
+      r2(
+        point === undefined
+          ? moves.kind === 'ReferenceLine'
+            ? plot.PLOT_X1
+            : plot.PLOT_Y1
+          : spec.kind === 'Scatter' && !xAxis.isTemporal
+            ? plot.xScaleRaw(xAxis.xValues[point[1]]!)
+            : pointAcross(data, marks, point),
+      ),
+  });
 };
 
 const readoutSeries = ({ plotted, muted }: SeriesData): readonly ChartReadoutSeries[] =>
@@ -3928,6 +4086,7 @@ const readoutSeries = ({ plotted, muted }: SeriesData): readonly ChartReadoutSer
 /** A chart whose series may be muted and which has no x axis to step along: a horizontal
  * bar or a grid of panels. */
 const legendReadout = (
+  spec: ChartLowerSpec,
   data: SeriesData,
   vAxis: ValueAxis,
   legend: readonly ChartLegendBox[],
@@ -3949,6 +4108,7 @@ const legendReadout = (
   xAt: (place) => place,
   yAt: (value) => value,
   valueWords: vAxis.tipValueText,
+  handleWords: handleWordsOf(spec, vAxis),
 });
 
 /** `seriesMarks` without the placeholders of muted series: a withheld row draws one for
@@ -3985,20 +4145,18 @@ const lowerSeries = (
   specIn: ChartLowerSpec,
   sourceRows: readonly ChartRow[],
   style: ChartLowerStyle | undefined,
-  muted: readonly number[],
-  window: ChartWindow | undefined,
+  view: ChartView,
   shared: SharedScales | undefined,
   layoutClauses: readonly string[],
   canvas: Canvas = DEFAULT_CANVAS,
 ): Lowered => {
-  const spec = layoutSpec(specIn);
-  const ownData = seriesData(spec, sourceRows, style, muted);
+  const [spec, ownData] = viewedData(layoutSpec(specIn), sourceRows, style, view);
   const data =
     shared === undefined
       ? ownData
       : { ...ownData, dataMin: shared.dataMin, dataMax: shared.dataMax };
   const vAxis = valueAxis(spec, data);
-  const ownXAxis = categoryAxis(spec, data, window);
+  const ownXAxis = categoryAxis(spec, data, view.window);
   const xAxis =
     shared !== undefined && ownXAxis.isContinuousX
       ? {
@@ -4106,7 +4264,7 @@ const lowerSeries = (
     viewBox: { minX: 0.0, minY: 0.0, width: canvas.width, height: canvas.height },
     shapes,
     style: {},
-    handles: [],
+    handles: verticalHandles(spec, data, vAxis, xAxis, plot, marks),
     ...(spec.title !== undefined ? { title: spec.title } : {}),
     ...(accessibleSummary !== undefined ? { description: literal(accessibleSummary) } : {}),
   };
@@ -4511,7 +4669,13 @@ const lowerHorizontalBar = (
       ...annotations.annotationLabelShapes,
     ],
     style: {},
-    handles: [],
+    handles: drawingHandles(spec, data.plotted, data.handles, {
+      horizontal: true,
+      alongValues: valueScaleBetween(vAxis, plotX0, plotX1),
+      // A horizontal bar's x axis is its categories, which no handle moves along.
+      alongX: (kind) => valueScaleBetween(vAxis, plotX0, plotX1)(false, kind),
+      across: ({ point }) => r2(point === undefined ? plotY1 : pointAcross(data, marks, point)),
+    }),
     ...(spec.title !== undefined ? { title: spec.title } : {}),
     ...(accessibleSummary !== undefined ? { description: literal(accessibleSummary) } : {}),
   };
@@ -4532,7 +4696,7 @@ const lowerHorizontalBar = (
       xLabelStride: Math.min(1, n),
       truncatedCategoryLabels: truncatedCount(categories, categoryTexts),
     }),
-    readout: () => legendReadout(data, vAxis, titles.legendBoxes),
+    readout: () => legendReadout(spec, data, vAxis, titles.legendBoxes),
   };
 };
 
@@ -4549,7 +4713,7 @@ const lowerFaceted = (
   const keys = facetKeysOf(field, rows);
   const count = keys.length;
   const clauses = layoutClausesOf(spec, count);
-  if (count === 0) return lowerSeries(spec, rows, style, muted, undefined, undefined, clauses);
+  if (count === 0) return lowerSeries(spec, rows, style, { muted }, undefined, clauses);
 
   // The whole chart's stages: the shared scales, the legend and the titles.
   const data = seriesData(spec, rows, style, muted);
@@ -4612,18 +4776,15 @@ const lowerFaceted = (
   };
 
   const panels = keys.map((key, i) => {
-    const { subtitle: _subtitle, sortBy: _sortBy, facetField: _facetField, ...kept } = spec;
+    const {
+      subtitle: _subtitle,
+      sortBy: _sortBy,
+      facetField: _facetField,
+      handles: _handles,
+      ...kept
+    } = spec;
     const panelSpec: ChartLowerSpec = { ...kept, title: literal(key), legendPosition: 'None' };
-    const panel = lowerSeries(
-      panelSpec,
-      panelRows(key),
-      style,
-      muted,
-      undefined,
-      shared,
-      [],
-      panelCanvas,
-    );
+    const panel = lowerSeries(panelSpec, panelRows(key), style, { muted }, shared, [], panelCanvas);
     const dx = r2((i % columns) * cellW);
     const dy = r2(gridY0 + Math.floor(i / columns) * cellH);
     return {
@@ -4653,7 +4814,7 @@ const lowerFaceted = (
         sharedMeasures(spec, data, xAxis, frm, legendBox, plot, [], []),
         panels.map((p) => p.measure()),
       ),
-    readout: () => legendReadout(data, vAxis, titles.legendBoxes),
+    readout: () => legendReadout(spec, data, vAxis, titles.legendBoxes),
   };
 };
 

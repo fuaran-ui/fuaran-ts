@@ -57,7 +57,9 @@ import type {
   ChartAnnotation,
   ChartAnnotationRange,
   ChartScale,
+  ChartHandleMove,
   ChartYScale,
+  DrawingScaleKind,
   ChartAnnotationX,
   ColumnErased,
   ColumnWidth,
@@ -1307,6 +1309,7 @@ const encDialect = (() => {
         Affordance: affordanceRecord as Enc,
         AffordanceAlias: affordanceAlias as Enc,
         // Phase 2654 — the chart channels' records, generic over the IDL.
+        ChartHandle: chartHandle as Enc,
         ChartInterval: chartInterval as Enc,
         ChartSeriesSpec: chartSeriesSpec as Enc,
         ChartSort: chartSort as Enc,
@@ -1316,6 +1319,7 @@ const encDialect = (() => {
         DrawingAxisBinding: drawingAxisBinding as Enc,
         DrawingHandle: drawingHandle as Enc,
         DrawingManipulation: drawingManipulation as Enc,
+        DrawingScale: drawingScale as Enc,
         EffectClass: effectClass as Enc,
         FilterSpec: filterSpec as Enc,
         FormField: formField as Enc,
@@ -1340,8 +1344,10 @@ const encDialect = (() => {
         BoxLayout: boxLayout as Enc,
         CellFormat: cellFormat as Enc,
         ChartAnnotation: chartAnnotation as Enc,
+        ChartHandleMove: chartHandleMove as Enc,
         ChartScale: chartScale as Enc,
         ChartYScale: chartYScale as Enc,
+        DrawingScaleKind: drawingScaleKind as Enc,
         Format: formatIntent as Enc,
         HoleDecl: holeDecl as Enc,
         MediaKind: mediaKind as Enc,
@@ -1739,6 +1745,18 @@ const rangePair = (p: readonly [number, number]): string =>
 const drawingAxisBinding = recordEncoder('DrawingAxisBinding');
 const drawingHandle = recordEncoder('DrawingHandle');
 const drawingManipulation = recordEncoder('DrawingManipulation');
+const drawingScale = recordEncoder('DrawingScale');
+
+/** Phase 3129 (D94) — how a place along a handle's axis is read as a value. */
+const drawingScaleKind = (k: DrawingScaleKind): string =>
+  caseObj(
+    k.kind,
+    k.kind === 'SymLog'
+      ? [['linearThreshold', num(k.linearThreshold)]]
+      : k.kind === 'Instant' && k.zoned
+        ? [['zoned', bool(true)]]
+        : [],
+  );
 
 const drawingSpec = specEncoder('Drawing');
 const dividerSpec = specEncoder('Divider');
@@ -2350,6 +2368,30 @@ const chartAnnotation = (a: ChartAnnotation): string => {
       return caseObj('RangeBand', [['range', chartAnnotationRange(a.range)], ...label]);
   }
 };
+
+/** Phase 3129 (D94) — what a reader drags on a chart, and how far. */
+const chartHandleMove = (m: ChartHandleMove): string => {
+  const between: Field[] =
+    m.kind === 'EventMarker'
+      ? [
+          ['max', str(m.max)],
+          ['min', str(m.min)],
+        ]
+      : [
+          ['max', num(m.max)],
+          ['min', num(m.min)],
+        ];
+  switch (m.kind) {
+    case 'EventMarker':
+      return caseObj(m.kind, [['at', str(m.at)], ...between]);
+    case 'Point':
+      return caseObj(m.kind, [...between, ['series', str(m.series)], ['x', str(m.x)]]);
+    default:
+      return caseObj(m.kind, [...between, ['value', num(m.value)]]);
+  }
+};
+
+const chartHandle = recordEncoder('ChartHandle');
 
 /** Phase 3127 (D91) — how a value axis is scaled. */
 const chartYScale = (s: ChartYScale): string =>

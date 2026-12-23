@@ -5,8 +5,21 @@
 // state a window is held in, and every step a pointer or a key makes over the stops.
 // Nothing here touches a page. `chart-lowering/exploration/` pins it across hosts.
 
-import type { ChartKind, CurveCommand, DrawPoint, JsonValue, Shape } from '@fuaran-ui/schema';
-import { CHART_WINDOW_MEMBER, chartHasNumberAxis } from '@fuaran-ui/schema';
+import type {
+  ChartHandleMembers,
+  ChartKind,
+  CurveCommand,
+  DrawPoint,
+  JsonValue,
+  Shape,
+} from '@fuaran-ui/schema';
+import {
+  CHART_WINDOW_MEMBER,
+  chartHandleEnds,
+  chartHandleKind,
+  chartHasNumberAxis,
+  scaleOfHeld,
+} from '@fuaran-ui/schema';
 
 import { r2 } from './layout.js';
 
@@ -20,11 +33,17 @@ export interface ChartWindow {
   readonly to: ChartStop;
 }
 
+/** The value a chart's handle holds, by its place in the chart's `handles` and in its
+ * axis's own units (Phase 3129, D94). */
+export type HeldValue = readonly [number, number];
+
 /** What a reader has done to a chart: the series muted, by their place in the
- * chart's own order, and the stretch of the x axis it is drawn over. */
+ * chart's own order, the stretch of the x axis it is drawn over, and the values its
+ * handles hold. */
 export interface ChartView {
   readonly muted: readonly number[];
   readonly window?: ChartWindow | undefined;
+  readonly held?: readonly HeldValue[] | undefined;
 }
 
 /** The chart as its author stated it. */
@@ -110,6 +129,9 @@ export interface ChartReadout {
   readonly yAt: (value: number) => number;
   /** A value of the left axis as every readout writes it. */
   readonly valueWords: (value: number) => string;
+  /** Phase 3129 (D94) — a value of the axis the chart's nth handle moves along, as that axis
+   * writes one. */
+  readonly handleWords: (index: number, value: number) => string;
 }
 
 // ── Windows ──────────────────────────────────────────────────────────────────
@@ -173,15 +195,31 @@ export const readValueRange = (read: (key: string) => unknown, key: string): Spa
   return typeof lo === 'number' && typeof hi === 'number' && lo <= hi ? [lo, hi] : undefined;
 };
 
+/** The values state holds under a chart's handles (Phase 3129, D94): each at the nearer end
+ * where it lies beyond one, and none where state holds nothing the axis can place, which
+ * rests the handle. */
+export const readHandles = (
+  read: (key: string) => unknown,
+  spec: ChartHandleMembers,
+): readonly HeldValue[] =>
+  (spec.handles ?? []).flatMap((handle, i) => {
+    const [least, most] = chartHandleEnds(spec, handle);
+    const held = scaleOfHeld(chartHandleKind(spec, handle), read(handle.stateKey));
+    return held === undefined ? [] : [[i, Math.min(most, Math.max(least, held))] as const];
+  });
+
 /** The view every host draws first: the window state holds under the chart's
- * `viewportStateKey`, and nothing muted. */
+ * `viewportStateKey`, the values it holds under the handles' keys, and nothing muted. */
 export const viewInState = (
-  spec: { readonly kind: ChartKind; readonly viewportStateKey?: string | undefined },
+  spec: ChartHandleMembers,
   read: (key: string) => unknown,
 ): ChartView => {
   const window =
     spec.viewportStateKey === undefined ? undefined : readWindow(read, spec, spec.viewportStateKey);
-  return window === undefined ? WHOLE_VIEW : { muted: [], window };
+  const held = readHandles(read, spec);
+  return window === undefined && held.length === 0
+    ? WHOLE_VIEW
+    : { muted: [], window, ...(held.length === 0 ? {} : { held }) };
 };
 
 /** The window from one stop to another. */
@@ -612,6 +650,7 @@ export const chartExploration = {
   nearestEntry,
   nearestStop,
   placeCard,
+  readHandles,
   readValueRange,
   readWindow,
   selectionWords,

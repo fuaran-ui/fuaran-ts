@@ -101,6 +101,7 @@ import type {
   ChartAnnotation,
   ChartAnnotationRange,
   ChartScale,
+  ChartHandleMove,
   ChartYScale,
   ChartAnnotationX,
   ColumnErased,
@@ -120,6 +121,8 @@ import type {
   DrawStyle,
   DrawingAxisBinding,
   DrawingHandle,
+  DrawingScale,
+  DrawingScaleKind,
   DrawingManipulation,
   Shape,
   ViewBox,
@@ -1721,6 +1724,62 @@ const decodeChartAnnotation = (w: Walk, path: string, j: JsonAst): R<ChartAnnota
         disc.value,
         'ReferenceLine, EventMarker, RangeBand, ReferenceLineX',
       );
+  }
+};
+
+/** An ISO 8601 date a chart addresses its axis by. */
+const requireIsoDate: Decoder<string> = (w, path, j) =>
+  andThen(requireString(w, path, j), (date) =>
+    isCanonicalIsoDay(date)
+      ? ok(date)
+      : wrongType(
+          path,
+          'a canonical ISO-8601 date (YYYY-MM-DD, optionally followed by a time) naming a real calendar day',
+        ),
+  );
+
+/** What a reader drags on a chart (Phase 3129, D94): its shape, finite numbers, and dates
+ * that name a day. What each needs beside it is the validator's (FUARAN217). */
+const decodeChartHandleMove: Decoder<ChartHandleMove> = (w, path, j) => {
+  const fo = requireObject(w, path, j);
+  if (!fo.ok) return fo;
+  const f = fo.value;
+  const disc = requireDiscriminator(path, f);
+  if (!disc.ok) return disc;
+  const member = <T>(name: string, dec: Decoder<T>): R<T> =>
+    reqField(w, path, f, name, `a handle's ${name}`, dec);
+  switch (disc.value) {
+    case 'ReferenceLine':
+    case 'ReferenceLineX': {
+      const max = member('max', requireFiniteAxisParam);
+      const min = member('min', requireFiniteAxisParam);
+      const value = member('value', requireFiniteAxisParam);
+      if (!max.ok || !min.ok || !value.ok) return failed(max, min, value);
+      return ok({ kind: disc.value, max: max.value, min: min.value, value: value.value });
+    }
+    case 'EventMarker': {
+      const max = member('max', requireIsoDate);
+      const min = member('min', requireIsoDate);
+      const at = member('at', requireIsoDate);
+      if (!max.ok || !min.ok || !at.ok) return failed(max, min, at);
+      return ok({ kind: 'EventMarker', at: at.value, max: max.value, min: min.value });
+    }
+    case 'Point': {
+      const max = member('max', requireFiniteAxisParam);
+      const min = member('min', requireFiniteAxisParam);
+      const series = member('series', requireString);
+      const x = member('x', requireString);
+      if (!max.ok || !min.ok || !series.ok || !x.ok) return failed(max, min, series, x);
+      return ok({
+        kind: 'Point',
+        max: max.value,
+        min: min.value,
+        series: series.value,
+        x: x.value,
+      });
+    }
+    default:
+      return unknownDuCase(path, disc.value, 'ReferenceLine, ReferenceLineX, EventMarker, Point');
   }
 };
 
@@ -5199,6 +5258,7 @@ const dialect = (() => {
         // are the `Select`'s (`checkSelectGroups`).
         SelectOptionGroup: recordDecoder('SelectOptionGroup'),
         // Phase 2654 — the chart channels' records, generic over the IDL.
+        ChartHandle: recordDecoder('ChartHandle'),
         ChartInterval: recordDecoder('ChartInterval'),
         ChartSeriesSpec: recordDecoder('ChartSeriesSpec'),
         ChartSort: recordDecoder('ChartSort'),
@@ -5209,6 +5269,7 @@ const dialect = (() => {
         DrawingAxisBinding: decodeDrawingAxisBinding(false),
         DrawingHandle: decodeDrawingHandle,
         DrawingManipulation: decodeDrawingManipulation,
+        DrawingScale: decodeDrawingScale,
         EffectClass: decodeEffectClass,
         FilterSpec: decodeFilterSpec,
         FormField: decodeFormField,
@@ -5228,8 +5289,10 @@ const dialect = (() => {
         BoxLayout: decodeBoxLayout,
         CellFormat: decodeCellFormat,
         ChartAnnotation: decodeChartAnnotation,
+        ChartHandleMove: decodeChartHandleMove,
         ChartScale: decodeChartScale,
         ChartYScale: decodeChartYScale,
+        DrawingScaleKind: decodeDrawingScaleKind,
         Format: decodeFormat,
         HoleDecl: decodeHoleDecl,
         MediaKind: decodeMediaKind,
@@ -6221,6 +6284,61 @@ const validateHandleStateKey = (path: string, r: R<string | undefined>): R<strin
   return r;
 };
 
+const decodeDrawingScaleKind: Decoder<DrawingScaleKind> = (w, path, j) => {
+  const fo = requireObject(w, path, j);
+  if (!fo.ok) return fo;
+  const f = fo.value;
+  const disc = requireDiscriminator(path, f);
+  if (!disc.ok) return disc;
+  switch (disc.value) {
+    case 'Linear':
+    case 'Log10':
+    case 'Day':
+      return ok({ kind: disc.value });
+    case 'SymLog': {
+      const threshold = reqField(
+        w,
+        path,
+        f,
+        'linearThreshold',
+        'DrawingScaleKind linearThreshold finite number',
+        requireFiniteAxisParam,
+      );
+      return threshold.ok ? ok({ kind: 'SymLog', linearThreshold: threshold.value }) : threshold;
+    }
+    case 'Instant': {
+      const zoned = optField(w, path, f, 'zoned', requireBool);
+      return zoned.ok ? ok({ kind: 'Instant', zoned: zoned.value ?? false }) : zoned;
+    }
+    default:
+      return unknownDuCase(path, disc.value, 'Linear, Log10, SymLog, Day, Instant');
+  }
+};
+
+/** A handle axis's scale (Phase 3129, D94): its shape, and numbers a place can be read from.
+ * Whether it can be turned back into a value is the validator's (FUARAN216). */
+const decodeDrawingScale: Decoder<DrawingScale> = (w, path, j) => {
+  const fo = requireObject(w, path, j);
+  if (!fo.ok) return fo;
+  const f = fo.value;
+  const kind = reqField(w, path, f, 'kind', 'DrawingScaleKind', decodeDrawingScaleKind);
+  const number = (name: string): R<number> =>
+    reqField(w, path, f, name, `DrawingScale ${name} finite number`, requireFiniteAxisParam);
+  const placeFrom = number('placeFrom');
+  const placeTo = number('placeTo');
+  const valueFrom = number('valueFrom');
+  const valueTo = number('valueTo');
+  if (!kind.ok || !placeFrom.ok || !placeTo.ok || !valueFrom.ok || !valueTo.ok)
+    return failed(kind, placeFrom, placeTo, valueFrom, valueTo);
+  return ok({
+    kind: kind.value,
+    placeFrom: placeFrom.value,
+    placeTo: placeTo.value,
+    valueFrom: valueFrom.value,
+    valueTo: valueTo.value,
+  });
+};
+
 const decodeDrawingHandle: Decoder<DrawingHandle> = (w, path, j) => {
   const fo = requireObject(w, path, j);
   if (!fo.ok) return fo;
@@ -6246,6 +6364,8 @@ const decodeDrawingHandle: Decoder<DrawingHandle> = (w, path, j) => {
   const y = optField(w, path, f, 'y', requireFiniteAxisParam);
   const xBounds = optField(w, path, f, 'xBounds', decodeHandleBounds);
   const yBounds = optField(w, path, f, 'yBounds', decodeHandleBounds);
+  const xScale = optField(w, path, f, 'xScale', decodeDrawingScale);
+  const yScale = optField(w, path, f, 'yScale', decodeDrawingScale);
   const stepRaw = optField(w, path, f, 'step', requireFiniteAxisParam);
   const step: R<number | undefined> =
     stepRaw.ok && stepRaw.value !== undefined && stepRaw.value <= 0
@@ -6267,9 +6387,24 @@ const decodeDrawingHandle: Decoder<DrawingHandle> = (w, path, j) => {
     !xBounds.ok ||
     !yBounds.ok ||
     !step.ok ||
-    !hitRadius.ok
+    !hitRadius.ok ||
+    !xScale.ok ||
+    !yScale.ok
   ) {
-    return failed(id, label, xStateKey, yStateKey, x, y, xBounds, yBounds, step, hitRadius);
+    return failed(
+      id,
+      label,
+      xStateKey,
+      yStateKey,
+      x,
+      y,
+      xBounds,
+      yBounds,
+      step,
+      hitRadius,
+      xScale,
+      yScale,
+    );
   }
 
   if (xStateKey.value === undefined && yStateKey.value === undefined) {
@@ -6323,6 +6458,8 @@ const decodeDrawingHandle: Decoder<DrawingHandle> = (w, path, j) => {
       ...(yBounds.value !== undefined ? { yBounds: yBounds.value } : {}),
       ...(step.value !== undefined ? { step: step.value } : {}),
       ...(hitRadius.value !== undefined ? { hitRadius: hitRadius.value } : {}),
+      ...(xScale.value !== undefined ? { xScale: xScale.value } : {}),
+      ...(yScale.value !== undefined ? { yScale: yScale.value } : {}),
     }),
   );
 };

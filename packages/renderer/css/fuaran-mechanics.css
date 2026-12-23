@@ -732,8 +732,25 @@ body {
   cursor: grab;
 }
 
-.fuaran-drawing-handle--dragging {
+.fuaran-drawing-handle[aria-orientation="horizontal"] {
+  cursor: ew-resize;
+}
+
+.fuaran-drawing-handle[aria-orientation="vertical"] {
+  cursor: ns-resize;
+}
+
+.fuaran-drawing-handle.fuaran-drawing-handle--dragging {
   cursor: grabbing;
+}
+
+/* A target of 24 CSS pixels, however small the drawing is shown. */
+.fuaran-drawing-handle-touch {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 24;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
 }
 
 .fuaran-button {

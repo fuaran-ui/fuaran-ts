@@ -15,10 +15,9 @@ import {
   isWithheldRow,
   presentValueOf,
   stringOf,
-  timePlace,
 } from './spec.js';
 import { SUMMARY_MAX_NAME_CHARS, clampText } from './summary.js';
-import { chartBinWords, firstBinProblem } from '@fuaran-ui/schema';
+import { chartBinWords, chartTimePlace, firstBinProblem } from '@fuaran-ui/schema';
 
 /** A refusal with its words: what the drawing shows and says. */
 export interface Refusal {
@@ -84,7 +83,7 @@ const instants = (spec: ChartLowerSpec, rows: readonly ChartRow[]): Refusal | un
   if (spec.xScale !== 'Instant' || !drawsTimeAxis(spec)) return undefined;
   const unplaced = rows
     .map((r) => stringOf(r, spec.xField))
-    .filter((text) => timePlace(spec, text) === undefined);
+    .filter((text) => chartTimePlace(spec, text) === undefined);
   if (unplaced.length === 0) return undefined;
   const text = clampText(SUMMARY_MAX_NAME_CHARS, unplaced[0]!);
   return refuse(

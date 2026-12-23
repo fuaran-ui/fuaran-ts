@@ -494,6 +494,7 @@ describe('apply engine — nested paths (Phase 364)', () => {
           normalized: false,
           markers: false,
           showNavigator: false,
+          handles: [],
           exportable: false,
         },
       },

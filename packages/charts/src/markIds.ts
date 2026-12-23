@@ -5,10 +5,12 @@
 // format is the lowering's own (`withMark`, `placeInPanel`), and a second
 // statement of it elsewhere would be free to drift.
 
+import { chartTimePlace } from '@fuaran-ui/schema';
+
 import { heatmapCellKey } from './heatmap.js';
 import { formatNum } from './layout.js';
 import type { ChartLowerSpec, ChartRow } from './spec.js';
-import { facetApplies, isTimeScale, presentValueOf, stringOf, timePlace } from './spec.js';
+import { facetApplies, isTimeScale, presentValueOf, stringOf } from './spec.js';
 
 /** The x key a row contributes to its mark's id, in the form its kind stamps. */
 export const unfacetedMarkKeyOf = (spec: ChartLowerSpec): ((row: ChartRow) => string) => {
@@ -16,7 +18,7 @@ export const unfacetedMarkKeyOf = (spec: ChartLowerSpec): ((row: ChartRow) => st
   return spec.kind === 'Scatter'
     ? (row: ChartRow): string => {
         const x = isTimeScale(spec)
-          ? (timePlace(spec, category(row)) ?? 0.0)
+          ? (chartTimePlace(spec, category(row)) ?? 0.0)
           : presentValueOf(row, spec.xField);
         // A missing x has no position and draws no mark, so it keys nothing.
         return x === undefined ? '' : formatNum(x);

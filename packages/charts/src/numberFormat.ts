@@ -6,7 +6,9 @@
 
 import type { Format } from '@fuaran-ui/schema';
 
-import { decadeOf, formatNum, pow10, r2 } from './layout.js';
+import { decadeOf, pow10 } from '@fuaran-ui/schema';
+
+import { formatNum, r2 } from './layout.js';
 
 // ─── The canonical invariant number formatter (Phase 876) ────
 //

@@ -7,6 +7,7 @@
 import type {
   ChartAnnotation,
   ChartDataLabels,
+  ChartHandle,
   ChartKind,
   ChartLegendPosition,
   ChartScale,
@@ -18,12 +19,11 @@ import type {
   TextSource,
 } from '@fuaran-ui/schema';
 
-import { decimalToFloat, parseIsoInstant } from '@fuaran-ui/core-twins';
+import { decimalToFloat } from '@fuaran-ui/core-twins';
 import { chartDrawsSeries, isDecimalCell } from '@fuaran-ui/schema';
 
 import { formatNum } from './layout.js';
 import type { ChartAxisUnitMode } from './numberFormat.js';
-import { tryParseDay } from './temporalAxis.js';
 
 // ─── The chart spec (the neutral cross-host lowering input) ────────────────────
 
@@ -188,6 +188,14 @@ export interface ChartLowerSpec {
   readonly centreLabel?: TextSource;
   readonly binEndField?: string;
   /**
+   * Phase 3129 (D94, WIRE_FORMAT §3.6.50) — the values a reader drags, each under a State key
+   * of its own. The drawing carries them as its own `handles`; a chart's keys for its window
+   * and its selection are here because no handle may take one.
+   */
+  readonly handles?: readonly ChartHandle[];
+  readonly viewportStateKey?: string;
+  readonly brushStateKey?: string;
+  /**
    * Phase 2976 — the column order the rows' SOURCE states: the schema names of
    * the table the rows were read off (WIRE_FORMAT §3.6.29). Never an authored
    * member of the chart — a renderer fills it from the resolved schema, and it is
@@ -290,13 +298,6 @@ export const isTimeScale = (spec: ChartLowerSpec): boolean =>
  * its own. */
 export const drawsTimeAxis = (spec: ChartLowerSpec): boolean =>
   spec.kind !== 'Pie' && spec.kind !== 'Donut' && spec.kind !== 'Histogram' && isTimeScale(spec);
-
-/** Where such an axis puts a date: a day on a `Temporal` axis, which discards the time of
- * day, and a millisecond on an `Instant` one, which keeps it. An unparseable cell reads as
- * the epoch on the first, whose grounding rule (FUARAN097) is loud upstream, and refuses
- * the chart on the second. */
-export const timePlace = (spec: ChartLowerSpec, iso: string): number | undefined =>
-  spec.xScale === 'Instant' ? parseIsoInstant(iso) : tryParseDay(iso);
 
 /** Whether the chart reads its series off its rows: it states them nowhere. */
 export const derivesSeries = (spec: ChartLowerSpec): boolean =>

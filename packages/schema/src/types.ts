@@ -349,6 +349,44 @@ export type ChartAnnotation =
   // `EventMarker`'s address.
   | { readonly kind: 'ReferenceLineX'; readonly value: number; readonly label?: TextSource };
 
+/**
+ * Phase 3129 (D94) — what a chart's handle moves: a line on the value axis, a line across a
+ * numeric x axis, a marker on an axis of dates, or one plotted value. Each has the two ends
+ * it moves between, which the axis reaches from the start; the first three state where they
+ * rest, and a point rests at its row's own value.
+ */
+export type ChartHandleMove =
+  | {
+      readonly kind: 'ReferenceLine';
+      readonly max: number;
+      readonly min: number;
+      readonly value: number;
+    }
+  | {
+      readonly kind: 'ReferenceLineX';
+      readonly max: number;
+      readonly min: number;
+      readonly value: number;
+    }
+  | {
+      readonly kind: 'EventMarker';
+      readonly at: string;
+      readonly max: string;
+      readonly min: string;
+    }
+  | {
+      readonly kind: 'Point';
+      readonly max: number;
+      readonly min: number;
+      readonly series: string;
+      readonly x: string;
+    };
+
+/** Phase 3129 (D94) — a value a reader drags on a chart (`ChartSpec.handles`), held as one
+ * number or one date under `stateKey`. `step` is in the axis's units: days on a `Temporal`
+ * axis and seconds on an `Instant` one. */
+export interface ChartHandle extends IdlRecord<'ChartHandle'> {}
+
 /** Phase 2654 (D39) — a chart's INTERVAL channel (`ChartSpec.interval`): the
  * columns holding each datum's low and high ends, on the single series. */
 export interface ChartInterval {
@@ -2344,6 +2382,19 @@ export type Shape =
  */
 export interface DrawingHandle extends IdlRecord<'DrawingHandle'> {}
 
+/** Phase 3129 (D94) — how the values of a handle's axis are spaced and what state holds
+ * them as: a number, a day (`YYYY-MM-DD`) or an instant, ending in `Z` where `zoned`. */
+export type DrawingScaleKind =
+  | { readonly kind: 'Linear' }
+  | { readonly kind: 'Log10' }
+  | { readonly kind: 'SymLog'; readonly linearThreshold: number }
+  | { readonly kind: 'Day' }
+  | { readonly kind: 'Instant'; readonly zoned: boolean };
+
+/** Phase 3129 (D94) — what a place along a handle's axis means: two places in the drawing
+ * and the value at each. */
+export interface DrawingScale extends IdlRecord<'DrawingScale'> {}
+
 /**
  * Phase 3076 — one declarative 2D delta- or factor-driven numeric channel
  * bound to a reactive `State` key on `DrawingSpec.manipulation`.
@@ -3419,6 +3470,7 @@ export interface RecordTypes<TMsg> {
     CellKindErased<TMsg>,
     { kind: 'ButtonGroup' }
   >['buttons'][number];
+  readonly ChartHandle: ChartHandle;
   readonly ChartInterval: ChartInterval;
   readonly ChartSeriesSpec: ChartSeriesSpec;
   readonly ChartSort: ChartSort;
@@ -3433,6 +3485,7 @@ export interface RecordTypes<TMsg> {
   readonly DrawingAxisBinding: DrawingAxisBinding;
   readonly DrawingHandle: DrawingHandle;
   readonly DrawingManipulation: DrawingManipulation;
+  readonly DrawingScale: DrawingScale;
   readonly EffectClass: EffectClass;
   readonly FieldRule: FieldRule;
   readonly FilterSpec: FilterSpec<TMsg>;
@@ -3472,10 +3525,12 @@ export interface UnionTypes<TMsg> {
   readonly ChartAnnotation: ChartAnnotation;
   readonly ChartAnnotationRange: ChartAnnotationRange;
   readonly ChartAnnotationX: ChartAnnotationX;
+  readonly ChartHandleMove: ChartHandleMove;
   readonly ChartScale: ChartScale;
   readonly ChartYScale: ChartYScale;
   readonly ColumnWidth: ColumnWidth;
   readonly CurveCommand: CurveCommand;
+  readonly DrawingScaleKind: DrawingScaleKind;
   readonly FormFieldKind: FormFieldKind<TMsg>;
   readonly Format: Format;
   readonly FragmentArg: FragmentArg<TMsg>;
