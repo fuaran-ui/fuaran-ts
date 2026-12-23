@@ -15,7 +15,7 @@
 // any of them is read by all of them — and lesson 3 makes that concrete.
 
 import { encodeNode, decodeNode, apply, type TreeOp } from '@fuaran-ui/ops';
-import { fuaran, format, preEmitValidate, type Node } from '@fuaran-ui/ui';
+import { fuaran, format, node, preEmitValidate, type Node } from '@fuaran-ui/ui';
 import { nodeId } from '@fuaran-ui/schema';
 import {
   applyTo,
@@ -56,34 +56,40 @@ const salesDashboard = (): Node<never> =>
         id: 'sales-kpis',
         cols: 3,
         children: [
-          fuaran.metric<never>({
-            id: 'sales-revenue',
-            label: 'Revenue',
-            value: 142500,
-            format: format.currency('GBP'),
-            tone: 'Brand',
-          }),
+          node.withTone(
+            'Brand',
+            fuaran.metric<never>({
+              id: 'sales-revenue',
+              label: 'Revenue',
+              value: 142500,
+              format: format.currency('GBP'),
+            }),
+          ),
           fuaran.metric<never>({
             id: 'sales-orders',
             label: 'Orders',
             value: 1284,
             format: format.number(0),
           }),
-          fuaran.metric<never>({
-            id: 'sales-conversion',
-            label: 'Conversion',
-            value: 0.043,
-            format: format.percent(1),
-            tone: 'Success',
-          }),
+          node.withTone(
+            'Success',
+            fuaran.metric<never>({
+              id: 'sales-conversion',
+              label: 'Conversion',
+              value: 0.043,
+              format: format.percent(1),
+            }),
+          ),
         ],
       }),
-      fuaran.callout<never>({
-        id: 'sales-note',
-        tone: 'Info',
-        heading: 'Where this came from',
-        body: 'This whole page is one value. The JSON below is all a renderer needs.',
-      }),
+      node.withTone(
+        'Info',
+        fuaran.callout<never>({
+          id: 'sales-note',
+          heading: 'Where this came from',
+          body: 'This whole page is one value. The JSON below is all a renderer needs.',
+        }),
+      ),
     ],
   });
 
@@ -491,13 +497,15 @@ const lessonOperations = (): void => {
 
   const first = runnable[0];
   if (first !== undefined) {
-    const built = fuaran.metric<never>({
-      id: 'kpi',
-      label: 'Net revenue',
-      value: 142500,
-      format: format.currency('GBP'),
-      tone: 'Brand',
-    });
+    const built = node.withTone(
+      'Brand',
+      fuaran.metric<never>({
+        id: 'kpi',
+        label: 'Net revenue',
+        value: 142500,
+        format: format.currency('GBP'),
+      }),
+    );
     console.log();
     console.log(`  Dispatched ${first.id} -> ${encodeNode(built)}`);
   }

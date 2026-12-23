@@ -10,7 +10,7 @@
 // Controlled inputs use `binding.state(...)`, resolved against the same
 // `BindingSources` on both the authored and the decoded tree.
 
-import { action, binding, column, fuaran, format } from '@fuaran-ui/ui';
+import { action, binding, column, fuaran, format, node } from '@fuaran-ui/ui';
 import type {
   Action,
   CellValue,
@@ -56,15 +56,17 @@ const canonicalSection = (model: Model): Node<AppMsg> =>
     id: 'channel-analysis',
     children: [
       fuaran.heading<AppMsg>({ id: 'canonical-h', text: 'Channel analysis', level: 2 }),
-      fuaran.metric<AppMsg>({
-        id: 'revenue-kpi',
-        label: 'Revenue',
-        value: 142500,
-        format: format.currency('GBP'),
-        tone: 'Brand',
-        trend: 0.083,
-        trendFormat: format.percent(1),
-      }),
+      node.withTone(
+        'Brand',
+        fuaran.metric<AppMsg>({
+          id: 'revenue-kpi',
+          label: 'Revenue',
+          value: 142500,
+          format: format.currency('GBP'),
+          trend: 0.083,
+          trendFormat: format.percent(1),
+        }),
+      ),
       fuaran.grid<Channel, AppMsg>({
         id: 'channel-grid',
         source: binding.static<readonly Channel[]>(visibleChannels(model)),
@@ -112,17 +114,15 @@ const counterSection = (): Node<AppMsg> =>
         id: 'counter-buttons',
         orientation: 'Horizontal',
         children: [
-          fuaran.button<AppMsg>({
+          fuaran.secondaryButton<AppMsg>({
             id: 'btn-dec',
             label: '− Decrement',
             onClick: dispatch({ t: 'Decrement' }),
-            variant: 'Secondary',
           }),
-          fuaran.button<AppMsg>({
+          fuaran.primaryButton<AppMsg>({
             id: 'btn-inc',
             label: '+ Increment',
             onClick: dispatch({ t: 'Increment' }),
-            variant: 'Primary',
           }),
         ],
       }),
@@ -135,12 +135,14 @@ const tierLegendFragment = (): Node<AppMsg> =>
   fuaran.fragmentDecl<AppMsg>({
     id: 'tier-legend-decl',
     name: FRAGMENT_NAME,
-    body: fuaran.callout<AppMsg>({
-      id: 'tier-legend-body',
-      tone: 'Info',
-      heading: 'Privacy tiers',
-      body: 'Tier 0 plaintext · Tier 1 pseudonymised · Tier 2 homomorphic.',
-    }),
+    body: node.withTone(
+      'Info',
+      fuaran.callout<AppMsg>({
+        id: 'tier-legend-body',
+        heading: 'Privacy tiers',
+        body: 'Tier 0 plaintext · Tier 1 pseudonymised · Tier 2 homomorphic.',
+      }),
+    ),
   });
 
 // ─── Showcase: every other shipped NodeKind the demo exercises ───────────────
@@ -236,15 +238,26 @@ const showcaseSection = (model: Model): Node<AppMsg> => {
                 orientation: 'Horizontal',
                 wrap: true,
                 children: [
-                  fuaran.badge<AppMsg>({ id: 'b-neutral', label: 'Neutral', variant: 'Neutral' }),
-                  fuaran.badge<AppMsg>({ id: 'b-brand', label: 'Brand', variant: 'Brand' }),
-                  fuaran.badge<AppMsg>({ id: 'b-success', label: 'Success', variant: 'Success' }),
-                  fuaran.badge<AppMsg>({ id: 'b-warning', label: 'Warning', variant: 'Warning' }),
-                  fuaran.badge<AppMsg>({
-                    id: 'b-critical',
-                    label: 'Critical',
-                    variant: 'Critical',
-                  }),
+                  node.withTone(
+                    'Subdued',
+                    fuaran.badge<AppMsg>({ id: 'b-neutral', label: 'Neutral' }),
+                  ),
+                  node.withTone('Brand', fuaran.badge<AppMsg>({ id: 'b-brand', label: 'Brand' })),
+                  node.withTone(
+                    'Success',
+                    fuaran.badge<AppMsg>({ id: 'b-success', label: 'Success' }),
+                  ),
+                  node.withTone(
+                    'Warning',
+                    fuaran.badge<AppMsg>({ id: 'b-warning', label: 'Warning' }),
+                  ),
+                  node.withTone(
+                    'Critical',
+                    fuaran.badge<AppMsg>({
+                      id: 'b-critical',
+                      label: 'Critical',
+                    }),
+                  ),
                 ],
               }),
               fuaran.sparkline<AppMsg>({
@@ -319,11 +332,10 @@ const showcaseSection = (model: Model): Node<AppMsg> => {
             label: 'Back',
             onClick: dispatch({ t: 'PrevStep' }),
           }),
-          fuaran.button<AppMsg>({
+          fuaran.primaryButton<AppMsg>({
             id: 'step-next',
             label: 'Next',
             onClick: dispatch({ t: 'NextStep' }),
-            variant: 'Primary',
           }),
         ],
       }),

@@ -16,6 +16,11 @@
 //                                                   # ... as the authority's remote `main` is NOW
 //    node scripts/sync-corpus.mjs --declare         # (re)write this snapshot's records
 //                                                   #   into the authority's copies.json
+//    node scripts/sync-corpus.mjs --help            # print the usage, do nothing
+//
+//  An argument it does not know is refused, exit 1, before anything is read or
+//  written: the bare command REPLACES the snapshot, so a mistyped flag must not
+//  fall through to it.
 //
 //  --check is the guard: it NAMES every drifted, missing and extra file.
 //  test/corpus-sync.test.ts runs exactly this mode, so the gate and the CLI
@@ -167,12 +172,35 @@ const resolveAuthority = () => {
   }
 };
 
-const checkOnly = process.argv.includes('--check');
-const distanceOnly = process.argv.includes('--check-distance');
-const declareOnly = process.argv.includes('--declare');
-const remoteDistance = distanceOnly && process.argv.includes('--remote');
+const USAGE = `Usage: node scripts/sync-corpus.mjs [mode]
 
-if (process.argv.includes('--remote') && !distanceOnly) {
+  (no mode)                  replace the bundled corpus snapshot with the authority's
+  --check                    report byte drift; write nothing
+  --check-distance           report how far the snapshot is behind the authority; write nothing
+  --check-distance --remote  the same, against the authority's remote main
+  --declare                  write this snapshot's records into the authority's copies.json
+  --help                     print this and exit`;
+const KNOWN_ARGS = ['--check', '--check-distance', '--remote', '--declare', '--help'];
+
+// `pnpm run <script> -- --check` hands the bare `--` through.
+const args = process.argv.slice(2).filter((a) => a !== '--');
+
+const unknownArgs = args.filter((a) => !KNOWN_ARGS.includes(a));
+if (unknownArgs.length > 0) {
+  console.error(`Unknown argument: ${unknownArgs.join(' ')}\n\n${USAGE}`);
+  process.exit(1);
+}
+if (args.includes('--help')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
+const checkOnly = args.includes('--check');
+const distanceOnly = args.includes('--check-distance');
+const declareOnly = args.includes('--declare');
+const remoteDistance = distanceOnly && args.includes('--remote');
+
+if (args.includes('--remote') && !distanceOnly) {
   console.error(
     '--remote only qualifies --check-distance: node scripts/sync-corpus.mjs --check-distance --remote',
   );

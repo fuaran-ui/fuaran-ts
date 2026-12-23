@@ -15,7 +15,16 @@
 // ============================================================================
 
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -193,4 +202,34 @@ describe('--check-distance --remote measures the authority remote, not the clone
   it('refuses --remote without --check-distance', () => {
     expect(run(first, ['--check', '--remote'], asClone()).status).toBe(1);
   });
+
+  // The bare command replaces the snapshot, so an argument that means anything
+  // else must never reach it. Both run in the sandbox with a real authority named:
+  // were either to fall through, it is the sandbox snapshot that would be replaced.
+  const sandboxSnapshot = () => {
+    const dir = join(root, 'repo', 'packages', 'conformance', 'corpus');
+    return {
+      files: readdirSync(dir),
+      sentinel: readFileSync(join(dir, 'snapshot.json'), 'utf8'),
+    };
+  };
+
+  it('--help prints the usage, exits 0 and writes nothing', () => {
+    const { status, out } = run(second, ['--help'], asClone());
+    expect(status, out).toBe(0);
+    expect(out).toContain('Usage: node scripts/sync-corpus.mjs');
+    expect(sandboxSnapshot().files).toEqual(['snapshot.json']);
+    expect(sandboxSnapshot().sentinel).toContain(second);
+  });
+
+  it.each([['--chekc'], ['-h'], ['check']])(
+    'refuses the unknown argument %s, writing nothing',
+    (arg) => {
+      const { status, out } = run(second, [arg], asClone());
+      expect(status, out).toBe(1);
+      expect(out).toContain(`Unknown argument: ${arg}`);
+      expect(sandboxSnapshot().files).toEqual(['snapshot.json']);
+      expect(sandboxSnapshot().sentinel).toContain(second);
+    },
+  );
 });

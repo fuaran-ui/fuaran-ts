@@ -72,9 +72,9 @@ the UI decode-error vocabulary and the wire resource limits, so they are not dom
 - **Prettier**: configured at the repo root via `.prettierrc`; `pnpm format` formats every tracked file; `pnpm format:check` is the CI gate.
 - **TypeScript**: strict mode + `noUncheckedIndexedAccess` + `exactOptionalPropertyTypes` + `verbatimModuleSyntax` (see `tsconfig.base.json`). Per-package `tsconfig.json` files extend this base.
   `pnpm typecheck` is a CI gate alongside `pnpm format:check`, and it is the only one that covers the
-  test trees: a package's `build` compiles `src/` alone, and Vitest transpiles without checking types,
-  so a type error under `test/` is invisible to both. Run it after `pnpm build` — the workspace links
-  resolve a sibling package through its `dist/` types.
+  test trees and `samples/`: a package's `build` compiles `src/` alone, Vitest transpiles without
+  checking types, and no gate builds the samples, so a type error in either is invisible to the rest.
+  Run it after `pnpm build` — the workspace links resolve a sibling package through its `dist/` types.
 
 ## Licence
 

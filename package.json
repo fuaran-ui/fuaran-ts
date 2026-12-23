@@ -17,7 +17,7 @@
     "build": "pnpm -r --filter \"./packages/*\" --filter \"./tools/*\" --filter \"./templates/*\" run build",
     "test": "pnpm -r --filter \"./packages/*\" --filter \"./tools/*\" run test && node dev-scripts/check-starter-pins.mjs && node dev-scripts/check-readme-packages.mjs && node dev-scripts/check-peer-ranges.mjs --self-test && node dev-scripts/check-release-advances.mjs --self-test && node dev-scripts/check-release-advances.mjs",
     "bench": "pnpm --workspace-concurrency=1 --filter @fuaran-ui/renderer-server --filter @fuaran-ui/renderer run bench",
-    "typecheck": "pnpm -r --filter \"./packages/*\" --filter \"./tools/*\" run typecheck",
+    "typecheck": "pnpm -r --filter \"./packages/*\" --filter \"./tools/*\" --filter \"./samples/*\" run typecheck",
     "lint": "pnpm -r --filter \"./packages/*\" --filter \"./tools/*\" run lint",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
