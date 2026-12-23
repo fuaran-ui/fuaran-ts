@@ -12,7 +12,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import type { ChartSpec, ColumnSchema, Node } from '@fuaran-ui/schema';
+import type { ChartHandle, ChartSpec, ColumnSchema, Node } from '@fuaran-ui/schema';
 import { defaults, nodeId } from '@fuaran-ui/schema';
 
 import { decodeNode } from '@fuaran-ui/ops';
@@ -42,6 +42,7 @@ const chartNode = (
         normalized: false,
         markers: false,
         showNavigator: false,
+        handles: [],
         exportable: false,
       },
     },
@@ -179,6 +180,15 @@ const BRIDGE_DISPOSITIONS: Record<keyof ChartSpec<never>, BridgeDisposition> = {
   viewportStateKey: 'not-a-lowering-input',
   brushStateKey: 'not-a-lowering-input',
   showNavigator: 'not-a-lowering-input',
+  // Phase 3129 — the values a reader drags cross as declared, a label unresolved as an
+  // annotation's is, with the two keys above, which no handle may take.
+  handles: 'threaded',
+};
+
+const target: ChartHandle = {
+  label: { kind: 'Literal', value: 'Target' },
+  stateKey: 'target',
+  moves: { kind: 'ReferenceLine', min: 0, max: 20000000, value: 10000000 },
 };
 
 const currencyRows = [
@@ -201,6 +211,7 @@ const baseSpec: ChartSpec<never> = {
   normalized: false,
   markers: false,
   showNavigator: false,
+  handles: [],
   exportable: false,
 };
 
@@ -358,6 +369,8 @@ const fieldCases: ReadonlyArray<
     { kind: 'Histogram', xField: 'cost', yFields: ['revenue'], binEndField: 'revenue' },
     'revenue',
   ],
+  // Phase 3129 — a line a reader drags is drawn where it rests.
+  ['handles', { kind: 'Line', handles: [target] }, [target]],
 ];
 
 describe('the node → lowering bridge threads every declared chart field', () => {
@@ -495,6 +508,7 @@ describe('the threaded fields reach the drawing with their declared meaning', ()
       normalized: false,
       markers: false,
       showNavigator: false,
+      handles: [],
       exportable: false,
     };
     // A temporal axis draws its own calendar tick format; a category band axis

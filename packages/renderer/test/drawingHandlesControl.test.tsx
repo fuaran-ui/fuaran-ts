@@ -314,4 +314,30 @@ describe('DrawingSpec.handles interactive React rendering (Phase 3077)', () => {
     expect(denied.writes).toEqual([]);
     expect(denied.state['pt.a.x']).toBe(30);
   });
+
+  it('puts back what each axis held before a drag on Escape (Phase 3129)', async () => {
+    const tree = fuaran.drawing({
+      id: 'back',
+      viewBox: { minX: 0, minY: 0, width: 100, height: 64 },
+      handles: twoHandles,
+    });
+    const { state, writes } = await mountDrawing(tree, { 'pt.a.x': 30, 'pt.a.y': 30 });
+    const el = container!.querySelector('.fuaran-drawing-handle')!;
+    await act(async () => {
+      firePointer(el, 'pointerdown', { clientX: 60, clientY: 60 });
+      firePointer(el, 'pointermove', { clientX: 100, clientY: 80 });
+    });
+    expect(state).toMatchObject({ 'pt.a.x': 50, 'pt.a.y': 40 });
+    await act(async () => {
+      el.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+    });
+    expect(state).toMatchObject({ 'pt.a.x': 30, 'pt.a.y': 30 });
+    const settled = writes.length;
+    await act(async () => {
+      firePointer(el, 'pointermove', { clientX: 20, clientY: 20 });
+    });
+    expect(writes).toHaveLength(settled);
+  });
 });

@@ -110,8 +110,8 @@ export interface ChartReading {
   /** What a reader steps through on that drawing (Phase 3128); absent when the module
    * predates it, whose charts are always drawn whole. */
   readonly readout?: ((view?: ChartView) => ChartReadout | undefined) | undefined;
-  readonly tableModel: (() => ChartTable | null) | undefined;
-  readonly sortedRows: (() => readonly ChartRow[]) | undefined;
+  readonly tableModel: ((view?: ChartView) => ChartTable | null) | undefined;
+  readonly sortedRows: ((view?: ChartView) => readonly ChartRow[]) | undefined;
 }
 
 /** Read a chart once ({@link ChartReading}): through the module's `stage` where
@@ -146,12 +146,15 @@ export const readChart = (
   };
 };
 
-/** {@link chartTableOf} over a chart read once. */
+/** {@link chartTableOf} over a chart read once, in the view it is drawn in. */
 export const chartTableOfReading = (
   policy: ChartTablePolicy | undefined,
   reading: ChartReading,
+  view?: ChartView,
 ): ChartTable | null =>
-  (policy ?? 'Offer') === 'Off' || reading.tableModel === undefined ? null : reading.tableModel();
+  (policy ?? 'Offer') === 'Off' || reading.tableModel === undefined
+    ? null
+    : reading.tableModel(view);
 
 /**
  * The INNER markup of a lowered chart's `fuaran-chart-table-host` element: the

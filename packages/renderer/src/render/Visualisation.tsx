@@ -61,7 +61,8 @@ import {
 } from '../chartTable.js';
 import { gridPrintBreakClasses, gridRowInteractiveClass, toneVar } from '../classNames.js';
 import type { RenderContext } from '../context.js';
-import { applyDispatchGate, runAction, writeBackTo } from '../context.js';
+import type { ResolvedDrawingHandle } from '../DrawingManipulationControl.js';
+import { applyDispatchGate, runAction, writeBackTo, writeHeld } from '../context.js';
 import { canvasThreshold, drawingScene } from '../drawingScene.js';
 import { drawingSvg, marksExceed } from '../drawingSvg.js';
 import { sanitizeUrlForEgress } from '../egress.js';
@@ -1202,11 +1203,22 @@ const ChartDrawing = <TMsg,>({
   const { sources } = ctx;
   const { mounted } = useCanvasAvailability();
   const drawing = useMemo(() => reading.lower(undefined, view), [reading, view]);
+  // Phase 3129 (D94) — the handles of a view, each named and in its axis's words.
+  const handlesOf = (at?: ChartView): readonly ResolvedDrawingHandle[] => {
+    const words = reading.readout?.(at)?.handleWords;
+    return reading.lower(undefined, at).handles.map((handle) => ({
+      handle,
+      label: renderText(sources, handle.label),
+      words: words && ((v) => words(Number(handle.id.slice(handle.id.lastIndexOf('-') + 1)), v)),
+    }));
+  };
   const threshold = mounted ? canvasThreshold(ctx.markSurface) : undefined;
   const whole = mounted && steps !== undefined ? reading.readout?.() : undefined;
   const explored =
     whole !== undefined &&
-    (whole.stops.length > 0 || (whole.series.length > 1 && whole.legend.length > 0));
+    (whole.stops.length > 0 ||
+      (whole.series.length > 1 && whole.legend.length > 0) ||
+      reading.lower().handles.length > 0);
   const live = explored || (threshold !== undefined && marksExceed(threshold, drawing));
   const html = useMemo(() => {
     if (live) return '';
@@ -1254,6 +1266,10 @@ const ChartDrawing = <TMsg,>({
         readout={(at) => reading.readout?.(at)}
         picture={(at) => picture(reading.lower(undefined, at))}
         window={view?.window}
+        held={view?.held}
+        handles={handlesOf}
+        state={state}
+        move={(values) => writeHeld(ctx, values)}
         selection={brushKey === undefined ? undefined : steps.readWindow(state, spec, brushKey)}
         selectedValues={brushKey === undefined ? undefined : steps.readValueRange(state, brushKey)}
         viewportKey={windowed ? spec.viewportStateKey : undefined}
@@ -1319,17 +1335,21 @@ const renderChart = <TMsg,>(
     // and its export file are all built from that one reading.
     const reading = readChart(charts, lowerSpec, chartRows);
     const steps = charts.chartExploration;
+    // Phases 3128, 3129 — the picture, the table and the file are all of the view state
+    // holds: its window, and the values under its handles' keys.
+    const view = steps?.viewInState(spec, (key) => readState(ctx.sources, key));
     const drawing = (
       <ChartDrawing
         ctx={ctx}
         nodeId={nodeId}
         spec={spec}
         reading={reading}
-        view={steps?.viewInState(spec, (key) => readState(ctx.sources, key))}
+        view={view}
         steps={steps}
-        table={chartTableOfReading(ctx.chartTable, reading)}
+        table={chartTableOfReading(ctx.chartTable, reading, view)}
         pick={(markId) => {
-          const row = charts.rowOfMarkId?.(lowerSpec, chartRows, markId);
+          const drawn = charts.heldInRows?.(lowerSpec, chartRows, view?.held ?? []) ?? chartRows;
+          const row = charts.rowOfMarkId?.(lowerSpec, drawn, markId);
           if (row !== undefined) chartPointSelected(ctx, nodeId, spec, row);
         }}
       />
@@ -1346,13 +1366,13 @@ const renderChart = <TMsg,>(
       sortedRows === undefined
     )
       return drawing;
-    const model = reading.tableModel();
+    const model = reading.tableModel(view);
     if (model === null) return drawing;
     return withExportControl(
       ctx,
       nodeId,
       exportLabel(false, model.rowCount),
-      () => chartRecords(lowerSpec, model, sortedRows()) ?? [model.columns, []],
+      () => chartRecords(lowerSpec, model, sortedRows(view)) ?? [model.columns, []],
       drawing,
     );
   }

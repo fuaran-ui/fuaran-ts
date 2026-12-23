@@ -9,9 +9,24 @@
 //  Interactive renderers invoke these and dispatch every non-empty result
 //  strictly through `Action.SetState` (wrapped in `Action.Chain` when a 2D
 //  handle move updates both axes).
+//
+//  Phase 3129 (D94) — an axis with an `xScale` or a `yScale` keeps its value in
+//  the scale's own terms, not in `viewBox` units, and the schema's drawing scales
+//  turn one into the other. Everything below is stated in an axis's own values,
+//  which on an axis with no scale ARE its `viewBox` units, so the two kinds share
+//  each function.
 // ============================================================================
 
-import type { DrawingHandle, ViewBox } from '@fuaran-ui/schema';
+import type { DrawingHandle, DrawingScale, DrawingScaleKind, ViewBox } from '@fuaran-ui/schema';
+import {
+  scaleForward,
+  scaleIsInvertible,
+  scaleLimits,
+  scaleNudge,
+  scaleOfHeld,
+  scaleToHeld,
+  scaleValueAt,
+} from '@fuaran-ui/schema';
 
 import {
   clientToViewBox,
@@ -34,12 +49,28 @@ export interface HandleAria {
   readonly valueMax: number;
   readonly valueNow: number;
   readonly valueText: string;
+  /** Which way the value runs on the screen, where it has one axis and a scale. */
+  readonly orientation?: 'horizontal' | 'vertical' | undefined;
   readonly keyShortcuts: string;
 }
 
 const isFiniteNum = (v: number): boolean => Number.isFinite(v);
 
 const clamp = (lo: number, hi: number, v: number): number => Math.max(lo, Math.min(hi, v));
+
+type Bounds = readonly [number, number];
+type ReadNum = (key: string) => number | undefined;
+
+/** The scale an axis turns places into values by: none where it has none, and where it has
+ * one no place can be read back from (FUARAN216). */
+const usable = (scale: DrawingScale | undefined): DrawingScale | undefined =>
+  scale !== undefined && scaleIsInvertible(scale) ? scale : undefined;
+
+/** What a scale covers, in order. */
+const spanOf = (s: DrawingScale): Bounds => [
+  Math.min(s.valueFrom, s.valueTo),
+  Math.max(s.valueFrom, s.valueTo),
+];
 
 const fmtCoord = (v: number): string => {
   // Avoid "-0" in screen-reader announcements; match F# `ToString("0.####", InvariantCulture)`.
@@ -50,8 +81,9 @@ const fmtCoord = (v: number): string => {
 };
 
 /**
- * Effective inclusive `[min, max]` X bounds in `viewBox` units (charter §2.3):
- * `xBounds` when present and finite/ordered, else `[viewBox.minX, viewBox.minX + viewBox.width]`.
+ * Effective inclusive `[min, max]` X bounds (charter §2.3):
+ * `xBounds` when present and finite/ordered, else what the axis's scale covers, else
+ * `[viewBox.minX, viewBox.minX + viewBox.width]`.
  */
 export const effectiveXBounds = (viewBox: ViewBox, h: DrawingHandle): readonly [number, number] => {
   if (
@@ -62,14 +94,17 @@ export const effectiveXBounds = (viewBox: ViewBox, h: DrawingHandle): readonly [
   ) {
     return [h.xBounds[0], h.xBounds[1]] as const;
   }
+  const scale = usable(h.xScale);
+  if (scale !== undefined) return spanOf(scale);
   const lo = isFiniteNum(viewBox.minX) ? viewBox.minX : 0.0;
   const w = isFiniteNum(viewBox.width) && viewBox.width > 0.0 ? viewBox.width : 100.0;
   return [lo, lo + w] as const;
 };
 
 /**
- * Effective inclusive `[min, max]` Y bounds in `viewBox` units (charter §2.3):
- * `yBounds` when present and finite/ordered, else `[viewBox.minY, viewBox.minY + viewBox.height]`.
+ * Effective inclusive `[min, max]` Y bounds (charter §2.3):
+ * `yBounds` when present and finite/ordered, else what the axis's scale covers, else
+ * `[viewBox.minY, viewBox.minY + viewBox.height]`.
  */
 export const effectiveYBounds = (viewBox: ViewBox, h: DrawingHandle): readonly [number, number] => {
   if (
@@ -80,6 +115,8 @@ export const effectiveYBounds = (viewBox: ViewBox, h: DrawingHandle): readonly [
   ) {
     return [h.yBounds[0], h.yBounds[1]] as const;
   }
+  const scale = usable(h.yScale);
+  if (scale !== undefined) return spanOf(scale);
   const lo = isFiniteNum(viewBox.minY) ? viewBox.minY : 0.0;
   const ht = isFiniteNum(viewBox.height) && viewBox.height > 0.0 ? viewBox.height : 100.0;
   return [lo, lo + ht] as const;
@@ -115,38 +152,72 @@ export const resolveHandleBaselineY = (viewBox: ViewBox, h: DrawingHandle): numb
   return clamp(lo, hi, raw);
 };
 
+/** The ends an axis can reach: its bounds, cut on a scale to what the scale covers and to
+ * the step's grid. */
+const reach = (
+  scale: DrawingScale | undefined,
+  step: number | undefined,
+  bounds: Bounds,
+): Bounds => {
+  const s = usable(scale);
+  return s === undefined ? bounds : scaleLimits(s, bounds, step);
+};
+
 /**
- * Resolve the current `(x, y)` coordinates of a handle in `viewBox` space:
- * bound axes read from `readNum` (clamped to effective bounds, falling back to
- * baseline when absent/non-finite); unbound axes stay locked at baseline.
+ * The current `(x, y)` VALUES of a handle, each in its axis's own terms: bound axes read
+ * from `readNum` (clamped to what the axis can reach, falling back to baseline when
+ * absent/non-finite); unbound axes stay locked at baseline.
+ */
+export const resolveHandleValues = (
+  viewBox: ViewBox,
+  readNum: ReadNum,
+  h: DrawingHandle,
+): readonly [number, number] => {
+  const current = (
+    key: string | undefined,
+    scale: DrawingScale | undefined,
+    bounds: Bounds,
+    baseline: number,
+  ): number => {
+    const [lo, hi] = reach(scale, undefined, bounds);
+    const held = key === undefined ? undefined : readNum(key);
+    return held !== undefined && isFiniteNum(held)
+      ? clamp(lo, hi, held)
+      : scale === undefined
+        ? baseline
+        : clamp(lo, hi, baseline);
+  };
+  return [
+    current(
+      h.xStateKey,
+      h.xScale,
+      effectiveXBounds(viewBox, h),
+      resolveHandleBaselineX(viewBox, h),
+    ),
+    current(
+      h.yStateKey,
+      h.yScale,
+      effectiveYBounds(viewBox, h),
+      resolveHandleBaselineY(viewBox, h),
+    ),
+  ];
+};
+
+/**
+ * The current `(x, y)` coordinates of a handle in `viewBox` space: its values, each put
+ * where its axis's scale stands it.
  */
 export const resolveHandleCoords = (
   viewBox: ViewBox,
-  readNum: (key: string) => number | undefined,
+  readNum: ReadNum,
   h: DrawingHandle,
 ): readonly [number, number] => {
-  const [xLo, xHi] = effectiveXBounds(viewBox, h);
-  const [yLo, yHi] = effectiveYBounds(viewBox, h);
-
-  let curX: number;
-  if (h.xStateKey !== undefined) {
-    const v = readNum(h.xStateKey);
-    curX =
-      v !== undefined && isFiniteNum(v) ? clamp(xLo, xHi, v) : resolveHandleBaselineX(viewBox, h);
-  } else {
-    curX = resolveHandleBaselineX(viewBox, h);
-  }
-
-  let curY: number;
-  if (h.yStateKey !== undefined) {
-    const v = readNum(h.yStateKey);
-    curY =
-      v !== undefined && isFiniteNum(v) ? clamp(yLo, yHi, v) : resolveHandleBaselineY(viewBox, h);
-  } else {
-    curY = resolveHandleBaselineY(viewBox, h);
-  }
-
-  return [curX, curY] as const;
+  const place = (scale: DrawingScale | undefined, v: number): number => {
+    const s = usable(scale);
+    return s === undefined ? v : scaleForward(s, v);
+  };
+  const [x, y] = resolveHandleValues(viewBox, readNum, h);
+  return [place(h.xScale, x), place(h.yScale, y)];
 };
 
 /**
@@ -201,7 +272,7 @@ export const accessibleHandleHitRadius = (
  */
 export const hitTestHandlesViewBox = (
   viewBox: ViewBox,
-  readNum: (key: string) => number | undefined,
+  readNum: ReadNum,
   handles: readonly DrawingHandle[],
   vx: number,
   vy: number,
@@ -225,7 +296,7 @@ export const hitTestHandlesViewBox = (
 export const hitTestHandlesClient = (
   viewBox: ViewBox,
   rect: ManipulationRect,
-  readNum: (key: string) => number | undefined,
+  readNum: ReadNum,
   handles: readonly DrawingHandle[],
   clientX: number,
   clientY: number,
@@ -237,34 +308,37 @@ export const hitTestHandlesClient = (
 
 /**
  * Compute `(stateKey, value)` writes for moving a single handle to an absolute
- * `viewBox` point `(vx, vy)`, clamped to effective bounds with no-op suppression.
+ * `viewBox` point `(vx, vy)`, clamped to effective bounds with no-op suppression, and on a
+ * scaled axis put on the step's grid.
  */
 export const moveHandleToViewBoxUpdates = (
   viewBox: ViewBox,
   h: DrawingHandle,
   vx: number,
   vy: number,
-  readNum: (key: string) => number | undefined,
+  readNum: ReadNum,
 ): readonly (readonly [string, number])[] => {
   if (!isFiniteNum(vx) || !isFiniteNum(vy)) return [];
-  const [xLo, xHi] = effectiveXBounds(viewBox, h);
-  const [yLo, yHi] = effectiveYBounds(viewBox, h);
-  const [curX, curY] = resolveHandleCoords(viewBox, readNum, h);
-
-  const updates: (readonly [string, number])[] = [];
-  if (h.xStateKey !== undefined) {
-    const nextX = clamp(xLo, xHi, vx);
-    if (isFiniteNum(nextX) && nextX !== curX) {
-      updates.push([h.xStateKey, nextX] as const);
-    }
-  }
-  if (h.yStateKey !== undefined) {
-    const nextY = clamp(yLo, yHi, vy);
-    if (isFiniteNum(nextY) && nextY !== curY) {
-      updates.push([h.yStateKey, nextY] as const);
-    }
-  }
-  return updates;
+  const [curX, curY] = resolveHandleValues(viewBox, readNum, h);
+  const moved = (
+    key: string | undefined,
+    scale: DrawingScale | undefined,
+    bounds: Bounds,
+    current: number,
+    place: number,
+  ): readonly (readonly [string, number])[] => {
+    if (key === undefined) return [];
+    const s = usable(scale);
+    const next =
+      s === undefined
+        ? clamp(bounds[0], bounds[1], place)
+        : scaleValueAt(s, bounds, h.step, place);
+    return isFiniteNum(next) && next !== current ? [[key, next]] : [];
+  };
+  return [
+    ...moved(h.xStateKey, h.xScale, effectiveXBounds(viewBox, h), curX, vx),
+    ...moved(h.yStateKey, h.yScale, effectiveYBounds(viewBox, h), curY, vy),
+  ];
 };
 
 /**
@@ -277,7 +351,7 @@ export const dragHandleUpdates = (
   h: DrawingHandle,
   clientX: number,
   clientY: number,
-  readNum: (key: string) => number | undefined,
+  readNum: ReadNum,
 ): readonly (readonly [string, number])[] => {
   const pt = clientToViewBox(viewBox, rect, clientX, clientY);
   if (pt === undefined) return [];
@@ -300,11 +374,11 @@ export const hasExplicitHandleBaseline = (h: DrawingHandle): boolean =>
 export const homeResetHandleUpdates = (
   viewBox: ViewBox,
   h: DrawingHandle,
-  readNum: (key: string) => number | undefined,
+  readNum: ReadNum,
 ): readonly (readonly [string, number])[] => {
-  const [curX, curY] = resolveHandleCoords(viewBox, readNum, h);
-  const [xLo, xHi] = effectiveXBounds(viewBox, h);
-  const [yLo, yHi] = effectiveYBounds(viewBox, h);
+  const [curX, curY] = resolveHandleValues(viewBox, readNum, h);
+  const [xLo, xHi] = reach(h.xScale, undefined, effectiveXBounds(viewBox, h));
+  const [yLo, yHi] = reach(h.yScale, undefined, effectiveYBounds(viewBox, h));
 
   const updates: (readonly [string, number])[] = [];
   if (h.xStateKey !== undefined && h.x !== undefined && isFiniteNum(h.x)) {
@@ -318,11 +392,24 @@ export const homeResetHandleUpdates = (
   return updates;
 };
 
+/** The one axis a handle moves along where that axis has a scale: every arrow then moves it,
+ * right and up to a greater value, so none is left to scroll the page or to move whatever
+ * the handle lies on (Phase 3129, D94). */
+const soleScaledAxis = (h: DrawingHandle): 'horizontal' | 'vertical' | undefined => {
+  if (h.xStateKey !== undefined && h.yStateKey === undefined)
+    return usable(h.xScale) && 'horizontal';
+  if (h.yStateKey !== undefined && h.xStateKey === undefined) return usable(h.yScale) && 'vertical';
+  return undefined;
+};
+
 /**
  * Resolve a `keydown` event on a focused handle (charter §4.6, §4.7):
  * - `ArrowLeft`/`ArrowRight` move `x` by ∓step when `xStateKey` is present
  * - `ArrowUp`/`ArrowDown` move `y` by ∓step when `yStateKey` is present
- * - `Shift` = 10× coarse nudge, `Ctrl` = 0.1× fine nudge
+ * - on an axis with a scale, `ArrowRight` and `ArrowUp` go to a greater value, and a handle
+ *   with one such axis takes all four
+ * - `Shift` = 10× coarse nudge, `Ctrl` = 0.1× fine nudge (never less than one step of a
+ *   scale's grid)
  * - `Home` (no modifiers) resets bound axis(es) to explicit `x`/`y` baseline
  * - `Tab`, `Shift+Tab`, and any unbound key return `Unhandled` (never preventDefault).
  */
@@ -331,7 +418,7 @@ export const handleKeyIntent = (
   h: DrawingHandle,
   key: string,
   mods: KeyModifiers,
-  readNum: (key: string) => number | undefined,
+  readNum: ReadNum,
 ): HandleKeyOutcome => {
   if (mods.meta || mods.alt) return { kind: 'Unhandled' };
 
@@ -343,36 +430,30 @@ export const handleKeyIntent = (
       : { kind: 'Unhandled' };
   }
 
-  if (key === 'ArrowLeft' || key === 'ArrowRight') {
-    if (h.xStateKey === undefined) return { kind: 'Unhandled' };
-    const [curX] = resolveHandleCoords(viewBox, readNum, h);
-    const [lo, hi] = effectiveXBounds(viewBox, h);
-    const dir = key === 'ArrowLeft' ? -1.0 : 1.0;
-    const rawNext = curX + dir * effectiveHandleStep(viewBox, h) * nudgeMult;
-    if (!isFiniteNum(rawNext)) return { kind: 'Updates', updates: [] };
-    const nextX = clamp(lo, hi, rawNext);
-    return {
-      kind: 'Updates',
-      updates: nextX !== curX ? [[h.xStateKey, nextX] as const] : [],
-    };
-  }
+  if (!ARROWS.includes(key)) return { kind: 'Unhandled' };
+  const across = key === 'ArrowLeft' || key === 'ArrowRight';
+  const up = key === 'ArrowRight' || key === 'ArrowUp';
+  const sole = soleScaledAxis(h);
+  const onX = sole === undefined ? across : sole === 'horizontal';
+  const stateKey = onX ? h.xStateKey : h.yStateKey;
+  if (stateKey === undefined) return { kind: 'Unhandled' };
 
-  if (key === 'ArrowUp' || key === 'ArrowDown') {
-    if (h.yStateKey === undefined) return { kind: 'Unhandled' };
-    const [, curY] = resolveHandleCoords(viewBox, readNum, h);
-    const [lo, hi] = effectiveYBounds(viewBox, h);
-    const dir = key === 'ArrowUp' ? -1.0 : 1.0;
-    const rawNext = curY + dir * effectiveHandleStep(viewBox, h) * nudgeMult;
-    if (!isFiniteNum(rawNext)) return { kind: 'Updates', updates: [] };
-    const nextY = clamp(lo, hi, rawNext);
-    return {
-      kind: 'Updates',
-      updates: nextY !== curY ? [[h.yStateKey, nextY] as const] : [],
-    };
-  }
-
-  return { kind: 'Unhandled' };
+  const current = resolveHandleValues(viewBox, readNum, h)[onX ? 0 : 1];
+  const bounds = (onX ? effectiveXBounds : effectiveYBounds)(viewBox, h);
+  const scale = usable(onX ? h.xScale : h.yScale);
+  // Without a scale the value is a place, which grows downwards.
+  const ahead = across ? up : !up;
+  const raw = current + (ahead ? 1.0 : -1.0) * effectiveHandleStep(viewBox, h) * nudgeMult;
+  const next =
+    scale !== undefined
+      ? scaleNudge(scale, bounds, h.step, current, up, nudgeMult)
+      : isFiniteNum(raw)
+        ? clamp(bounds[0], bounds[1], raw)
+        : current;
+  return { kind: 'Updates', updates: next === current ? [] : [[stateKey, next]] };
 };
+
+const ARROWS: readonly string[] = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
 
 /**
  * Derive `aria-keyshortcuts` listing ONLY the shortcuts active for the handle's
@@ -380,7 +461,8 @@ export const handleKeyIntent = (
  */
 export const handleAriaKeyShortcuts = (h: DrawingHandle): string => {
   const tokens: string[] = [];
-  if (h.xStateKey !== undefined) {
+  const sole = soleScaledAxis(h) !== undefined;
+  if (h.xStateKey !== undefined || sole) {
     tokens.push(
       'ArrowLeft',
       'ArrowRight',
@@ -390,7 +472,7 @@ export const handleAriaKeyShortcuts = (h: DrawingHandle): string => {
       'Control+ArrowRight',
     );
   }
-  if (h.yStateKey !== undefined) {
+  if (h.yStateKey !== undefined || sole) {
     tokens.push(
       'ArrowUp',
       'ArrowDown',
@@ -406,9 +488,16 @@ export const handleAriaKeyShortcuts = (h: DrawingHandle): string => {
   return tokens.join(' ');
 };
 
+/** A value as a scale writes it, where nothing else says how: a day or an instant as state
+ * holds it, a number shortly. */
+const scaleWords = (scale: DrawingScale, v: number): string => {
+  const held = scaleToHeld(scale.kind, v);
+  return typeof held === 'string' ? held : fmtCoord(v);
+};
+
 /**
- * Derive the full ARIA slider projection for a handle at coordinates `(curX, curY)`
- * (charter §4.7).
+ * Derive the full ARIA slider projection for a handle at the values `(curX, curY)`
+ * (`resolveHandleValues`; charter §4.7).
  */
 export const handleAriaAttributes = (
   viewBox: ViewBox,
@@ -417,37 +506,61 @@ export const handleAriaAttributes = (
   curY: number,
 ): HandleAria => {
   const is2D = h.xStateKey !== undefined && h.yStateKey !== undefined;
-  const [xLo, xHi] = effectiveXBounds(viewBox, h);
-  const [yLo, yHi] = effectiveYBounds(viewBox, h);
+  const onX = h.xStateKey !== undefined;
+  const [valueMin, valueMax] = onX
+    ? reach(h.xScale, h.step, effectiveXBounds(viewBox, h))
+    : reach(h.yScale, h.step, effectiveYBounds(viewBox, h));
 
-  const [valueMin, valueMax, valueNow] =
-    h.xStateKey !== undefined ? ([xLo, xHi, curX] as const) : ([yLo, yHi, curY] as const);
-
-  const valueText = is2D
-    ? `x ${fmtCoord(curX)}, y ${fmtCoord(curY)}`
-    : h.xStateKey !== undefined
-      ? `x ${fmtCoord(curX)}`
-      : `y ${fmtCoord(curY)}`;
+  const words = (axis: 'x' | 'y', scale: DrawingScale | undefined, v: number): string => {
+    const s = usable(scale);
+    if (s === undefined) return `${axis} ${fmtCoord(v)}`;
+    return is2D ? `${axis} ${scaleWords(s, v)}` : scaleWords(s, v);
+  };
 
   return {
     roleDescription: is2D ? '2D handle' : 'handle',
     valueMin,
     valueMax,
-    valueNow,
-    valueText,
+    valueNow: onX ? curX : curY,
+    valueText: is2D
+      ? `${words('x', h.xScale, curX)}, ${words('y', h.yScale, curY)}`
+      : onX
+        ? words('x', h.xScale, curX)
+        : words('y', h.yScale, curY),
+    orientation: soleScaledAxis(h),
     keyShortcuts: handleAriaKeyShortcuts(h),
   };
 };
+
+/** What each axis of a drawing's handles is written in, by its state key. */
+const kindOfKey = (handles: readonly DrawingHandle[], key: string): DrawingScaleKind => {
+  const h = handles.find((one) => one.xStateKey === key || one.yStateKey === key);
+  return usable(h?.xStateKey === key ? h?.xScale : h?.yScale)?.kind ?? { kind: 'Linear' };
+};
+
+/** `readNum` over what state holds: a number, or on a scale of days or instants the text of
+ * one. Whatever is no value on its axis reads as nothing held. */
+export const readHeldHandles =
+  (handles: readonly DrawingHandle[], read: (key: string) => unknown): ReadNum =>
+  (key) =>
+    scaleOfHeld(kindOfKey(handles, key), read(key));
+
+/** A move as state holds it. */
+export const handleUpdatesToHeld = (
+  handles: readonly DrawingHandle[],
+  updates: readonly (readonly [string, number])[],
+): readonly (readonly [string, number | string])[] =>
+  updates.map(([key, v]) => [key, scaleToHeld(kindOfKey(handles, key), v)]);
 
 /** Snapshot all state keys referenced by `handles` as a `Map<stateKey, number>`. */
 export const snapshotHandles = (
   viewBox: ViewBox,
   handles: readonly DrawingHandle[],
-  readNum: (key: string) => number | undefined,
+  readNum: ReadNum,
 ): ReadonlyMap<string, number> => {
   const out = new Map<string, number>();
   for (const h of handles) {
-    const [x, y] = resolveHandleCoords(viewBox, readNum, h);
+    const [x, y] = resolveHandleValues(viewBox, readNum, h);
     if (h.xStateKey !== undefined) out.set(h.xStateKey, x);
     if (h.yStateKey !== undefined) out.set(h.yStateKey, y);
   }

@@ -23,6 +23,7 @@
 
 import type {
   ChartExploration,
+  heldInRows,
   isLowered,
   lower,
   rowOfMarkId,
@@ -54,6 +55,9 @@ export interface ChartLowering {
   /** Phase 3128 — the steps a reader takes on a drawn chart. Optional: with a charts
    * module that predates it, a chart is its picture and its table, whole. */
   readonly chartExploration?: ChartExploration;
+  /** Phase 3129 — the rows with the values a reader holds in them. Optional: a charts
+   * module that predates it draws no handles, so nothing is held. */
+  readonly heldInRows?: typeof heldInRows;
 }
 
 // Shared across the root barrel, the React-free `./treeModel` subpath, and

@@ -126,6 +126,8 @@ import type {
   Affordance,
   ChartAnnotation,
   ChartDataLabels,
+  ChartHandle,
+  ChartHandleMove,
   ChartLegendPosition,
   ChartXScale,
   ChartYScale,
@@ -1868,6 +1870,9 @@ export interface ChartOptions<TMsg> {
   readonly brushStateKey?: string;
   /** Draw the whole axis under the plot with the window on it. */
   readonly showNavigator?: boolean;
+  /** Phase 3129 — the values a reader drags on the chart, each a number or a date under a State
+   * key of its own, so a slider or a `Transform`'s parameter on the key shares it. */
+  readonly handles?: readonly ChartHandle[];
 }
 
 export interface TableOptions<TMsg> {
@@ -2104,6 +2109,18 @@ const printBreak = (
 ): { keepTogether: boolean | undefined; breakBefore: boolean | undefined } => ({
   keepTogether: o.keepTogether,
   breakBefore: o.breakBefore,
+});
+
+const movable = (
+  label: TextInput,
+  stateKey: string,
+  step: number | undefined,
+  moves: ChartHandleMove,
+): ChartHandle => ({
+  label: text(label),
+  stateKey,
+  ...(step !== undefined ? { step } : {}),
+  moves,
 });
 
 export const fuaran = {
@@ -3004,11 +3021,78 @@ export const fuaran = {
             ...(o.viewportStateKey !== undefined ? { viewportStateKey: o.viewportStateKey } : {}),
             ...(o.brushStateKey !== undefined ? { brushStateKey: o.brushStateKey } : {}),
             showNavigator: o.showNavigator,
+            handles: o.handles,
           }),
         },
       },
       defaults.accessibility.chart,
     );
+  },
+  /** Phase 3129 — a line across a chart that a reader may drag between two values, resting at
+   * `value`; the number is held under `stateKey`. */
+  movableLine(
+    label: TextInput,
+    stateKey: string,
+    between: readonly [number, number],
+    value: number,
+    step?: number,
+  ): ChartHandle {
+    return movable(label, stateKey, step, {
+      kind: 'ReferenceLine',
+      min: between[0],
+      max: between[1],
+      value,
+    });
+  },
+  /** Phase 3129 — as `movableLine`, on a numeric x axis. */
+  movableLineX(
+    label: TextInput,
+    stateKey: string,
+    between: readonly [number, number],
+    value: number,
+    step?: number,
+  ): ChartHandle {
+    return movable(label, stateKey, step, {
+      kind: 'ReferenceLineX',
+      min: between[0],
+      max: between[1],
+      value,
+    });
+  },
+  /** Phase 3129 — a marker a reader may drag between two dates or instants, resting `at` one;
+   * the date is held under `stateKey` as text. A step is in days, or on an `Instant` axis in
+   * seconds. */
+  movableMarker(
+    label: TextInput,
+    stateKey: string,
+    between: readonly [string, string],
+    at: string,
+    step?: number,
+  ): ChartHandle {
+    return movable(label, stateKey, step, {
+      kind: 'EventMarker',
+      at,
+      min: between[0],
+      max: between[1],
+    });
+  },
+  /** Phase 3129 — one plotted value a reader may drag between two: the bar's cap, the line's
+   * knot or the point of `series` at the x cell `x`. */
+  movablePoint(
+    label: TextInput,
+    stateKey: string,
+    between: readonly [number, number],
+    series: string,
+    x: string,
+    step?: number,
+  ): ChartHandle {
+    return movable(label, stateKey, step, {
+      kind: 'Point',
+      min: between[0],
+      max: between[1],
+      series,
+      x,
+    });
   },
   table<TMsg>(o: TableOptions<TMsg>): Node<TMsg> {
     // Phase 393 — a static read-only table lowers into the `staticRows` mode of `Grid`

@@ -32,17 +32,21 @@ import type {
   ColumnType,
   DrawingAxisBinding,
   DrawingHandle,
+  DrawingScale,
   DrawingSpec,
   GridSpec,
   Result,
 } from '@fuaran-ui/schema';
 import {
   MAX_DRAWING_HANDLES,
+  chartHandleProblem,
   defaults,
   findSrcDocUnsafeReason,
   isFuaranCustomPropertyName,
   isSafeThemeScopeValue,
   isTimestampType,
+  scaleHasPlaceFor,
+  scaleIsInvertible,
 } from '@fuaran-ui/schema';
 
 import {
@@ -511,6 +515,28 @@ export type PreEmitDefect =
       readonly value: number;
       readonly min: number;
       readonly max: number;
+    }
+  /**
+   * FUARAN216 (error, Phase 3129, D94) — a drawing handle's `xScale` or `yScale` cannot be
+   * turned back into a value: its two values or its two places are one, or it has no place
+   * for one of them or for a bound.
+   */
+  | {
+      readonly code: 'DRAWING_HANDLE_SCALE_INVALID';
+      readonly nodeId: string;
+      readonly handleIndex: number;
+      readonly handleId: string;
+      readonly axis: 'x' | 'y';
+      readonly detail: string;
+    }
+  /**
+   * FUARAN217 (error, Phase 3129, D94) — a `Chart` declares a handle a reader could not
+   * drag, or whose value could not be held (`chartHandleProblem`).
+   */
+  | {
+      readonly code: 'CHART_HANDLE_INVALID';
+      readonly nodeId: string;
+      readonly problem: string;
     };
 
 /**
@@ -570,6 +596,8 @@ export const PRE_EMIT_FUARAN_CODES = {
   DUPLICATE_BOX_KEY_BINDING: 'FUARAN204',
   SLIDER_INVALID_BOUNDS: 'FUARAN205',
   SLIDER_VALUE_OUT_OF_RANGE: 'FUARAN206',
+  DRAWING_HANDLE_SCALE_INVALID: 'FUARAN216',
+  CHART_HANDLE_INVALID: 'FUARAN217',
 } as const satisfies { readonly [K in PreEmitDefect['code']]: `FUARAN${string}` };
 
 /** A canonical pre-emit defect code this host raises (Phase 2418). */
@@ -810,6 +838,13 @@ export function describePreEmitDefect(d: PreEmitDefect): string {
         'FUARAN206',
         `slider field '${d.fieldId}' on node '${d.nodeId}' has static value ${d.value} outside [${d.min}, ${d.max}]`,
       );
+    case 'DRAWING_HANDLE_SCALE_INVALID':
+      return says(
+        'FUARAN216',
+        `drawing '${d.nodeId}' handles[${d.handleIndex}] ('${d.handleId}') ${d.axis}Scale cannot be turned back into a value: ${d.detail}`,
+      );
+    case 'CHART_HANDLE_INVALID':
+      return says('FUARAN217', `chart '${d.nodeId}' ${d.problem}`);
   }
 }
 
@@ -952,6 +987,19 @@ function runPreEmit<TMsg>(
         if (t !== undefined && !numeric(t))
           defects.push({ code: 'CHART_FIELD_TYPE_MISMATCH', nodeId, field: yf, columnType: t });
       }
+    }
+  };
+
+  // Phase 3129 (D94) — what a reader may drag, each handle for the first thing wrong with it.
+  const checkChartHandles = (nodeId: string, spec: ChartSpec<TMsg>): void => {
+    for (const i of spec.handles.keys()) {
+      const problem = chartHandleProblem(spec, i);
+      if (problem !== undefined)
+        defects.push({
+          code: 'CHART_HANDLE_INVALID',
+          nodeId,
+          problem: `handles[${i}] ${problem}`,
+        });
     }
   };
 
@@ -1539,6 +1587,32 @@ function runPreEmit<TMsg>(
       }
     };
 
+    // Phase 3129 (D94) — a scale states two values and where they stand; anything less has
+    // no inverse, and a drag along it would have no value.
+    const checkScale = (
+      idx: number,
+      h: DrawingHandle,
+      axis: 'x' | 'y',
+      scale: DrawingScale | undefined,
+      bounds: readonly [number, number] | undefined,
+    ): void => {
+      if (scale === undefined) return;
+      const detail = !scaleIsInvertible(scale)
+        ? 'it needs two different values, each of which it can place, at two different places'
+        : bounds !== undefined && !scaleHasPlaceFor(scale.kind, bounds[0])
+          ? `it has no place for the lower of its ${axis}Bounds`
+          : undefined;
+      if (detail !== undefined)
+        defects.push({
+          code: 'DRAWING_HANDLE_SCALE_INVALID',
+          nodeId,
+          handleIndex: idx,
+          handleId: h.id,
+          axis,
+          detail,
+        });
+    };
+
     for (let idx = 0; idx < handles.length; idx++) {
       const h = handles[idx]!;
       if (h.id.trim() === '') {
@@ -1584,6 +1658,8 @@ function runPreEmit<TMsg>(
 
       checkAxisBounds(idx, h, 'x', h.x, h.xBounds);
       checkAxisBounds(idx, h, 'y', h.y, h.yBounds);
+      checkScale(idx, h, 'x', h.xScale, h.xBounds);
+      checkScale(idx, h, 'y', h.yScale, h.yBounds);
 
       if (h.step !== undefined) {
         if (!Number.isFinite(h.step)) {
@@ -1878,6 +1954,7 @@ function runPreEmit<TMsg>(
         if (vis.kind === 'Chart') {
           onReader?.(n.id, { reader: 'Chart', source: vis.spec.source as Binding<unknown> });
           checkChartGrounding(n.id, vis.spec);
+          checkChartHandles(n.id, vis.spec);
         }
         if (vis.kind === 'Grid') {
           const spec = vis.spec;

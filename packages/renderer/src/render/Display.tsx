@@ -56,9 +56,10 @@ import {
   toneVar,
   trendSentiment,
 } from '../classNames.js';
-import { consumeSkeletonRows, runAction, type RenderContext } from '../context.js';
+import { consumeSkeletonRows, runAction, writeHeld, type RenderContext } from '../context.js';
 import { DrawingManipulationControl } from '../DrawingManipulationControl.js';
-import { snapshotChannels, updatesToAction } from '../drawingManipulationModel.js';
+import { readHeldHandles } from '../drawingHandlesModel.js';
+import { updatesToAction } from '../drawingManipulationModel.js';
 import { drawingSvg } from '../drawingSvg.js';
 import { mathMl } from '../mathMl.js';
 import { CODE_HIGHLIGHT_TIER, codeHighlight } from '../codeHighlight.js';
@@ -259,10 +260,7 @@ export const renderDisplay = <TMsg,>(
       }
       const rawTitle = spec.title !== undefined ? renderText(ctx.sources, spec.title) : '';
       const ariaLabel = rawTitle.trim() !== '' ? rawTitle : 'Interactive drawing';
-      const readNum = (key: string): number | undefined => {
-        const raw = readState(ctx.sources, key);
-        return typeof raw === 'number' && Number.isFinite(raw) ? raw : undefined;
-      };
+      const held = (key: string): unknown => readState(ctx.sources, key);
       const resolvedHandles = handles.map((handle) => ({
         handle,
         label: renderText(ctx.sources, handle.label),
@@ -274,8 +272,9 @@ export const renderDisplay = <TMsg,>(
           handles={resolvedHandles}
           ariaLabel={ariaLabel}
           svgHtml={svgHtml}
-          readNum={readNum}
-          {...(manip !== undefined ? { readCurrent: () => snapshotChannels(manip, readNum) } : {})}
+          readNum={readHeldHandles(handles, held)}
+          held={held}
+          writeHeld={(values) => writeHeld(ctx, values)}
           dispatchUpdates={(updates) => {
             const action = updatesToAction<TMsg>(updates);
             if (action !== undefined) runAction(ctx, action);

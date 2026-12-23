@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { DrawingHandle, ViewBox } from '@fuaran-ui/schema';
+import { scaleForward, scaleOfHeld } from '@fuaran-ui/schema';
 
 import {
   accessibleHandleHitRadius,
@@ -26,6 +27,7 @@ import {
   resolveHandleBaselineX,
   resolveHandleBaselineY,
   resolveHandleCoords,
+  resolveHandleValues,
   snapshotHandles,
   type KeyModifiers,
   type ManipulationRect,
@@ -242,5 +244,86 @@ describe('drawingHandlesModel pure 2D handle math (Phase 3077)', () => {
     expect(handleAriaKeyShortcuts(handle1DY)).toBe(
       'ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown Control+ArrowUp Control+ArrowDown',
     );
+  });
+});
+
+// Phase 3129 (D94) — an axis whose value is a figure or a date, not a place.
+describe('handles on a scale (Phase 3129)', () => {
+  const box: ViewBox = { minX: 0, minY: 0, width: 640, height: 400 };
+  const day = (iso: string): number => scaleOfHeld({ kind: 'Day' }, iso)!;
+  const line: DrawingHandle = {
+    id: 'handle-0',
+    label: { kind: 'Literal', value: 'Target' },
+    yStateKey: 'target',
+    x: 620,
+    y: 25,
+    yBounds: [0, 60],
+    yScale: { kind: { kind: 'Linear' }, placeFrom: 344, placeTo: 44, valueFrom: 0, valueTo: 60 },
+    step: 5,
+  };
+  const marker: DrawingHandle = {
+    id: 'handle-0',
+    label: { kind: 'Literal', value: 'Launch' },
+    xStateKey: 'launch',
+    x: day('2026-02-10'),
+    y: 344,
+    xBounds: [day('2026-01-01'), day('2026-04-15')],
+    xScale: {
+      kind: { kind: 'Day' },
+      placeFrom: 60,
+      placeTo: 620,
+      valueFrom: day('2026-01-01'),
+      valueTo: day('2026-04-15'),
+    },
+  };
+  const none = (): undefined => undefined;
+
+  it('writes the value under the pointer, on its grid, and nothing where it has not moved', () => {
+    const drag = (value: number) =>
+      moveHandleToViewBoxUpdates(box, line, 0, scaleForward(line.yScale!, value), none);
+    expect(drag(40)).toEqual([['target', 40]]);
+    expect(drag(41.9)).toEqual([['target', 40]]);
+    expect(drag(25)).toEqual([]);
+    expect(drag(26)).toEqual([]);
+    expect(moveHandleToViewBoxUpdates(box, line, 0, -4000, none)).toEqual([['target', 60]]);
+  });
+
+  it('is moved by each arrow, right and up to more, and put back by Home', () => {
+    const press = (
+      h: DrawingHandle,
+      key: string,
+      mods = noMods,
+      read: () => number | undefined = none,
+    ) => {
+      const outcome = handleKeyIntent(box, h, key, mods, read);
+      return outcome.kind === 'Updates' ? outcome.updates : undefined;
+    };
+    for (const [key, value] of [
+      ['ArrowUp', 30],
+      ['ArrowRight', 30],
+      ['ArrowDown', 20],
+      ['ArrowLeft', 20],
+    ] as const)
+      expect(press(line, key)).toEqual([['target', value]]);
+    expect(press(line, 'ArrowUp', { ...noMods, shift: true })).toEqual([['target', 60]]);
+    expect(press(line, 'ArrowUp', { ...noMods, ctrl: true })).toEqual([['target', 30]]);
+    expect(press(line, 'Home', noMods, () => 45)).toEqual([['target', 25]]);
+    expect(press(line, 'End')).toBeUndefined();
+    expect(press(line, 'Tab')).toBeUndefined();
+    for (const key of ['ArrowRight', 'ArrowUp'])
+      expect(press(marker, key)).toEqual([['launch', day('2026-02-11')]]);
+  });
+
+  it('is a slider in the terms of its data', () => {
+    const [x, y] = resolveHandleValues(box, none, line);
+    const aria = handleAriaAttributes(box, line, x, y);
+    expect([aria.valueMin, aria.valueMax, aria.valueNow, aria.orientation]).toEqual([
+      0,
+      60,
+      25,
+      'vertical',
+    ]);
+    const dated = handleAriaAttributes(box, marker, ...resolveHandleValues(box, none, marker));
+    expect([dated.valueText, dated.orientation]).toEqual(['2026-02-10', 'horizontal']);
   });
 });

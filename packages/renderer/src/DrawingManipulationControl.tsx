@@ -21,18 +21,27 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, PointerEvent, ReactElement } from 'react';
 
-import type { DrawingHandle, DrawingManipulation, DrawingSpec } from '@fuaran-ui/schema';
+import type {
+  DrawingHandle,
+  DrawingManipulation,
+  DrawingSpec,
+  JsonValue,
+  ViewBox,
+} from '@fuaran-ui/schema';
 
 import {
-  dragHandleUpdates,
   effectiveHandleHitRadius,
   handleAriaAttributes,
   handleKeyIntent,
+  handleUpdatesToHeld,
+  moveHandleToViewBoxUpdates,
   resolveHandleCoords,
+  resolveHandleValues,
 } from './drawingHandlesModel.js';
 import {
   ariaKeyShortcuts,
   cancelRestoreUpdates,
+  clientToViewBox,
   dragUpdates,
   hasSecondaryPan,
   isWheelArmed,
@@ -51,16 +60,31 @@ import { trustedHtml } from './trustedTypes.js';
 export interface ResolvedDrawingHandle {
   readonly handle: DrawingHandle;
   readonly label: string;
+  /** Its value in words, where what it lies on has its own way of writing one. */
+  readonly words?: ((value: number) => string) | undefined;
+}
+
+/** What each key is to hold: a value, or nothing. */
+export type HeldWrites = readonly (readonly [string, JsonValue | undefined])[];
+
+export interface DrawingHandlesProps {
+  readonly viewBox: ViewBox;
+  readonly handles: readonly ResolvedDrawingHandle[];
+  readonly readNum: (key: string) => number | undefined;
+  /** What state holds under a key, as it is written there. */
+  readonly held: (key: string) => unknown;
+  readonly write: (values: HeldWrites) => void;
 }
 
 export interface DrawingManipulationControlProps {
   readonly spec: DrawingSpec;
   readonly manipulation?: DrawingManipulation;
-  readonly handles?: readonly ResolvedDrawingHandle[];
+  readonly handles: readonly ResolvedDrawingHandle[];
   readonly ariaLabel: string;
   readonly svgHtml: string;
-  readonly readNum?: (key: string) => number | undefined;
-  readonly readCurrent?: () => ReadonlyMap<string, number>;
+  readonly readNum: (key: string) => number | undefined;
+  readonly held: (key: string) => unknown;
+  readonly writeHeld: (values: HeldWrites) => void;
   readonly dispatchUpdates: (updates: readonly (readonly [string, number])[]) => void;
 }
 
@@ -91,19 +115,8 @@ const readSvgRect = (containerEl: HTMLDivElement): ManipulationRect | undefined 
   return { left: r.left, top: r.top, width: r.width, height: r.height };
 };
 
-const readOwnerSvgRect = (
-  currentTarget: SVGGElement,
-  containerEl: HTMLDivElement | null,
-): ManipulationRect | undefined => {
-  const target = currentTarget.ownerSVGElement ?? containerEl?.querySelector('svg') ?? containerEl;
-  if (
-    target === null ||
-    target === undefined ||
-    typeof target.getBoundingClientRect !== 'function'
-  ) {
-    return undefined;
-  }
-  const r = target.getBoundingClientRect();
+const readOwnerSvgRect = (handleEl: SVGGElement): ManipulationRect => {
+  const r = (handleEl.ownerSVGElement ?? handleEl).getBoundingClientRect();
   return { left: r.left, top: r.top, width: r.width, height: r.height };
 };
 
@@ -160,17 +173,8 @@ const twoPointMetrics = (
   return [mx, my, Math.sqrt(dx * dx + dy * dy)];
 };
 
-const readSurfaceSnapshot = (p: DrawingManipulationControlProps): ReadonlyMap<string, number> => {
-  if (p.readCurrent !== undefined) return p.readCurrent();
-  if (p.manipulation !== undefined && p.readNum !== undefined) {
-    return snapshotChannels(p.manipulation, p.readNum);
-  }
-  return new Map();
-};
-
-const readNumericState = (
-  p: DrawingManipulationControlProps,
-): ((key: string) => number | undefined) => p.readNum ?? ((key) => p.readCurrent?.().get(key));
+const readSurfaceSnapshot = (p: DrawingManipulationControlProps): ReadonlyMap<string, number> =>
+  p.manipulation === undefined ? new Map() : snapshotChannels(p.manipulation, p.readNum);
 
 const StaticSvgHost = memo(function StaticSvgHost({
   svgHtml,
@@ -180,12 +184,233 @@ const StaticSvgHost = memo(function StaticSvgHost({
   return <div dangerouslySetInnerHTML={{ __html: trustedHtml(svgHtml) }} />;
 });
 
+/** A handle's grip: across the way it moves where it moves one way, and a dot where it moves
+ * both. */
+const Grip = ({
+  way,
+  cx,
+  cy,
+  dotR,
+}: {
+  readonly way: 'horizontal' | 'vertical' | undefined;
+  readonly cx: number;
+  readonly cy: number;
+  readonly dotR: number;
+}): ReactElement => {
+  if (way === undefined)
+    return <circle className="fuaran-drawing-handle-dot" cx={cx} cy={cy} r={dotR} />;
+  const onX = way === 'horizontal';
+  const [long, short] = [20.0, 9.0];
+  const [w, h] = onX ? [short, long] : [long, short];
+  const reach = long * 0.2;
+  const ridge = (at: number): ReactElement => (
+    <line
+      className="fuaran-drawing-handle-ridge"
+      {...(onX
+        ? { x1: cx + at, y1: cy - reach, x2: cx + at, y2: cy + reach }
+        : { x1: cx - reach, y1: cy + at, x2: cx + reach, y2: cy + at })}
+    />
+  );
+  return (
+    <>
+      <rect
+        className="fuaran-drawing-handle-grip"
+        x={cx - w / 2.0}
+        y={cy - h / 2.0}
+        width={w}
+        height={h}
+        rx={short / 2.0}
+      />
+      {ridge(-1.25)}
+      {ridge(1.25)}
+    </>
+  );
+};
+
+/** What a drag remembers: the handle and the pointer that holds it, how far from its centre
+ * it was taken, and what its keys held before. */
+interface HandleDrag {
+  readonly id: string;
+  readonly pointer: number;
+  readonly off: readonly [number, number];
+  readonly before: HeldWrites;
+}
+
+/**
+ * The handles over a drawing (Phase 3077) or a chart (Phase 3129), each its own slider: a tab
+ * stop with a value, dragged by its grip and moved by the keyboard. State is written at every
+ * move, and Escape during a drag puts back what was there before it.
+ */
+export function DrawingHandles(props: DrawingHandlesProps): ReactElement {
+  const latest = useRef(props);
+  latest.current = props;
+  const drag = useRef<HandleDrag | undefined>(undefined);
+  const [draggingId, setDraggingId] = useState<string | undefined>(undefined);
+  const { viewBox: vb, readNum } = props;
+  const span = Math.max(vb.width, vb.height);
+
+  const drawingPoint = (
+    ev: PointerEvent<SVGGElement>,
+  ): readonly [number, number] | undefined =>
+    clientToViewBox(
+      latest.current.viewBox,
+      readOwnerSvgRect(ev.currentTarget),
+      ev.clientX,
+      ev.clientY,
+    );
+
+  const apply = (updates: readonly (readonly [string, number])[]): void => {
+    const { handles, write } = latest.current;
+    if (updates.length > 0)
+      write(
+        handleUpdatesToHeld(
+          handles.map((rh) => rh.handle),
+          updates,
+        ),
+      );
+  };
+
+  const letGo = (): void => {
+    drag.current = undefined;
+    setDraggingId(undefined);
+  };
+
+  const handleNodes = props.handles.map(({ handle: h, label, words }) => {
+    const [x, y] = resolveHandleValues(vb, readNum, h);
+    const [cx, cy] = resolveHandleCoords(vb, readNum, h);
+    const aria = handleAriaAttributes(vb, h, x, y);
+    const hitR = effectiveHandleHitRadius(vb, h);
+    const dotR = Math.max(hitR * 0.35, Math.min(hitR, span * 0.014));
+
+    const onPointerDown = (ev: PointerEvent<SVGGElement>): void => {
+      // Strict handle-over-surface hit precedence (§4.3): stop propagation
+      // and capture the pointer on this handle so surface drag/pan/dblclick
+      // never activate.
+      ev.stopPropagation();
+      ev.preventDefault();
+      // A second finger does not take over from the first.
+      if (drag.current !== undefined || ev.button !== 0) return;
+      focusNoScroll(ev.currentTarget);
+      setCapture(ev.currentTarget, ev.pointerId);
+      const taken = aria.orientation === undefined ? undefined : drawingPoint(ev);
+      const { held } = latest.current;
+      drag.current = {
+        id: h.id,
+        pointer: ev.pointerId,
+        // A grip keeps its distance from the pointer that took it, so that taking it moves
+        // nothing.
+        off: taken === undefined ? [0.0, 0.0] : [cx - taken[0], cy - taken[1]],
+        before: [h.xStateKey, h.yStateKey].flatMap((key) =>
+          key === undefined ? [] : [[key, held(key) as JsonValue | undefined] as const],
+        ),
+      };
+      setDraggingId(h.id);
+    };
+
+    const holds = (ev: PointerEvent<SVGGElement>): HandleDrag | undefined =>
+      drag.current?.id === h.id && drag.current.pointer === ev.pointerId ? drag.current : undefined;
+
+    const onPointerMove = (ev: PointerEvent<SVGGElement>): void => {
+      const now = holds(ev);
+      if (now === undefined) return;
+      ev.stopPropagation();
+      const p = latest.current;
+      const at = drawingPoint(ev);
+      const moved = p.handles.find((rh) => rh.handle.id === h.id)?.handle;
+      if (at === undefined || moved === undefined) return;
+      apply(
+        moveHandleToViewBoxUpdates(
+          p.viewBox,
+          moved,
+          at[0] + now.off[0],
+          at[1] + now.off[1],
+          p.readNum,
+        ),
+      );
+    };
+
+    const finish = (ev: PointerEvent<SVGGElement>): void => {
+      if (holds(ev) === undefined) return;
+      ev.stopPropagation();
+      releaseCapture(ev.currentTarget, ev.pointerId);
+      letGo();
+    };
+
+    const onKeyDown = (ev: KeyboardEvent<SVGGElement>): void => {
+      const p = latest.current;
+      if (drag.current !== undefined && ev.key === 'Escape') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const { before } = drag.current;
+        letGo();
+        p.write(before);
+        return;
+      }
+      const outcome = handleKeyIntent(
+        p.viewBox,
+        h,
+        ev.key,
+        { shift: ev.shiftKey, ctrl: ev.ctrlKey, meta: ev.metaKey, alt: ev.altKey },
+        p.readNum,
+      );
+      if (outcome.kind === 'Unhandled') return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      apply(outcome.updates);
+    };
+
+    return (
+      <g
+        key={h.id}
+        className={
+          draggingId === h.id
+            ? 'fuaran-drawing-handle fuaran-drawing-handle--dragging'
+            : 'fuaran-drawing-handle'
+        }
+        data-fuaran-handle-id={h.id}
+        role="slider"
+        aria-roledescription={aria.roleDescription}
+        tabIndex={0}
+        aria-label={label}
+        aria-valuemin={aria.valueMin}
+        aria-valuemax={aria.valueMax}
+        aria-valuenow={aria.valueNow}
+        aria-valuetext={words === undefined ? aria.valueText : words(aria.valueNow)}
+        aria-orientation={aria.orientation}
+        {...(aria.keyShortcuts !== '' ? { 'aria-keyshortcuts': aria.keyShortcuts } : {})}
+        onKeyDown={onKeyDown}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={finish}
+        onPointerCancel={finish}
+        onClick={(ev) => ev.stopPropagation()}
+        onDoubleClick={(ev) => ev.stopPropagation()}
+      >
+        <title>{label}</title>
+        <circle className="fuaran-drawing-handle-hit" cx={cx} cy={cy} r={hitR} />
+        {/* Never less than 24 CSS pixels to touch, however small the drawing is shown: a
+            stroke that does not scale with it. */}
+        <path className="fuaran-drawing-handle-touch" d={`M${cx} ${cy}h0`} />
+        <Grip way={aria.orientation} cx={cx} cy={cy} dotR={dotR} />
+      </g>
+    );
+  });
+
+  return (
+    <svg
+      className="fuaran-drawing-handles-overlay"
+      viewBox={`${vb.minX} ${vb.minY} ${vb.width} ${vb.height}`}
+      preserveAspectRatio="xMidYMid meet"
+    >
+      <g className="fuaran-drawing-handles">{handleNodes}</g>
+    </svg>
+  );
+}
+
 export function DrawingManipulationControl(props: DrawingManipulationControlProps): ReactElement {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [draggingHandleId, setDraggingHandleId] = useState<string | undefined>(undefined);
   const gestureRef = useRef<GestureState>({ kind: 'Idle' });
-  const activeHandleRef = useRef<readonly [string, number] | undefined>(undefined);
   const touchPointsRef = useRef<Map<number, readonly [number, number]>>(new Map());
   const suppressNextContextRef = useRef(false);
   const latestPropsRef = useRef<DrawingManipulationControlProps>(props);
@@ -220,123 +445,16 @@ export function DrawingManipulationControl(props: DrawingManipulationControlProp
     return () => el.removeEventListener('wheel', onWheel);
   }, [hasZoom]);
 
-  const resolvedHandles = props.handles ?? [];
-  const readNum = readNumericState(props);
-
-  const renderHandlesOverlay = (): ReactElement | null => {
-    if (resolvedHandles.length === 0) return null;
-    const vb = props.spec.viewBox;
-    const viewBoxAttr = `${vb.minX} ${vb.minY} ${vb.width} ${vb.height}`;
-    const span = Math.max(vb.width, vb.height);
-
-    const handleNodes = resolvedHandles.map((rh) => {
-      const h = rh.handle;
-      const [cx, cy] = resolveHandleCoords(vb, readNum, h);
-      const aria = handleAriaAttributes(vb, h, cx, cy);
-      const hitR = effectiveHandleHitRadius(vb, h);
-      const dotR = Math.max(hitR * 0.35, Math.min(hitR, span * 0.014));
-      const isDraggingThis = draggingHandleId === h.id;
-      const handleClass = isDraggingThis
-        ? 'fuaran-drawing-handle fuaran-drawing-handle--dragging'
-        : 'fuaran-drawing-handle';
-
-      const onHandlePointerDown = (ev: PointerEvent<SVGGElement>): void => {
-        // Strict handle-over-surface hit precedence (§4.3): stop propagation
-        // and capture the pointer on this handle so surface drag/pan/dblclick
-        // never activate.
-        ev.stopPropagation();
-        ev.preventDefault();
-        const target = ev.currentTarget;
-        const pid = ev.pointerId;
-        focusNoScroll(target);
-        setCapture(target, pid);
-        activeHandleRef.current = [h.id, pid];
-        setDraggingHandleId(h.id);
-      };
-
-      const onHandlePointerMove = (ev: PointerEvent<SVGGElement>): void => {
-        const active = activeHandleRef.current;
-        if (active === undefined || active[0] !== h.id || active[1] !== ev.pointerId) return;
-        ev.stopPropagation();
-        const p = latestPropsRef.current;
-        const rect = readOwnerSvgRect(ev.currentTarget, containerRef.current);
-        if (rect === undefined) return;
-        const updates = dragHandleUpdates(
-          p.spec.viewBox,
-          rect,
-          h,
-          ev.clientX,
-          ev.clientY,
-          readNumericState(p),
-        );
-        if (updates.length > 0) p.dispatchUpdates(updates);
-      };
-
-      const finishHandlePointer = (ev: PointerEvent<SVGGElement>): void => {
-        const active = activeHandleRef.current;
-        if (active === undefined || active[0] !== h.id || active[1] !== ev.pointerId) return;
-        ev.stopPropagation();
-        releaseCapture(ev.currentTarget, ev.pointerId);
-        activeHandleRef.current = undefined;
-        setDraggingHandleId(undefined);
-      };
-
-      const onHandleKeyDown = (ev: KeyboardEvent<SVGGElement>): void => {
-        const p = latestPropsRef.current;
-        const outcome = handleKeyIntent(
-          p.spec.viewBox,
-          h,
-          ev.key,
-          { shift: ev.shiftKey, ctrl: ev.ctrlKey, meta: ev.metaKey, alt: ev.altKey },
-          readNumericState(p),
-        );
-        if (outcome.kind === 'Unhandled') return;
-        ev.preventDefault();
-        ev.stopPropagation();
-        if (outcome.updates.length > 0) p.dispatchUpdates(outcome.updates);
-      };
-
-      return (
-        <g
-          key={h.id}
-          className={handleClass}
-          data-fuaran-handle-id={h.id}
-          role="slider"
-          aria-roledescription={aria.roleDescription}
-          tabIndex={0}
-          aria-label={rh.label}
-          aria-valuemin={aria.valueMin}
-          aria-valuemax={aria.valueMax}
-          aria-valuenow={aria.valueNow}
-          aria-valuetext={aria.valueText}
-          {...(aria.keyShortcuts !== '' ? { 'aria-keyshortcuts': aria.keyShortcuts } : {})}
-          onKeyDown={onHandleKeyDown}
-          onPointerDown={onHandlePointerDown}
-          onPointerMove={onHandlePointerMove}
-          onPointerUp={finishHandlePointer}
-          onPointerCancel={finishHandlePointer}
-          onClick={(ev) => ev.stopPropagation()}
-          onDoubleClick={(ev) => ev.stopPropagation()}
-        >
-          <title>{rh.label}</title>
-          <circle className="fuaran-drawing-handle-hit" cx={cx} cy={cy} r={hitR} />
-          <circle className="fuaran-drawing-handle-dot" cx={cx} cy={cy} r={dotR} />
-        </g>
-      );
-    });
-
-    return (
-      <svg
-        className="fuaran-drawing-handles-overlay"
-        viewBox={viewBoxAttr}
-        preserveAspectRatio="xMidYMid meet"
-      >
-        <g className="fuaran-drawing-handles">{handleNodes}</g>
-      </svg>
+  const handlesOverlay =
+    props.handles.length === 0 ? null : (
+      <DrawingHandles
+        viewBox={props.spec.viewBox}
+        handles={props.handles}
+        readNum={props.readNum}
+        held={props.held}
+        write={props.writeHeld}
+      />
     );
-  };
-
-  const handlesOverlay = renderHandlesOverlay();
 
   if (props.manipulation === undefined) {
     // Handles-only interactive drawing: NO surface tabIndex or surface role/listeners (§4.7).

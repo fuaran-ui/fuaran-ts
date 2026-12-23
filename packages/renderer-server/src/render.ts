@@ -3357,14 +3357,14 @@ const renderChart = (
     // Phase 3059 — the chart is read once (`readChart`): its drawing, its table
     // and its export file are all built from that one reading.
     const reading = readChart(charts, lowerSpec, chartRows);
-    // Phase 3128 — drawn over the window state holds under its `viewportStateKey`, as
-    // the client draws it first.
+    // Phases 3128, 3129 — the picture, the table and the file are all of the view state
+    // holds: its window, and the values under its handles' keys.
     const view = charts.chartExploration?.viewInState(spec, (key) => readState(ctx.sources, key));
     const svg = drawingSvg(ctx.sources, reading.lower(undefined, view));
     // Phase 2804 — the data table under the render policy, the markup the
     // client tier emits (`@fuaran-ui/renderer`'s `chartTable.ts`), and the
     // reference server renderer's byte for byte. `Off` never computes it.
-    const table = chartTableOfReading(ctx.chartTable, reading);
+    const table = chartTableOfReading(ctx.chartTable, reading, view);
     const drawing =
       table === null
         ? el('div', [], svg)
@@ -3383,8 +3383,8 @@ const renderChart = (
       reading.sortedRows === undefined
     )
       return drawing;
-    const model = reading.tableModel();
-    const file = chartRecords(lowerSpec, model, reading.sortedRows());
+    const model = reading.tableModel(view);
+    const file = chartRecords(lowerSpec, model, reading.sortedRows(view));
     return model === null || file === null
       ? drawing
       : withExportLink(nodeId, exportLabel(false, model.rowCount), file, drawing);

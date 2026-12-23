@@ -189,6 +189,15 @@ const samples: {
     min: 0,
     max: 1,
   },
+  DRAWING_HANDLE_SCALE_INVALID: {
+    code: 'DRAWING_HANDLE_SCALE_INVALID',
+    nodeId,
+    handleIndex: 0,
+    handleId: 'h',
+    axis: 'y',
+    detail: 'why',
+  },
+  CHART_HANDLE_INVALID: { code: 'CHART_HANDLE_INVALID', nodeId, problem: 'why' },
 };
 
 describe('describePreEmitDefect', () => {

@@ -38,12 +38,15 @@ import type {
 } from '@fuaran-ui/charts';
 import type { JsonValue } from '@fuaran-ui/schema';
 
+import type { HeldWrites, ResolvedDrawingHandle } from '../DrawingManipulationControl.js';
 import {
+  DrawingHandles,
   containsActiveElement,
   focusNoScroll,
   releaseCapture,
   setCapture,
 } from '../DrawingManipulationControl.js';
+import { readHeldHandles } from '../drawingHandlesModel.js';
 import { isWheelArmed } from '../drawingManipulationModel.js';
 
 type Span = readonly [number, number];
@@ -61,8 +64,10 @@ export interface ChartExplorationProps {
   readonly readout: (view: ChartView) => ChartReadout | undefined;
   /** The chart drawn in a view. */
   readonly picture: (view: ChartView) => ReactNode;
-  /** What state holds: the window, and the selection with its values. */
+  /** What state holds: the window, the values under the chart's handles, and the selection
+   * with its values. */
   readonly window: ChartWindow | undefined;
+  readonly held: ChartView['held'];
   readonly selection: ChartWindow | undefined;
   readonly selectedValues: Span | undefined;
   readonly viewportKey: string | undefined;
@@ -71,6 +76,11 @@ export interface ChartExplorationProps {
   /** Whose state the keys name: charts share a crosshair only within one. */
   readonly scope: object;
   readonly write: (key: string, value: JsonValue | undefined) => void;
+  /** The handles of a view (Phase 3129), what state holds under a key, and what a drag
+   * writes. */
+  readonly handles: (view: ChartView) => readonly ResolvedDrawingHandle[];
+  readonly state: (key: string) => unknown;
+  readonly move: (values: HeldWrites) => void;
   /** Called with the id of the mark a reader chose by key. */
   readonly pick: (markId: string) => void;
 }
@@ -415,12 +425,14 @@ export const ChartExploration = (props: ChartExplorationProps): ReactElement => 
   const windowDrawn = windowDraft?.over === heldWindow ? windowDraft.is : props.window;
   const from = zooms ? windowDrawn?.from : undefined;
   const to = zooms ? windowDrawn?.to : undefined;
+  const heldValues = JSON.stringify(props.held);
   const view: ChartView = useMemo(
     () => ({
       muted,
       ...(from === undefined || to === undefined ? {} : { window: { from, to } }),
+      held: props.held,
     }),
-    [muted, from, to],
+    [muted, from, to, heldValues],
   );
 
   const readout = props.readout(view) ?? whole;
@@ -1029,6 +1041,8 @@ export const ChartExploration = (props: ChartExplorationProps): ReactElement => 
     </button>
   );
 
+  const grips = props.handles(view);
+
   return (
     <div ref={hostRef} className="fuaran-chart-explore">
       {props.picture(view)}
@@ -1114,6 +1128,20 @@ export const ChartExploration = (props: ChartExplorationProps): ReactElement => 
                 />
               );
             })}
+        {/* Over the plot, so that a handle takes the pointer before the zoom and the
+            crosshair under it do. */}
+        {grips.length === 0 ? null : (
+          <DrawingHandles
+            viewBox={{ minX: 0, minY: 0, width, height }}
+            handles={grips}
+            readNum={readHeldHandles(
+              grips.map((g) => g.handle),
+              props.state,
+            )}
+            held={props.state}
+            write={props.move}
+          />
+        )}
       </div>
       <div ref={cardRef} className="fuaran-chart-card" popover="manual" aria-hidden="true" />
       <div ref={liveRef} className="fuaran-chart-live" aria-live="polite" />

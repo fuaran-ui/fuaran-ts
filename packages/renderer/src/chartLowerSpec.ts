@@ -132,6 +132,16 @@ export const chartLowerSpecOf = <TMsg>(
     ...(spec.innerRadius !== undefined ? { innerRadius: spec.innerRadius } : {}),
     ...(spec.centreLabel !== undefined ? { centreLabel: spec.centreLabel } : {}),
     ...(spec.binEndField !== undefined ? { binEndField: spec.binEndField } : {}),
+    // Phase 3129 — the values a reader drags, and the two keys none of them may take.
+    ...(spec.handles.length > 0
+      ? {
+          handles: spec.handles,
+          ...(spec.viewportStateKey !== undefined
+            ? { viewportStateKey: spec.viewportStateKey }
+            : {}),
+          ...(spec.brushStateKey !== undefined ? { brushStateKey: spec.brushStateKey } : {}),
+        }
+      : {}),
     // Phase 2976 — not a `ChartSpec` field: the column order the rows' source
     // states, read off the schema they were read from (WIRE_FORMAT §3.6.29). It
     // crosses only where the chart derives its series and a schema was read, so a

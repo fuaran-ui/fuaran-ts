@@ -624,6 +624,23 @@ export const writeBackTo = <TMsg>(
 };
 
 /**
+ * What a handle's drag writes (Phase 3129, D94): each value as the `SetState` a host may
+ * refuse, and nothing under a key that held nothing before the drag.
+ */
+export const writeHeld = <TMsg>(
+  ctx: RenderContext<TMsg>,
+  values: readonly (readonly [string, JsonValue | undefined])[],
+): void => {
+  const actions = values.flatMap(([key, value]): Action<TMsg>[] =>
+    value === undefined ? [] : [{ kind: 'SetState', key, value }],
+  );
+  if (actions.length > 0)
+    runAction(ctx, actions.length === 1 ? actions[0]! : { kind: 'Chain', actions });
+  for (const [key, value] of values)
+    if (value === undefined) writeBackTo(ctx, { kind: 'State', key }, undefined);
+};
+
+/**
  * Browser FileReader fallback for `Action.ReadFileBody` when no `readFileBody`
  * runtime port is wired (Phase 136). Reads `handle` (the browser `File`) per
  * the requested encoding and invokes `cb` from the load callback; warns and

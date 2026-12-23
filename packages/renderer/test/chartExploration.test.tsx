@@ -91,6 +91,7 @@ const chart = (id: string, change: Partial<ChartSpec<string>> = {}): TreeNode<st
         markers: true,
         exportable: false,
         showNavigator: false,
+        handles: [],
         ...change,
       },
     },
