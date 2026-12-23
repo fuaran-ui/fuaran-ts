@@ -407,7 +407,7 @@ describe.each(SURFACES)('a value dragged on %s (Phase 3129)', (_, surface) => {
         kind: 'Bar',
         xField: 'region',
         yFields: ['a'],
-        xScale: undefined,
+        xScale: 'Category',
         sortBy: { field: 'a', direction: 'desc' },
         onPointClick: (row) => {
           const { a, count } = row as { a: number; count: number };
