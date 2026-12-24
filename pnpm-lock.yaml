@@ -636,10 +636,10 @@ importers:
   templates/ts-starter:
     dependencies:
       '@fuaran-ui/renderer':
-        specifier: ^0.33.1
+        specifier: ^0.33.2
         version: link:../../packages/renderer
       '@fuaran-ui/schema':
-        specifier: ^0.32.0
+        specifier: ^0.33.0
         version: link:../../packages/schema
       '@fuaran-ui/ui':
         specifier: ^0.30.4

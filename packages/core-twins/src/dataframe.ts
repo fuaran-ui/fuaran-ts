@@ -34,6 +34,7 @@ import { num } from './canonFloat.js';
 import {
   cellAt,
   columnCells,
+  isInt32,
   isPresentAt,
   columnLength,
   columnOfCells,
@@ -278,6 +279,26 @@ const decimalArith = (op: string, x: string, y: string): DR<Cell> => {
   }
 };
 
+const inInt32Band = (r: number | bigint): r is number => typeof r === 'number' && isInt32(r);
+
+/**
+ * An integer result inside the int32 band; any other is refused by name, never widened (Phase
+ * 2444). `op` is the operation the refusal names.
+ */
+const checkedInt = (op: string, r: number | bigint): DR<Cell> =>
+  inInt32Band(r)
+    ? dok({ kind: 'Int', value: r })
+    : derr({ kind: 'OverflowError', detail: op + ' overflowed int32: ' + String(r) });
+
+/**
+ * The product of two whole numbers. A product past 2^53 rounds, though never back into the int32
+ * band, so it is taken again as a bigint: the refusal then names the exact value.
+ */
+const exactProduct = (x: number, y: number): number | bigint => {
+  const r = x * y;
+  return Number.isSafeInteger(r) || !Number.isFinite(r) ? r : BigInt(x) * BigInt(y);
+};
+
 const arith = (op: string, a: Cell, b: Cell): DR<Cell> => {
   if (a.kind === 'Null' || b.kind === 'Null') return dok(NULL);
   if (a.kind === 'Decimal' || b.kind === 'Decimal') {
@@ -295,23 +316,17 @@ const arith = (op: string, a: Cell, b: Cell): DR<Cell> => {
   const bi = bothInt(a, b);
   switch (op) {
     case 'add':
-      return dok(
-        bi
-          ? { kind: 'Int', value: Math.trunc(x) + Math.trunc(y) }
-          : { kind: 'Float', value: x + y },
-      );
+      return bi
+        ? checkedInt('add', Math.trunc(x) + Math.trunc(y))
+        : dok({ kind: 'Float', value: x + y });
     case 'sub':
-      return dok(
-        bi
-          ? { kind: 'Int', value: Math.trunc(x) - Math.trunc(y) }
-          : { kind: 'Float', value: x - y },
-      );
+      return bi
+        ? checkedInt('sub', Math.trunc(x) - Math.trunc(y))
+        : dok({ kind: 'Float', value: x - y });
     case 'mul':
-      return dok(
-        bi
-          ? { kind: 'Int', value: Math.trunc(x) * Math.trunc(y) }
-          : { kind: 'Float', value: x * y },
-      );
+      return bi
+        ? checkedInt('mul', exactProduct(Math.trunc(x), Math.trunc(y)))
+        : dok({ kind: 'Float', value: x * y });
     case 'div':
       return dok(y === 0 ? NULL : { kind: 'Float', value: x / y });
     case 'mod':
@@ -569,9 +584,6 @@ const powIntFloat = (x: number, n: number): Cell => {
   return p === 0 ? NULL : { kind: 'Float', value: 1 / p };
 };
 
-const INT32_MIN = -2147483648;
-const INT32_MAX = 2147483647;
-
 /**
  * An int base under a non-negative int exponent: the same product tree, every product that leaves
  * the int32 band refused by name — a base square that leaves it with exponent bits still to take
@@ -579,20 +591,19 @@ const INT32_MAX = 2147483647;
  */
 const powIntExact = (x: number, n: number): DR<Cell> => {
   if (n === 0) return dok({ kind: 'Int', value: 1 });
-  const inBand = (v: number): boolean => v >= INT32_MIN && v <= INT32_MAX;
-  const overflow = (v: number): DR<never> => derr(typeError('pow overflowed int32: ' + String(v)));
-  let acc: number | undefined;
+  let acc = 1;
   let b = x;
   let k = n;
   for (;;) {
     if (k % 2 === 1) {
-      acc = acc === undefined ? b : acc * b;
-      if (!inBand(acc)) return overflow(acc);
+      const r = exactProduct(acc, b);
+      if (!inInt32Band(r)) return checkedInt('pow', r);
+      acc = r;
     }
     k = Math.floor(k / 2);
-    if (k === 0) return dok({ kind: 'Int', value: acc ?? 1 });
-    const b2 = b * b;
-    if (!inBand(b2)) return overflow(b2);
+    if (k === 0) return dok({ kind: 'Int', value: acc });
+    const b2 = exactProduct(b, b);
+    if (!inInt32Band(b2)) return checkedInt('pow', b2);
     b = b2;
   }
 };
@@ -691,9 +702,7 @@ const applyScalar = (fn: string, args: readonly Cell[]): DR<Cell> => {
       return unary((c) =>
         c.kind === 'Int'
           ? // fuaran-core#623: the magnitude of the least int32 is past the band, refused by name.
-            Math.abs(c.value) > 2147483647
-            ? derr(typeError('abs overflowed int32: ' + String(Math.abs(c.value))))
-            : dok({ kind: 'Int', value: Math.abs(c.value) })
+            checkedInt('abs', Math.abs(c.value))
           : c.kind === 'Float'
             ? dok({ kind: 'Float', value: Math.abs(c.value) })
             : c.kind === 'Decimal'
@@ -3038,6 +3047,8 @@ export const evalErrorString = (e: EvalError): string => {
       return 'aggregate error: ' + e.detail;
     case 'JoinError':
       return 'join error: ' + e.detail;
+    case 'OverflowError':
+      return 'overflow: ' + e.detail;
     case 'ArityError':
       return "function '" + e.fn + "' expects " + e.expected + ' args, got ' + e.got;
     case 'UnresolvedSource':

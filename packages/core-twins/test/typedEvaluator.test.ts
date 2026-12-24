@@ -3,10 +3,10 @@
 // typed column cannot hold are refused by name rather than stored mixed.
 import { describe, expect, it } from 'vitest';
 
-import type { Cell, Table, Transform } from '@fuaran-ui/schema';
+import type { Cell, ColExpr, Table, Transform } from '@fuaran-ui/schema';
 
 import { columnCells } from '../src/column.js';
-import { aggregateCells, evalPipeline } from '../src/dataframe.js';
+import { aggregateCells, evalErrorString, evalPipeline } from '../src/dataframe.js';
 import { col } from './tables.js';
 
 const N: Cell = { kind: 'Null' };
@@ -126,12 +126,7 @@ describe('what a typed column needs ruled', () => {
         {
           kind: 'derive',
           name: 'big',
-          expr: {
-            kind: 'binary',
-            op: 'mul',
-            left: { kind: 'lit', cell: I(2147483647) },
-            right: { kind: 'lit', cell: I(2) },
-          },
+          expr: { kind: 'lit', cell: I(4294967294) },
         },
       ],
       people,
@@ -216,5 +211,72 @@ describe('a standard deviation over very small and very large values', () => {
     );
     const means = cellsOf(t, 'm');
     expect([means[1], means[3]]).toEqual([F(2e-200), F(4e-310)]);
+  });
+});
+
+// Phase 2444 — an integer result outside the int32 band is an OverflowError naming the operation
+// and the exact result; its in-band neighbours answer as ints, and a null operand and a float
+// beside an int are as they were.
+describe('integer arithmetic stays inside the int32 band', () => {
+  const expr = (op: string, left: ColExpr, right: ColExpr): ColExpr =>
+    op === 'abs'
+      ? { kind: 'apply', fn: 'abs', args: [left] }
+      : op === 'pow'
+        ? { kind: 'apply', fn: 'pow', args: [left, right] }
+        : { kind: 'binary', op: op as 'add' | 'sub' | 'mul', left, right };
+  const lit = (cell: Cell): ColExpr => ({ kind: 'lit', cell });
+  const a: ColExpr = { kind: 'col', name: 'a' };
+  /** One row of the value and one of a null. */
+  const tableOf = (cell: Cell): Table => {
+    const type = cell.kind === 'Float' ? 'float' : 'int';
+    return { schema: [{ name: 'a', type }], columns: [col('a', type, [cell, N])] };
+  };
+
+  it.each([
+    ['add', 2147483647, 1, '2147483648'],
+    ['add', -2147483648, -1, '-2147483649'],
+    ['sub', 2147483647, -1, '2147483648'],
+    ['sub', -2147483648, 1, '-2147483649'],
+    ['mul', -2147483648, -1, '2147483648'],
+    ['mul', -65536, 32769, '-2147549184'],
+    // Past 2^53 and odd, so no float holds either product.
+    ['mul', 2147483647, 2147483647, '4611686014132420609'],
+    ['pow', 94906267, 2, '9007199515875289'],
+    ['pow', 2, 31, '2147483648'],
+    ['pow', -1291, 3, '-2151685171'],
+    ['abs', -2147483648, 0, '2147483648'],
+  ])('%s of %i and %i is refused, naming %s', (op, x, y, exact) => {
+    const refused = expr(op, a, lit(I(y)));
+    const steps: Transform[] = [
+      { kind: 'derive', name: 'o', expr: refused },
+      { kind: 'filter', pred: { kind: 'binary', op: 'gt', left: refused, right: lit(I(0)) } },
+    ];
+    for (const step of steps) {
+      const r = evalPipeline([step], tableOf(I(x)));
+      const detail = `${op} overflowed int32: ${exact}`;
+      expect(r).toEqual({ ok: false, error: { kind: 'OverflowError', detail } });
+      expect(!r.ok && evalErrorString(r.error)).toBe(`overflow: ${detail}`);
+    }
+  });
+
+  it.each<[string, Cell, Cell, Cell]>([
+    ['add', I(2147483646), I(1), I(2147483647)],
+    ['add', I(-2147483647), I(-1), I(-2147483648)],
+    ['sub', I(2147483646), I(-1), I(2147483647)],
+    ['sub', I(-2147483647), I(1), I(-2147483648)],
+    ['mul', I(65536), I(32767), I(2147418112)],
+    ['mul', I(65536), I(-32768), I(-2147483648)],
+    ['mul', I(2147483647), I(-1), I(-2147483647)],
+    ['pow', I(-2), I(31), I(-2147483648)],
+    ['pow', I(1290), I(3), I(2146689000)],
+    ['pow', I(-1290), I(3), I(-2146689000)],
+    ['abs', I(-2147483647), N, I(2147483647)],
+    ['add', I(2147483647), F(1), F(2147483648)],
+    ['sub', I(-2147483648), F(1), F(-2147483649)],
+    ['mul', F(65536), I(65536), F(4294967296)],
+  ])('%s of %o and %o answers %o, and a null beside it a null', (op, x, y, want) => {
+    const t = run([{ kind: 'derive', name: 'o', expr: expr(op, a, lit(y)) }], tableOf(x));
+    expect(t.schema[1]!.type).toBe(want.kind === 'Float' ? 'float' : 'int');
+    expect(cellsOf(t, 'o')).toEqual([want, N]);
   });
 });

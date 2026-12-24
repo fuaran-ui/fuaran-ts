@@ -3612,6 +3612,28 @@ titles, the pie, and the accessible summary), composed in that order. The lowere
 - The `stddev-small-values` vector of the `dataframeParity` family is certified by id (`packages/ops/test/dataframeParityFaults.test.ts`); the family as a whole stays declared pending in the capability manifest, whose `hostVersion` moves to `0.35.4`.
 - Every range a sibling publishes against these four is a caret on the same minor, so no dependent advances with them. The `ts-starter` template's `@fuaran-ui/ui` pin moves to `^0.30.4`.
 
+### Unreleased — `@fuaran-ui/schema` 0.33.0 — an integer result outside the int32 band is refused as an overflow (Phase 2444)
+
+- **`@fuaran-ui/schema` (`0.32.0` → `0.33.0`, minor: breaking for an exhaustive consumer).** `EvalError` gains
+  `{ kind: 'OverflowError'; detail: string }`, the class the reference evaluator refuses with. A closed union gaining a
+  case is the breaking class: a `switch` over `EvalError['kind']` that must be exhaustive stops compiling until it
+  handles the new case.
+- **`@fuaran-ui/ops`, `@fuaran-ui/charts`, `@fuaran-ui/op-stream` and `@fuaran-ui/ui` ride the untagged `0.35.4`, `0.18.2`,
+  `0.12.7` and `0.30.4`**: each bundles the DataFrame twin, whose integer arithmetic now answers as the reference does.
+  What a caller sees:
+  - **`add`, `sub` and `mul` of two ints outside the int32 band are refused** with `OverflowError` and the detail
+    `<op> overflowed int32: <value>`. In a derived column such a result was already refused, as a `TypeError` naming the
+    column; in a filter, or as an operand of a wider expression, it was answered.
+  - **`pow` over ints and `abs` of the least int32 move from `TypeError` to `OverflowError`**; the detail keeps its text.
+    The value a `pow` or a `mul` names is exact past 2^53, where a `pow` named the nearest double.
+  - `evalErrorString` renders the class as `overflow: <detail>`.
+  - Every result inside the band, a null operand, and an int beside a float answer as they did.
+- **Release-consistency patches, no source change:** `@fuaran-ui/ai-tools` 0.14.8, `@fuaran-ui/client` 0.13.8,
+  `@fuaran-ui/mcp` 0.14.11, `@fuaran-ui/react` 0.13.8, `@fuaran-ui/renderer` 0.33.2, `@fuaran-ui/renderer-server` 0.29.1
+  and `@fuaran-ui/theme-manifest` 0.13.7. Each depends on `@fuaran-ui/schema` through `workspace:^`, and the range the
+  tag published excludes the new minor. The `ts-starter` template pins `@fuaran-ui/schema` `^0.33.0` and
+  `@fuaran-ui/renderer` `^0.33.2`.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.
