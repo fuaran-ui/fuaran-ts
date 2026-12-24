@@ -1,15 +1,17 @@
 // ============================================================================
 //  The evaluator faults fuaran-core#623 corrected in the reference, held to the
-//  reference's own answers (fuaran#3232, fuaran#3233).
+//  reference's own answers (fuaran#3232, fuaran#3233), and the overflowing
+//  aggregates it answers or refuses (fuaran#3265).
 //
 //  This host does not yet run the authored `laws/dataframeParity` family as a
 //  whole (the conformance package's capability manifest names it pending). The
 //  vectors below carry the corrected behaviour this host's evaluator now
 //  shares with the reference — `round` reads the fraction exactly, a rolling
 //  mean whose window total left the float range is summed again at a quarter,
-//  `abs` of the least int32 is refused, and `stddev` over very small values is
-//  computed at a power of two — so they are run here by id, from the corpus
-//  copy, and compared byte for byte (a refusal as a refusal).
+//  `abs` of the least int32 is refused, `stddev` over very small values is
+//  computed at a power of two, and a total, a mean or a median past its range is
+//  answered or refused — so they are run here by id, from the corpus copy, and
+//  compared byte for byte (a refusal as a refusal).
 // ============================================================================
 
 import { readFileSync } from 'node:fs';
@@ -47,9 +49,17 @@ const RUN = [
   'window-rollingmean-past-range',
   'apply-abs-least-int32',
   'stddev-small-values',
+  'err-groupby-sum-float-past-greatest',
+  'err-groupby-sum-float-past-least',
+  'groupby-mean-past-range',
+  'groupby-median-past-range',
+  'err-groupby-sum-int-past-greatest',
+  'err-groupby-sum-int-past-least',
+  'groupby-sum-int-at-each-end',
+  'groupby-sum-int-past-then-back',
 ];
 
-describe('dataframeParity — the fuaran-core#623 corrections', () => {
+describe('dataframeParity — the vectors this host runs by id', () => {
   for (const id of RUN) {
     it(id, () => {
       const v = vectors.find((x) => x.id === id);

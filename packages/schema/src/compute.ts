@@ -592,7 +592,8 @@ export type EvalError =
   | { readonly kind: 'TypeError'; readonly detail: string }
   | { readonly kind: 'AggError'; readonly detail: string }
   | { readonly kind: 'JoinError'; readonly detail: string }
-  // Phase 2444 — an integer result outside the int32 band.
+  // Phases 2444, 3265 — an integer result outside the int32 band, or an aggregate over finite
+  // values outside the float range.
   | { readonly kind: 'OverflowError'; readonly detail: string }
   | {
       readonly kind: 'ArityError';

@@ -1511,10 +1511,13 @@ const meanSquareDeviation = (nums: readonly number[], scale: number): number => 
 };
 
 /**
- * The standard deviation by Welford's recurrence over the scaled values, where no intermediate can
- * leave the float range.
+ * The mean and the population standard deviation by Welford's recurrence over the scaled values,
+ * where no intermediate can leave the float range. Taken only where a plain formula overflowed over
+ * finite values.
  */
-const recurrenceStdDev = (nums: readonly number[]): number => {
+const scaledMoments = (
+  nums: readonly number[],
+): { readonly mean: number; readonly stddev: number } => {
   const scale = powerOfTwoScale(nums);
   let mean = 0;
   let m2 = 0;
@@ -1524,8 +1527,14 @@ const recurrenceStdDev = (nums: readonly number[]): number => {
     mean += d / (i + 1);
     m2 += d * (y - mean);
   });
-  return Math.sqrt(m2 / nums.length) / scale;
+  return { mean: mean / scale, stddev: Math.sqrt(m2 / nums.length) / scale };
 };
+
+/** A float answer over finite values: itself where it is finite, and a named overflow where not. */
+const finiteOr = (what: string, value: number): DR<Cell> =>
+  Number.isFinite(value)
+    ? dok({ kind: 'Float', value })
+    : derr({ kind: 'OverflowError', detail: what + ' overflowed the float range' });
 
 /**
  * The POPULATION standard deviation, as the reference computes it (fuaran-core#623): the plain
@@ -1534,7 +1543,6 @@ const recurrenceStdDev = (nums: readonly number[]): number => {
  * deviation that is itself past the float range is refused.
  */
 const floatStdDev = (nums: readonly number[]): DR<Cell> => {
-  if (nums.length === 0) return dok(NULL);
   const meanSquare = meanSquareDeviation(nums, 1);
   const plain = Math.sqrt(meanSquare);
   if (!nums.every(Number.isFinite) || (Number.isFinite(plain) && meanSquare >= MIN_NORMAL))
@@ -1543,25 +1551,62 @@ const floatStdDev = (nums: readonly number[]): DR<Cell> => {
     const scale = powerOfTwoScale(nums);
     return dok({ kind: 'Float', value: Math.sqrt(meanSquareDeviation(nums, scale)) / scale });
   }
-  const scaled = recurrenceStdDev(nums);
-  return Number.isFinite(scaled)
-    ? dok({ kind: 'Float', value: scaled })
-    : derr({ kind: 'AggError', detail: 'stddev overflowed the float range' });
+  return finiteOr('stddev', scaledMoments(nums).stddev);
 };
 
-/** `mean` / `median` over numbers already read as floats. */
-const floatAgg = (fn: 'mean' | 'median', nums: readonly number[]): Cell => {
-  if (nums.length === 0) return NULL;
+/**
+ * `sum` / `mean` / `median` / `stddev` over numbers already read as floats, in row order. None
+ * answers an infinity over finite values (Phase 3265): where the plain formula overflows, the mean
+ * is taken again by the scaled recurrence, the median halves before it adds, and a sum, which has
+ * no second form, is refused.
+ */
+const floatAgg = (fn: 'sum' | 'mean' | 'median' | 'stddev', nums: readonly number[]): DR<Cell> => {
+  if (nums.length === 0) return dok(NULL);
   const n = nums.length;
-  if (fn === 'median') {
-    const sorted = nums.slice().sort(compareFloat);
-    const mid = Math.floor(n / 2);
-    return {
-      kind: 'Float',
-      value: n % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2,
-    };
+  switch (fn) {
+    case 'stddev':
+      return floatStdDev(nums);
+    case 'median': {
+      const sorted = nums.slice().sort(compareFloat);
+      const mid = Math.floor(n / 2);
+      const b = sorted[mid]!;
+      if (n % 2 === 1) return dok({ kind: 'Float', value: b });
+      const a = sorted[mid - 1]!;
+      const plain = (a + b) / 2;
+      return Number.isFinite(plain) || !Number.isFinite(a) || !Number.isFinite(b)
+        ? dok({ kind: 'Float', value: plain })
+        : finiteOr(fn, a / 2 + b / 2);
+    }
+    case 'sum':
+    case 'mean': {
+      const total = nums.reduce((a, x) => a + x, 0);
+      const plain = fn === 'sum' ? total : total / n;
+      if (Number.isFinite(plain) || !nums.every(Number.isFinite))
+        return dok({ kind: 'Float', value: plain });
+      return finiteOr(fn, fn === 'sum' ? plain : scaledMoments(nums).mean);
+    }
   }
-  return { kind: 'Float', value: nums.reduce((a, x) => a + x, 0) / n };
+};
+
+/**
+ * The exact total of an int column's values, range-checked ONCE: a running total may leave the
+ * int32 band and return. A number holds an integer exactly only to 2^53, which some four million
+ * rows can pass, so a run that reaches 2^52 is moved into a bigint and begun again.
+ */
+const intSum = (nums: readonly number[]): DR<Cell> => {
+  if (nums.length === 0) return dok(NULL);
+  let carried = 0n;
+  let run = 0;
+  for (const x of nums) {
+    run += x;
+    if (Math.abs(run) >= 2 ** 52) {
+      carried += BigInt(run);
+      run = 0;
+    }
+  }
+  const total = carried + BigInt(run);
+  const value = Number(total);
+  return checkedInt('sum', isInt32(value) ? value : total);
 };
 
 /**
@@ -1631,7 +1676,7 @@ const aggDecimal = (fn: AggFn, cells: readonly Cell[]): DR<Cell> => {
           });
         nums.push(f);
       }
-      return fn === 'stddev' ? floatStdDev(nums) : dok(floatAgg(fn, nums));
+      return floatAgg(fn, nums);
     }
   }
 };
@@ -1678,19 +1723,13 @@ const aggregateRows = (
       return dok(rows.length === 0 ? NULL : cellAt(col, rows[0]!));
     case 'last':
       return dok(rows.length === 0 ? NULL : cellAt(col, rows[rows.length - 1]!));
-    case 'sum': {
-      const nums = presentNums(col, rows);
-      if (nums.length === 0) return dok(NULL);
-      const total = nums.reduce((acc, x) => acc + x, 0);
-      return dok(
-        col.data.kind === 'Ints' ? { kind: 'Int', value: total } : { kind: 'Float', value: total },
-      );
-    }
-    case 'stddev':
-      return floatStdDev(presentNums(col, rows));
+    case 'sum':
     case 'mean':
     case 'median':
-      return dok(floatAgg(fn, presentNums(col, rows)));
+    case 'stddev': {
+      const nums = presentNums(col, rows);
+      return fn === 'sum' && col.data.kind === 'Ints' ? intSum(nums) : floatAgg(fn, nums);
+    }
     case 'countDistinct':
     case 'min':
     case 'max': {

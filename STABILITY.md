@@ -3634,6 +3634,23 @@ titles, the pie, and the accessible summary), composed in that order. The lowere
   tag published excludes the new minor. The `ts-starter` template pins `@fuaran-ui/schema` `^0.33.0` and
   `@fuaran-ui/renderer` `^0.33.2`.
 
+### Unreleased — an aggregate that overflows is answered or refused as the reference does (Phase 3265)
+
+- **`@fuaran-ui/ops`, `@fuaran-ui/charts`, `@fuaran-ui/op-stream` and `@fuaran-ui/ui` ride the untagged `0.35.4`, `0.18.2`,
+  `0.12.7` and `0.30.4`**: each bundles the DataFrame twin. No export, type or signature changes. What a caller sees, over
+  finite values:
+  - **Refused, where it answered an infinity:** a `sum` of floats that leaves the float range, with `OverflowError` and
+    the detail `sum overflowed the float range`.
+  - **Refused under another class:** a `sum` of ints whose final total leaves the int32 band, with `OverflowError` and the
+    detail `sum overflowed int32: <total>`, the total exact. It was a `TypeError` naming the
+    column. A running total that leaves the band and returns is answered.
+  - **Answered, where it was an infinity:** a `mean`, and a `median` of an even count, whose plain formula overflows.
+  - **`stddev` past the float range moves from `AggError` to `OverflowError`**; the detail keeps its text.
+- Every other aggregate, and one over a column that holds an infinity or a NaN, answers the bytes it did.
+- The eight overflow vectors of the `dataframeParity` family are certified by id
+  (`packages/ops/test/dataframeParityFaults.test.ts`); the family as a whole stays declared pending in the capability
+  manifest.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.
