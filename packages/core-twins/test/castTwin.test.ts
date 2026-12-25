@@ -1,0 +1,215 @@
+// Phase 3266 — a cast to int, float, date and timestamp answers, or is refused, as the reference's is.
+// A shared error vector says only that a pipeline is refused, so the class and the text are pinned here,
+// with the values the wire has no number for.
+import { describe, expect, it } from 'vitest';
+
+import type { AggFn, Cell, ColExpr, ColumnType, Table } from '@fuaran-ui/schema';
+
+import { columnCells } from '../src/column.js';
+import { evalPipeline } from '../src/dataframe.js';
+import { col } from './tables.js';
+
+const I = (value: number): Cell => ({ kind: 'Int', value });
+const F = (value: number): Cell => ({ kind: 'Float', value });
+const S = (value: string): Cell => ({ kind: 'Str', value });
+const B = (value: boolean): Cell => ({ kind: 'Bool', value });
+const D = (value: string): Cell => ({ kind: 'Date', value });
+const T = (value: string): Cell => ({ kind: 'Timestamp', value });
+const M = (value: string): Cell => ({ kind: 'Decimal', value });
+
+const one: Table = { schema: [{ name: 'k', type: 'int' }], columns: [col('k', 'int', [I(1)])] };
+const cast = (type: ColumnType, cell: Cell): ColExpr => ({
+  kind: 'cast',
+  type,
+  expr: { kind: 'lit', cell },
+});
+const datePart = (part: string, text: string): ColExpr => ({
+  kind: 'apply',
+  fn: 'datePart',
+  args: [
+    { kind: 'lit', cell: S(part) },
+    { kind: 'lit', cell: S(text) },
+  ],
+});
+
+/** The refusal, met twice: where the cell would enter a column, and inside a filter, where none does. */
+const refusal = (expr: ColExpr): unknown => {
+  const derived = evalPipeline([{ kind: 'derive', name: 'o', expr }], one);
+  const filtered = evalPipeline([{ kind: 'filter', pred: { kind: 'isNull', expr } }], one);
+  expect(filtered).toEqual(derived);
+  return derived.ok ? derived.value : derived.error;
+};
+const answer = (expr: ColExpr): Cell => {
+  const r = evalPipeline([{ kind: 'derive', name: 'o', expr }], one);
+  if (!r.ok) throw new Error(JSON.stringify(r.error));
+  return columnCells(r.value.columns[1]!)[0]!;
+};
+
+const type = (detail: string): object => ({ kind: 'TypeError', detail });
+const overflow = (detail: string): object => ({ kind: 'OverflowError', detail });
+const ZEROS = '0'.repeat(5000);
+const NINES = '9'.repeat(5000);
+
+describe('a cast that is refused', () => {
+  it.each<[ColumnType, Cell, object]>([
+    ['int', F(NaN), type('cannot cast a non-finite float to int')],
+    ['int', F(Infinity), type('cannot cast a non-finite float to int')],
+    ['int', F(-Infinity), type('cannot cast a non-finite float to int')],
+    ['int', F(2147483648), overflow('float→int cast out of int32 range: 2147483648')],
+    // The bound is on the float, before it is truncated.
+    ['int', F(2147483647.5), overflow('float→int cast out of int32 range: 2147483647.5')],
+    ['int', F(-2147483648.5), overflow('float→int cast out of int32 range: -2147483648.5')],
+    ['int', M('2147483648'), overflow('decimal→int cast out of int32 range: 2147483648')],
+    ['int', M('-2147483649'), overflow('decimal→int cast out of int32 range: -2147483649')],
+    ['date', T('2026-12-25'), type("cannot cast '2026-12-25' to date: not a canonical instant")],
+  ])('to %s: %#', (ty, cell, want) => {
+    expect(refusal(cast(ty, cell))).toEqual(want);
+  });
+
+  it.each([
+    ...['', '+', '5.0', '1e3', '1_000', '0x10', '5 5', '--5', '5\0', '2147483648', '-2147483649'],
+    ...['\u00a05', '\u20035', '\u00855', '\ufeff5', '\u0665', NINES, ZEROS + 'x'],
+  ])('text to int: %j', (s) => {
+    expect(refusal(cast('int', S(s)))).toEqual(type(`cannot cast '${s}' to int`));
+  });
+
+  it.each([
+    ...['', '.', '1e', '+-5', '1_000', '0x10', '0x1p4', 'inf', '-Inf', '5\0', 'NaN\0', '- NaN'],
+    ...['\u00a05', '\u20035', '\u00855', '\ufeff5', '\u0665', '\u0130nfinity', '\u0131nfinity'],
+    ...['\u2003NaN', NINES + 'x'],
+  ])('text to float: %j', (s) => {
+    expect(refusal(cast('float', S(s)))).toEqual(type(`cannot cast '${s}' to float`));
+  });
+
+  it.each([
+    ...['', '2026-1-1', '2023-02-29', '2026-13-01', '2026-12-25T00:00:00Z', ' 2026-12-25'],
+    ...['10000-01-01', '2026-12-2\u0665', '25/12/2026'],
+  ])('text to date: %j', (s) => {
+    expect(refusal(cast('date', S(s)))).toEqual(
+      type(`cannot cast '${s}' to date: not a canonical YYYY-MM-DD`),
+    );
+  });
+
+  it.each<[ColumnType, string]>([
+    ['timestamp', '2026-12-25'],
+    ['timestamp', '2026-12-25T24:00:00Z'],
+    ['timestamp', '2026-12-25T10:20:60Z'],
+    ['timestamp', '2026-12-25T10:20:30+00:00'],
+    ['timestamp', '2023-02-29T00:00:00Z'],
+    ['timestamp', '2026-12-25T10:20:30.5Z'],
+    ['timestamp_ms', '2026-12-25T10:20:30.50Z'],
+    ['timestamp_ms', '2026-12-25T10:20:30.Z'],
+    ['timestamp_ms', '2026-12-25T10:20:30.1234Z'],
+    ['timestamp_us', '2026-12-25T10:20:30.1234567Z'],
+    ['timestamp_ns', '2026-12-25T10:20:30.1234567891Z'],
+  ])('text to %s: %j', (ty, s) => {
+    expect(refusal(cast(ty, S(s)))).toEqual(
+      type(`cannot cast '${s}' to timestamp: not a canonical instant of its unit`),
+    );
+  });
+});
+
+describe('a cast that answers', () => {
+  it.each<[ColumnType, Cell, Cell]>([
+    ['int', F(2147483647), I(2147483647)],
+    ['int', F(-2147483648), I(-2147483648)],
+    ['int', F(-2.9), I(-2)],
+    ['int', F(-0.5), I(0)],
+    // A decimal is truncated first, so its bound is on the integer.
+    ['int', M('2147483647.5'), I(2147483647)],
+    ['int', M('-2147483648.9'), I(-2147483648)],
+    ['int', S(' \t\n\v\f\r+5 \t\n\v\f\r'), I(5)],
+    ['int', S('-2147483648'), I(-2147483648)],
+    ['int', S('-0'), I(0)],
+    ['int', S(ZEROS + '7'), I(7)],
+    ['float', S(' \t\n\v\f\r-.5e1 \t\n\v\f\r'), F(-5)],
+    ['float', S('5.'), F(5)],
+    ['float', S('1e999'), F(Infinity)],
+    ['float', S('-1e999'), F(-Infinity)],
+    ['float', S(NINES), F(Infinity)],
+    ['float', S('1e-999'), F(0)],
+    ['float', S('-1e-999'), F(-0)],
+    ['float', S(ZEROS + '7'), F(7)],
+    ['float', S('nAn'), F(NaN)],
+    ['float', S('-NaN'), F(NaN)],
+    ['float', S(' Infinity '), F(Infinity)],
+    ['float', S('+INFINITY'), F(Infinity)],
+    ['float', S('-infinity'), F(-Infinity)],
+    ['date', S('0000-02-29'), D('0000-02-29')],
+    ['date', S('9999-12-31'), D('9999-12-31')],
+    ['date', T('2026-12-25T23:59:59.999999999Z'), D('2026-12-25')],
+    ['date', T('1969-12-31T23:59:59.5Z'), D('1969-12-31')],
+    ['timestamp', S('2026-12-25T10:20:30Z'), T('2026-12-25T10:20:30Z')],
+    ['timestamp_ms', S('2026-12-25T10:20:30Z'), T('2026-12-25T10:20:30Z')],
+    ['timestamp_ms', S('2026-12-25T10:20:30.123Z'), T('2026-12-25T10:20:30.123Z')],
+    ['timestamp_us', S('2026-12-25T10:20:30.123456Z'), T('2026-12-25T10:20:30.123456Z')],
+    ['timestamp_ns', S('2026-12-25T10:20:30.123456789Z'), T('2026-12-25T10:20:30.123456789Z')],
+  ])('to %s: %#', (ty, cell, want) => {
+    expect(answer(cast(ty, cell))).toEqual(want);
+  });
+});
+
+// Every cast the phase does not name answers, or is refused, as it did.
+describe('a cast that did not move', () => {
+  it.each<[ColumnType, Cell, Cell]>([
+    ['int', I(-3), I(-3)],
+    ['int', B(true), I(1)],
+    ['float', I(3), F(3)],
+    ['float', F(NaN), F(NaN)],
+    ['float', M('0.1'), F(0.1)],
+    ['bool', I(2), B(true)],
+    ['date', D('2026-12-25'), D('2026-12-25')],
+    ['timestamp', T('2026-12-25T10:20:30Z'), T('2026-12-25T10:20:30Z')],
+    ['string', F(0.5), S('0.5')],
+    ['string', T('2026-12-25T10:20:30Z'), S('2026-12-25T10:20:30Z')],
+    ['decimal', S('12.50'), M('12.5')],
+    ['decimal', F(0.1), M('0.1')],
+    ['int', { kind: 'Null' }, { kind: 'Null' }],
+  ])('to %s answers: %#', (ty, cell, want) => {
+    expect(answer(cast(ty, cell))).toEqual(want);
+  });
+
+  it.each<[ColumnType, Cell, string]>([
+    ['int', D('2026-12-25'), 'cannot cast to int'],
+    ['float', B(true), 'cannot cast to float'],
+    [
+      'float',
+      M('1' + '0'.repeat(400)),
+      `cannot cast decimal '1${'0'.repeat(400)}' to float: outside the float range`,
+    ],
+    ['bool', S('true'), 'cannot cast to bool'],
+    ['date', I(1), 'cannot cast to date'],
+    ['timestamp', D('2026-12-25'), 'cannot cast to timestamp'],
+    ['decimal', S('1e3x'), "cannot cast '1e3x' to decimal"],
+    ['decimal', F(Infinity), 'cannot cast a non-finite float to decimal'],
+  ])('to %s is refused: %#', (ty, cell, detail) => {
+    expect(refusal(cast(ty, cell))).toEqual(type(detail));
+  });
+});
+
+describe('datePart reads its slices as a cast to int reads a text', () => {
+  it('answers a slice with ASCII white space around its digits', () => {
+    expect(answer(datePart('year', ' 202-12-25'))).toEqual(I(202));
+    expect(answer(datePart('month', '2026-12-25'))).toEqual(I(12));
+  });
+  it.each(['1_00-12-25', '\u00a0202-12-25', '202\0-12-25'])('refuses %j', (s) => {
+    expect(refusal(datePart('year', s))).toEqual(type(`datePart: unparseable component in '${s}'`));
+  });
+});
+
+it.each<AggFn>(['mean', 'median', 'stddev'])(
+  'a %s over a decimal past the float range is an overflow',
+  (fn) => {
+    const large = '1' + '0'.repeat(400);
+    const input: Table = {
+      schema: [{ name: 'y', type: 'decimal' }],
+      columns: [col('y', 'decimal', [M('1'), M(large)])],
+    };
+    const r = evalPipeline(
+      [{ kind: 'groupBy', keys: [], aggs: [{ name: 'a', fn, of: 'y' }] }],
+      input,
+    );
+    const detail = `the decimal ${large} is past the float range, and ${fn} is a float`;
+    expect(r).toEqual({ ok: false, error: { kind: 'OverflowError', detail } });
+  },
+);

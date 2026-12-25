@@ -3651,6 +3651,30 @@ titles, the pie, and the accessible summary), composed in that order. The lowere
   (`packages/ops/test/dataframeParityFaults.test.ts`); the family as a whole stays declared pending in the capability
   manifest.
 
+### Unreleased — a cast to int, float, date and timestamp answers as the reference does (Phase 3266; breaking)
+
+- **`@fuaran-ui/ops`, `@fuaran-ui/charts`, `@fuaran-ui/op-stream` and `@fuaran-ui/ui` ride the untagged `0.35.4`, `0.18.2`,
+  `0.12.7` and `0.30.4`**: each bundles the DataFrame twin. No export, type or signature changes. **The behaviour is
+  breaking**: a pipeline that answered is refused where its cast has no answer. What a caller sees:
+  - **A float to `int`:** a NaN and an infinity are refused as a `TypeError`, `cannot cast a non-finite float to int`,
+    and a float outside the int32 band, before it is truncated, as an `OverflowError`,
+    `float→int cast out of int32 range: <float>`. In a derived column such a result was already refused, as a
+    `TypeError` naming the column; in a filter, or inside a wider expression, it was answered.
+  - **A decimal outside the int32 band to `int`** moves from `TypeError` to `OverflowError`; the detail keeps its text. So
+    does a `mean`, `median` or `stddev` over a decimal past the float range, from `AggError`.
+  - **Text to `int`** is an optional sign and ASCII digits inside the int32 band, with only a space or U+0009 to U+000D
+    around them. Text past the band, and a number inside Unicode's other spaces, are refused.
+  - **Text to `float`** takes the same white space and no other. `NaN` and `Infinity`, in any case and with a sign, are
+    answered, where they were refused, and so is a number past the range, as an infinity.
+  - **Text to `date`** that is not a canonical `YYYY-MM-DD` naming a day that exists, and **text to a timestamp unit**
+    that is not a canonical instant the unit can hold, are refused by the cast.
+  - **A timestamp to `date`** answers its UTC day, where it was refused.
+  - **`datePart` over text** reads its slice as a cast to `int` does, so a slice in Unicode's other spaces is refused.
+- Every other cast answers, and is refused, as it was.
+- The 66 cast vectors of the `dataframeParity` family are certified by id
+  (`packages/ops/test/dataframeParityFaults.test.ts`); the family as a whole stays declared pending in the capability
+  manifest.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.

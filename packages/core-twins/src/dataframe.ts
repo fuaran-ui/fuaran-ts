@@ -38,6 +38,8 @@ import {
   isPresentAt,
   columnLength,
   columnOfCells,
+  dateDays,
+  instantParts,
   nullColumn,
   takeRows,
 } from './column.js';
@@ -89,6 +91,7 @@ const unknownColumn = (name: string, available: readonly string[]): EvalError =>
   available,
 });
 const typeError = (detail: string): EvalError => ({ kind: 'TypeError', detail });
+const overflowError = (detail: string): EvalError => ({ kind: 'OverflowError', detail });
 const unboundParam = (name: string, bound: readonly string[]): EvalError => ({
   kind: 'UnboundParam',
   name,
@@ -288,7 +291,7 @@ const inInt32Band = (r: number | bigint): r is number => typeof r === 'number' &
 const checkedInt = (op: string, r: number | bigint): DR<Cell> =>
   inInt32Band(r)
     ? dok({ kind: 'Int', value: r })
-    : derr({ kind: 'OverflowError', detail: op + ' overflowed int32: ' + String(r) });
+    : derr(overflowError(op + ' overflowed int32: ' + String(r)));
 
 /**
  * The product of two whole numbers. A product past 2^53 rounds, though never back into the int32
@@ -399,20 +402,40 @@ const logical = (op: string, a: Cell, b: Cell): DR<Cell> => {
   return derr(typeError('not a logical operator'));
 };
 
-// .NET Double.TryParse(NumberStyles.Float, InvariantCulture) — leading/trailing
-// whitespace + sign + decimal + exponent. JS Number over a trimmed, regex-gated
-// string approximates it without accepting hex / Infinity literals .NET rejects.
-const FLOAT_RE = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+// Text read as a number, by the reference's forms (Phase 3266). The form is checked on the text's own
+// characters before `Number` is asked for the value, because `Number` also reads `0x10`, an empty text
+// and Unicode's white space. A number stands in ASCII white space only: a space, or U+0009 to U+000D.
+const INT_RE = /^[ \t-\r]*([+-]?[0-9]+)[ \t-\r]*$/;
+const FLOAT_RE = /^[ \t-\r]*([+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)[ \t-\r]*$/;
+const NON_FINITE_RE = /^[ \t-\r]*([+-]?)(?:(nan)|infinity)[ \t-\r]*$/i;
+
+/** The float a text holds: a decimal number, an infinity past the range and a signed zero below it, or
+ * `NaN` / `Infinity` in any case, with an optional sign. */
 const tryParseFloat = (s: string): number | undefined => {
-  const t = s.trim();
-  if (!FLOAT_RE.test(t)) return undefined;
-  const n = Number(t);
-  return Number.isFinite(n) ? n : undefined;
+  const m = FLOAT_RE.exec(s);
+  if (m !== null) return Number(m[1]);
+  const word = NON_FINITE_RE.exec(s);
+  if (word === null) return undefined;
+  if (word[2] !== undefined) return NaN;
+  return word[1] === '-' ? -Infinity : Infinity;
 };
-const INT_RE = /^[+-]?\d+$/;
+
+/** The int32 a text holds, or `undefined`. The one integer reading of text: a cast to int and
+ * `datePart` both call it. */
 const tryParseInt = (s: string): number | undefined => {
-  const t = s.trim();
-  return INT_RE.test(t) ? parseInt(t, 10) : undefined;
+  const m = INT_RE.exec(s);
+  if (m === null) return undefined;
+  const n = Number(m[1]);
+  return isInt32(n) ? n + 0 : undefined; // `+ 0`: an int has no negative zero
+};
+
+/** A finite float inside the int32 band, truncated toward zero; any other is refused by name. The bound
+ * is on the float itself, before it is truncated. */
+const floatToInt = (f: number): DR<Cell> => {
+  if (!Number.isFinite(f)) return derr(typeError('cannot cast a non-finite float to int'));
+  if (f < -2147483648 || f > 2147483647)
+    return derr(overflowError('float→int cast out of int32 range: ' + num(f)));
+  return dok({ kind: 'Int', value: Math.trunc(f) + 0 });
 };
 
 const castCell = (ty: ColumnType, c: Cell): DR<Cell> => {
@@ -443,13 +466,13 @@ const castCell = (ty: ColumnType, c: Cell): DR<Cell> => {
     }
     case 'int':
       if (c.kind === 'Int') return dok(c);
-      if (c.kind === 'Float') return dok({ kind: 'Int', value: Math.trunc(c.value) });
-      // Truncated toward zero, as a float is; outside int32 a named refusal.
+      if (c.kind === 'Float') return floatToInt(c.value);
+      // Truncated toward zero, as a float is; outside int32 a named overflow.
       if (c.kind === 'Decimal') {
         const t = decimalTruncate(c.value);
         return t !== undefined && t >= -2147483648n && t <= 2147483647n
           ? dok({ kind: 'Int', value: Number(t) })
-          : derr(typeError('decimal→int cast out of int32 range: ' + c.value));
+          : derr(overflowError('decimal→int cast out of int32 range: ' + c.value));
       }
       if (c.kind === 'Bool') return dok({ kind: 'Int', value: c.value ? 1 : 0 });
       if (c.kind === 'Str') {
@@ -465,7 +488,15 @@ const castCell = (ty: ColumnType, c: Cell): DR<Cell> => {
       return derr(typeError('cannot cast to bool'));
     case 'date':
       if (c.kind === 'Date') return dok(c);
-      if (c.kind === 'Str') return dok({ kind: 'Date', value: c.value });
+      if (c.kind === 'Str')
+        return dateDays(c.value) !== undefined
+          ? dok({ kind: 'Date', value: c.value })
+          : derr(typeError("cannot cast '" + c.value + "' to date: not a canonical YYYY-MM-DD"));
+      // A canonical instant is UTC, so its first ten characters are its day, before 1970 as after.
+      if (c.kind === 'Timestamp')
+        return instantParts(c.value, 9) !== 'notCanonical'
+          ? dok({ kind: 'Date', value: c.value.slice(0, 10) })
+          : derr(typeError("cannot cast '" + c.value + "' to date: not a canonical instant"));
       return derr(typeError('cannot cast to date'));
     // Phase 2206 — a cast to any timestamp unit keeps the instant's one
     // canonical text; the unit is a statement about the column, not the cell.
@@ -474,7 +505,14 @@ const castCell = (ty: ColumnType, c: Cell): DR<Cell> => {
     case 'timestamp_us':
     case 'timestamp_ns':
       if (c.kind === 'Timestamp') return dok(c);
-      if (c.kind === 'Str') return dok({ kind: 'Timestamp', value: c.value });
+      if (c.kind === 'Str')
+        return typeof instantParts(c.value, timestampDigits(ty) ?? 0) === 'object'
+          ? dok({ kind: 'Timestamp', value: c.value })
+          : derr(
+              typeError(
+                "cannot cast '" + c.value + "' to timestamp: not a canonical instant of its unit",
+              ),
+            );
       return derr(typeError('cannot cast to timestamp'));
     case 'decimal': {
       // An int is exactly a decimal; a string is read by the decimal grammar; a FLOAT is the one
@@ -1534,7 +1572,7 @@ const scaledMoments = (
 const finiteOr = (what: string, value: number): DR<Cell> =>
   Number.isFinite(value)
     ? dok({ kind: 'Float', value })
-    : derr({ kind: 'OverflowError', detail: what + ' overflowed the float range' });
+    : derr(overflowError(what + ' overflowed the float range'));
 
 /**
  * The POPULATION standard deviation, as the reference computes it (fuaran-core#623): the plain
@@ -1670,10 +1708,11 @@ const aggDecimal = (fn: AggFn, cells: readonly Cell[]): DR<Cell> => {
       for (const t of texts) {
         const f = decimalToFloat(t);
         if (f === undefined)
-          return derr({
-            kind: 'AggError',
-            detail: 'the decimal ' + t + ' is past the float range, and ' + fn + ' is a float',
-          });
+          return derr(
+            overflowError(
+              'the decimal ' + t + ' is past the float range, and ' + fn + ' is a float',
+            ),
+          );
         nums.push(f);
       }
       return floatAgg(fn, nums);
