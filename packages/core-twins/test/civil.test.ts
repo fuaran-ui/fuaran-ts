@@ -155,11 +155,10 @@ describe('civil — parseIsoDay is strict by shape and by calendar', () => {
   });
 });
 
-describe('civil — dateDiffDays keeps the reference spelling on unvalidated months', () => {
-  // The reference evaluator does not validate the month, and spells the
-  // March-based month `(m + 9) % 12`. A month past 14 is where that spelling and
-  // `m > 2 ? m - 3 : m + 9` part company, so it is the case that pins which one
-  // the twin uses.
+describe('civil — daysFromCivil validates no month, and dateDiffDays does', () => {
+  // The day arithmetic spells the March-based month `(m + 9) % 12`. A month past
+  // 14 is where that spelling and `m > 2 ? m - 3 : m + 9` part company, so it is
+  // the case that pins which one the twin uses.
   const one: Table = {
     schema: [{ name: 'k', type: 'int' }],
     columns: [col('k', 'int', [{ kind: 'Int', value: 0 }])],
@@ -191,12 +190,14 @@ describe('civil — dateDiffDays keeps the reference spelling on unvalidated mon
     expect(diff('2024-02-28', '2024-03-01')).toEqual({ kind: 'Int', value: 2 });
   });
 
-  it('month 99 resolves as the reference does', () => {
+  it('month 99 has a day count and is refused as a date', () => {
     // (99 + 9) % 12 = 0 — the reference's March-based index, not 96 — so
     // 2020-99-01 lands where 2020-03-01 does.
     const expected = daysFromCivil(2020, 3, 1) - daysFromCivil(2020, 1, 1);
     expect(daysFromCivil(2020, 99, 1) - daysFromCivil(2020, 1, 1)).toBe(expected);
-    expect(diff('2020-01-01', '2020-99-01')).toEqual({ kind: 'Int', value: expected });
+    expect(() => diff('2020-01-01', '2020-99-01')).toThrow(
+      "dateDiffDays: '2020-99-01' is not YYYY-MM-DD[...]",
+    );
   });
 });
 

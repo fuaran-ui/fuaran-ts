@@ -1,8 +1,9 @@
 // ============================================================================
 //  The evaluator faults fuaran-core#623 corrected in the reference, held to the
 //  reference's own answers (fuaran#3232, fuaran#3233), the overflowing
-//  aggregates it answers or refuses (fuaran#3265), and the casts to int, float,
-//  date and timestamp (fuaran#3266).
+//  aggregates it answers or refuses (fuaran#3265), the casts to int, float,
+//  date and timestamp (fuaran#3266), and the date text dateDiffDays and datePart
+//  read (fuaran#3267).
 //
 //  This host does not yet run the authored `laws/dataframeParity` family as a
 //  whole (the conformance package's capability manifest names it pending). The
@@ -11,9 +12,9 @@
 //  mean whose window total left the float range is summed again at a quarter,
 //  `abs` of the least int32 is refused, `stddev` over very small values is
 //  computed at a power of two, a total, a mean or a median past its range is
-//  answered or refused, and a cast reads a text, or refuses it, by the reference's
-//  forms — so they are run here by id, from the corpus copy, and compared byte for
-//  byte (a refusal as a refusal).
+//  answered or refused, a cast reads a text, or refuses it, by the reference's
+//  forms, and so does a day difference or a date part — so they are run here by
+//  id, from the corpus copy, and compared byte for byte (a refusal as a refusal).
 // ============================================================================
 
 import { readFileSync } from 'node:fs';
@@ -125,6 +126,106 @@ const RUN = [
   'err-derive-cast-string-float-nul-ending',
   'err-derive-cast-string-int-hexadecimal',
   'err-derive-cast-string-int-nul-ending',
+  'derive-date-diff-days-date-date',
+  'derive-date-diff-days-date-timestamp',
+  'derive-date-diff-days-date-string',
+  'derive-date-diff-days-timestamp-date',
+  'derive-date-diff-days-timestamp-timestamp',
+  'derive-date-diff-days-timestamp-string',
+  'derive-date-diff-days-string-date',
+  'derive-date-diff-days-string-timestamp',
+  'derive-date-diff-days-string-string',
+  'derive-date-diff-days-timestamp-ms-date',
+  'derive-date-diff-days-timestamp-us-date',
+  'derive-date-diff-days-timestamp-ns-date',
+  'derive-date-diff-days-string-leap-day',
+  'derive-date-diff-days-string-longer-than-a-day',
+  'derive-date-diff-days-string-ends',
+  'derive-date-diff-days-date-ends',
+  'err-derive-date-diff-days-first-february-31',
+  'err-derive-date-diff-days-second-february-31',
+  'err-derive-date-diff-days-first-leap-february-30',
+  'err-derive-date-diff-days-second-leap-february-30',
+  'err-derive-date-diff-days-first-common-february-29',
+  'err-derive-date-diff-days-second-common-february-29',
+  'err-derive-date-diff-days-first-month-13',
+  'err-derive-date-diff-days-second-month-13',
+  'err-derive-date-diff-days-first-month-0',
+  'err-derive-date-diff-days-second-month-0',
+  'err-derive-date-diff-days-first-day-0',
+  'err-derive-date-diff-days-second-day-0',
+  'err-derive-date-diff-days-first-day-32',
+  'err-derive-date-diff-days-second-day-32',
+  'err-derive-date-diff-days-first-century-february-29',
+  'err-derive-date-diff-days-first-april-31',
+  'err-derive-date-diff-days-first-year-10000',
+  'err-derive-date-diff-days-first-february-31-instant',
+  'err-derive-date-diff-days-first-year-plus',
+  'err-derive-date-diff-days-second-year-plus',
+  'err-derive-date-diff-days-first-year-minus',
+  'err-derive-date-diff-days-first-year-space',
+  'err-derive-date-diff-days-first-month-plus',
+  'err-derive-date-diff-days-first-month-minus',
+  'err-derive-date-diff-days-first-month-space',
+  'err-derive-date-diff-days-second-month-space',
+  'err-derive-date-diff-days-first-day-plus',
+  'err-derive-date-diff-days-first-day-minus',
+  'err-derive-date-diff-days-first-day-space',
+  'err-derive-date-diff-days-first-day-space-after',
+  'err-derive-date-diff-days-first-leading-space',
+  'err-derive-date-diff-days-first-empty',
+  'err-derive-date-diff-days-first-year-alone',
+  'err-derive-date-diff-days-first-day-unpadded',
+  'err-derive-date-diff-days-second-day-unpadded',
+  'err-derive-date-diff-days-first-month-day-unpadded',
+  'err-derive-date-diff-days-first-no-separators',
+  'err-derive-date-diff-days-first-slashes',
+  'err-derive-date-diff-days-second-slashes',
+  'err-derive-date-diff-days-first-second-slash',
+  'err-derive-date-diff-days-first-first-slash',
+  'err-derive-date-diff-days-first-no-break-hyphen',
+  'err-derive-date-diff-days-first-arabic-indic-digit',
+  'err-derive-date-diff-days-first-year-letter',
+  'derive-date-part-year-two-byte',
+  'err-derive-date-part-year-two-byte-before',
+  'err-derive-date-part-year-two-byte-in-year',
+  'err-derive-date-part-year-two-byte-for-two-year-digits',
+  'derive-date-part-month-two-byte',
+  'err-derive-date-part-month-two-byte-for-two-year-digits',
+  'err-derive-date-part-month-two-byte-in-month',
+  'err-derive-date-part-month-two-byte-for-month',
+  'derive-date-part-day-two-byte',
+  'err-derive-date-part-day-two-byte-for-two-year-digits',
+  'err-derive-date-part-day-two-byte-for-month',
+  'err-derive-date-part-day-two-byte-in-day',
+  'err-derive-date-part-day-two-byte-for-day',
+  'derive-date-part-year-three-byte',
+  'err-derive-date-part-year-three-byte-before',
+  'err-derive-date-part-year-three-byte-in-year',
+  'err-derive-date-part-year-three-byte-for-two-year-digits',
+  'derive-date-part-month-three-byte',
+  'err-derive-date-part-month-three-byte-for-two-year-digits',
+  'err-derive-date-part-month-three-byte-in-month',
+  'err-derive-date-part-month-three-byte-for-month',
+  'derive-date-part-day-three-byte',
+  'err-derive-date-part-day-three-byte-for-two-year-digits',
+  'err-derive-date-part-day-three-byte-for-month',
+  'err-derive-date-part-day-three-byte-in-day',
+  'err-derive-date-part-day-three-byte-for-day',
+  'derive-date-part-year-astral',
+  'err-derive-date-part-year-astral-before',
+  'err-derive-date-part-year-astral-in-year',
+  'err-derive-date-part-year-astral-for-two-year-digits',
+  'derive-date-part-month-astral',
+  'err-derive-date-part-month-astral-before',
+  'err-derive-date-part-month-astral-for-first-separator',
+  'err-derive-date-part-month-astral-in-month',
+  'err-derive-date-part-month-astral-for-month',
+  'derive-date-part-day-astral',
+  'err-derive-date-part-day-astral-before',
+  'err-derive-date-part-day-astral-for-second-separator',
+  'err-derive-date-part-day-astral-in-day',
+  'err-derive-date-part-day-astral-for-day',
 ];
 
 describe('dataframeParity — the vectors this host runs by id', () => {

@@ -1,6 +1,6 @@
 // Phase 3266 — a cast to int, float, date and timestamp answers, or is refused, as the reference's is.
 // A shared error vector says only that a pipeline is refused, so the class and the text are pinned here,
-// with the values the wire has no number for.
+// with the values the wire has no number for. Phase 3267 — so is the date text dateDiffDays reads.
 import { describe, expect, it } from 'vitest';
 
 import type { AggFn, Cell, ColExpr, ColumnType, Table } from '@fuaran-ui/schema';
@@ -29,6 +29,14 @@ const datePart = (part: string, text: string): ColExpr => ({
   args: [
     { kind: 'lit', cell: S(part) },
     { kind: 'lit', cell: S(text) },
+  ],
+});
+const dateDiffDays = (from: Cell, to: Cell): ColExpr => ({
+  kind: 'apply',
+  fn: 'dateDiffDays',
+  args: [
+    { kind: 'lit', cell: from },
+    { kind: 'lit', cell: to },
   ],
 });
 
@@ -194,6 +202,43 @@ describe('datePart reads its slices as a cast to int reads a text', () => {
   });
   it.each(['1_00-12-25', '\u00a0202-12-25', '202\0-12-25'])('refuses %j', (s) => {
     expect(refusal(datePart('year', s))).toEqual(type(`datePart: unparseable component in '${s}'`));
+  });
+});
+
+describe('dateDiffDays reads the first ten characters as a canonical date', () => {
+  it.each([
+    // Days that do not exist.
+    ...['2026-02-31', '2026-04-31', '2025-02-29', '1900-02-29', '2026-13-01', '2026-00-10'],
+    ...['2026-01-00', '2026-01-32', '2026-02-31T10:20:30Z'],
+    // A signed or padded part, and other forms that are no date.
+    ...['+026-01-01', '-026-01-01', '2026-+1-01', '2026-01-+1', ' 026-01-01', '2026- 1-01'],
+    ...['2026-1 -01', '2026-01- 1', '2026/01/01', '2026-1-1', '2026-01-0', ''],
+    // A character outside ASCII in the first ten, cut or whole.
+    ...['202\u00e9-12-25', '2026-12-2\u{1f600}', '\u00e92026-12-25', '2026-12-\u0662\u0665'],
+  ])('refuses %j', (s) => {
+    const want = type(`dateDiffDays: '${s}' is not YYYY-MM-DD[...]`);
+    expect(refusal(dateDiffDays(S(s), S('2026-12-25')))).toEqual(want);
+    expect(refusal(dateDiffDays(S('2026-12-25'), S(s)))).toEqual(want);
+  });
+  it.each([D('2026-02-31'), T('2026-02-31T10:20:30Z')])('refuses a cell that holds %j', (c) => {
+    expect(refusal(dateDiffDays(c, S('2026-12-25')))).toEqual(
+      type(`dateDiffDays: '${String('value' in c && c.value)}' is not YYYY-MM-DD[...]`),
+    );
+  });
+  it.each<[Cell, Cell, number]>([
+    [S('1970-01-01'), S('1970-01-02'), 1],
+    [S('1970-01-01'), S('1969-12-31'), -1],
+    [S('2024-02-28'), S('2024-02-29'), 1],
+    [S('2024-02-28'), S('2024-03-01'), 2],
+    [S('1900-02-28'), S('1900-03-01'), 1],
+    [S('0000-02-28'), S('0000-03-01'), 2],
+    [S('0000-01-01'), S('1970-01-01'), 719528],
+    [S('0000-01-01'), S('9999-12-31'), 3652424],
+    [D('2026-12-24'), T('2026-12-25T23:59:59.5Z'), 1],
+    // What follows the first ten characters is not read.
+    [S('2026-12-24\u65e5'), S('2026-12-25 25:61\u{1f600}'), 1],
+  ])('answers %j to %j', (from, to, want) => {
+    expect(answer(dateDiffDays(from, to))).toEqual(I(want));
   });
 });
 

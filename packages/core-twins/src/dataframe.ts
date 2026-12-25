@@ -49,7 +49,6 @@ import {
   timestampDigits,
   timestampTypeOfText,
 } from './columnType.js';
-import { daysFromCivil } from './civil.js';
 import {
   MAX_DECIMAL_SCALE,
   decimalAbs,
@@ -922,21 +921,16 @@ const stringPred = (op: string, a: Cell, b: Cell): DR<Cell> => {
 };
 
 /**
- * Days since 1970-01-01 for the first 10 chars (`YYYY-MM-DD`) of a date-like cell —
- * days-from-civil as pure integer math (fuaran-core#90, `dateDiffDays`; the arithmetic is
- * `./civil.ts`). No host date library.
+ * Days since 1970-01-01 for the first ten characters of a date-like cell, which must be a
+ * canonical date (fuaran-core#90, `dateDiffDays`). No host date library.
  */
 const civilDays = (c: Cell): DR<number> => {
   if (c.kind === 'Date' || c.kind === 'Timestamp' || c.kind === 'Str') {
     const s = c.value;
-    const bad = (): DR<number> =>
-      derr(typeError("dateDiffDays: '" + s + "' is not YYYY-MM-DD[...]"));
-    if (s.length < 10 || s[4] !== '-' || s[7] !== '-') return bad();
-    const y0 = tryParseInt(s.substring(0, 4));
-    const m0 = tryParseInt(s.substring(5, 7));
-    const d0 = tryParseInt(s.substring(8, 10));
-    if (y0 === undefined || m0 === undefined || d0 === undefined) return bad();
-    return dok(daysFromCivil(y0, m0, d0));
+    const days = dateDays(s.slice(0, 10));
+    return days !== undefined
+      ? dok(days)
+      : derr(typeError("dateDiffDays: '" + s + "' is not YYYY-MM-DD[...]"));
   }
   return derr(typeError('dateDiffDays expects date/timestamp/string operands'));
 };

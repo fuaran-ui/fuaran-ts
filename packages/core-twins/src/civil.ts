@@ -36,8 +36,7 @@ export const daysInMonth = (y: number, m: number): number =>
  *
  * The March-based month is `(month + 9) % 12`, exactly the reference
  * evaluator's spelling: it agrees with `month > 2 ? month - 3 : month + 9` on
- * every real month, and keeps `dateDiffDays` byte-identical to the reference on
- * the out-of-range months it does not validate.
+ * every real month. It validates no month and no day; {@link parseIsoDay} does.
  */
 export const daysFromCivil = (year: number, month: number, day: number): number => {
   const y = month <= 2 ? year - 1 : year;

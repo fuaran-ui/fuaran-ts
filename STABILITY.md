@@ -3675,6 +3675,21 @@ titles, the pie, and the accessible summary), composed in that order. The lowere
   (`packages/ops/test/dataframeParityFaults.test.ts`); the family as a whole stays declared pending in the capability
   manifest.
 
+### Unreleased — `dateDiffDays` reads a canonical date, as the reference does (Phase 3267; breaking)
+
+- **`@fuaran-ui/ops`, `@fuaran-ui/charts`, `@fuaran-ui/op-stream` and `@fuaran-ui/ui` ride the untagged `0.35.4`, `0.18.2`,
+  `0.12.7` and `0.30.4`**: each bundles the DataFrame twin. No export, type or signature changes. **The behaviour is
+  breaking**: a pipeline that answered is refused.
+- **`dateDiffDays` refuses a string, date or timestamp whose first ten characters are not `YYYY-MM-DD` naming a day that
+  exists**, as a `TypeError`, `dateDiffDays: '<text>' is not YYYY-MM-DD[...]`. It answered a day count for a day that does
+  not exist (`2026-02-31`, `2026-13-01`, month 0, day 0) and for a signed or space-padded part (`+026-01-01`,
+  `2026- 1-01`).
+- Text that opens with a canonical date answers as it did, from `0000-01-01` to `9999-12-31`, and what follows the first
+  ten characters is still not read. `datePart` does not change here.
+- The 100 vectors for `dateDiffDays` and `datePart` of the `dataframeParity` family are certified by id
+  (`packages/ops/test/dataframeParityFaults.test.ts`); the family as a whole stays declared pending in the capability
+  manifest.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.
