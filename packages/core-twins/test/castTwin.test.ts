@@ -1,6 +1,7 @@
 // Phase 3266 — a cast to int, float, date and timestamp answers, or is refused, as the reference's is.
 // A shared error vector says only that a pipeline is refused, so the class and the text are pinned here,
-// with the values the wire has no number for. Phase 3267 — so is the date text dateDiffDays reads.
+// with the values the wire has no number for. Phase 3267 — so is the date text dateDiffDays reads. Phase
+// 3268 — so are the parts datePart refuses and the cuts substr refuses.
 import { describe, expect, it } from 'vitest';
 
 import type { AggFn, Cell, ColExpr, ColumnType, Table } from '@fuaran-ui/schema';
@@ -38,6 +39,17 @@ const dateDiffDays = (from: Cell, to: Cell): ColExpr => ({
     { kind: 'lit', cell: from },
     { kind: 'lit', cell: to },
   ],
+});
+
+const length = (text: string): ColExpr => ({
+  kind: 'apply',
+  fn: 'length',
+  args: [{ kind: 'lit', cell: S(text) }],
+});
+const substr = (text: string, start: number, len: number): ColExpr => ({
+  kind: 'apply',
+  fn: 'substr',
+  args: [S(text), I(start), I(len)].map((cell) => ({ kind: 'lit', cell })),
 });
 
 /** The refusal, met twice: where the cell would enter a column, and inside a filter, where none does. */
@@ -195,13 +207,87 @@ describe('a cast that did not move', () => {
   });
 });
 
-describe('datePart reads its slices as a cast to int reads a text', () => {
-  it('answers a slice with ASCII white space around its digits', () => {
-    expect(answer(datePart('year', ' 202-12-25'))).toEqual(I(202));
-    expect(answer(datePart('month', '2026-12-25'))).toEqual(I(12));
+describe('datePart reads a part that is all ASCII digits', () => {
+  it.each<[string, string, number]>([
+    ['year', '2026-12-25', 2026],
+    ['month', '2026-12-25', 12],
+    ['day', '2026-05-07T23:59:59Z', 7],
+    ['year', '0000-00-00', 0],
+    // A part is not held to a range.
+    ['day', '2026-02-31', 31],
+    ['month', '2026-99-01', 99],
+  ])('answers the %s of %j', (part, s, want) => {
+    expect(answer(datePart(part, s))).toEqual(I(want));
   });
-  it.each(['1_00-12-25', '\u00a0202-12-25', '202\0-12-25'])('refuses %j', (s) => {
-    expect(refusal(datePart('year', s))).toEqual(type(`datePart: unparseable component in '${s}'`));
+  it.each([
+    ...[' 202-12-25', '1_00-12-25', '\u00a0202-12-25', '202\0-12-25', '202\n-12-25'].map((s) => [
+      'year',
+      s,
+    ]),
+    // A signed part, and one with white space beside its digits.
+    ...['+026-12-25', '-026-12-25', ' 026-12-25'].map((s) => ['year', s]),
+    ...['2026--5-07', '2026-+5-07', '2026- 5-07', '2026-\t5-07'].map((s) => ['month', s]),
+    ...['2026-0\u0665-07', '\u00e92026-12-25', '202\u{1f600}-12-25'].map((s) => ['month', s]),
+    ...['2026-12-+5', '2026-12-5 ', '2026-12-5\n'].map((s) => ['day', s]),
+  ])('refuses the %s of %j', (part, s) => {
+    expect(refusal(datePart(part!, s!))).toEqual(
+      type(`datePart: unparseable component in '${s!}'`),
+    );
+  });
+});
+
+describe('length and substr count UTF-16 units', () => {
+  it.each<[string, number]>([
+    ['', 0],
+    ['abc', 3],
+    ['caf\u00e9', 4],
+    ['\u20ac', 1],
+    ['a\u{1f600}b', 4],
+    ['\ud83d', 1],
+  ])('%j has length %i', (s, want) => {
+    expect(answer(length(s))).toEqual(I(want));
+  });
+  it.each<[string, number, number, string]>([
+    // No character above U+FFFF: these answers do not move.
+    ['hello', 1, 3, 'ell'],
+    ['hello', -2, 2, 'he'],
+    ['hello', 3, 99, 'lo'],
+    ['hello', 99, 1, ''],
+    ['hello', 2, 0, ''],
+    ['hello', 2, -1, ''],
+    ['', 0, 1, ''],
+    ['\u00e9\u20ac\uffff', 1, 2, '\u20ac\uffff'],
+    // One above it is two units, taken whole.
+    ['a\u{1f600}b', 1, 2, '\u{1f600}'],
+    ['a\u{1f600}b', 3, 1, 'b'],
+    ['\u{1f600}hello', 0, 3, '\u{1f600}h'],
+    ['a\u{1f600}b', 1, 0, ''],
+    ['a\u{1f600}b', 3, -1, ''],
+    ['a\u{1f600}', 1, 99, '\u{1f600}'],
+    ['\u{1f600}\u{1f601}', 2, 2, '\u{1f601}'],
+    // Half a pair the text already holds is no character, so it is cut as any unit is.
+    ['a\ud83db', 1, 1, '\ud83d'],
+    ['a\ud83db', 2, 1, 'b'],
+    ['a\ude00b', 1, 1, '\ude00'],
+    ['\ude00\ud83d', 1, 1, '\ud83d'],
+    ['\ud83d\ud83d\ude00', 1, 2, '\u{1f600}'],
+  ])('substr of %j from %i for %i', (s, start, len, want) => {
+    expect(answer(substr(s, start, len))).toEqual(S(want));
+  });
+  it.each<[string, string, number, number, number]>([
+    ['the start', 'a\u{1f600}b', 2, 2, 2],
+    ['the end', 'a\u{1f600}b', 1, 1, 2],
+    ['the end, from a start below zero', 'a\u{1f600}b', -5, 2, 2],
+    ['the start, of no length', 'a\u{1f600}b', 2, 0, 2],
+    ['the start, of a negative length', 'a\u{1f600}b', 2, -1, 2],
+    ['the start, of a length past the end', 'a\u{1f600}b', 2, 99, 2],
+    ['both, and names the start', '\u{1f600}\u{1f601}', 1, 2, 1],
+    ['the end, inside the second', '\u{1f600}\u{1f601}', 0, 3, 3],
+    ['the start, after a half that stands alone', '\ud83d\ud83d\ude00', 2, 1, 2],
+  ])('substr refuses a character split at %s', (_, s, start, len, at) => {
+    expect(refusal(substr(s, start, len))).toEqual(
+      type(`substr: a cut at position ${at} splits a character above U+FFFF`),
+    );
   });
 });
 

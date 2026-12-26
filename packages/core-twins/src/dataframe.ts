@@ -419,8 +419,8 @@ const tryParseFloat = (s: string): number | undefined => {
   return word[1] === '-' ? -Infinity : Infinity;
 };
 
-/** The int32 a text holds, or `undefined`. The one integer reading of text: a cast to int and
- * `datePart` both call it. */
+/** The int32 a text holds, or `undefined`. The reading a cast to int makes; `datePart` reads digits
+ * alone. */
 const tryParseInt = (s: string): number | undefined => {
   const m = INT_RE.exec(s);
   if (m === null) return undefined;
@@ -800,8 +800,16 @@ const applyScalar = (fn: string, args: readonly Cell[]): DR<Cell> => {
       if (s.kind === 'Str' && start.kind === 'Int' && len.kind === 'Int') {
         let st = Math.max(0, start.value);
         st = Math.min(st, s.value.length);
-        const ln = Math.max(0, Math.min(len.value, s.value.length - st));
-        return dok({ kind: 'Str', value: s.value.substring(st, st + ln) });
+        const end = st + Math.max(0, Math.min(len.value, s.value.length - st));
+        // Half a character above U+FFFF is no text, so a cut through one is refused, the start first. Half a
+        // pair the text already holds is cut as any other unit.
+        for (const at of [st, end]) {
+          if (/^[\ud800-\udbff][\udc00-\udfff]$/.test(s.value.substring(at - 1, at + 1)))
+            return derr(
+              typeError('substr: a cut at position ' + at + ' splits a character above U+FFFF'),
+            );
+        }
+        return dok({ kind: 'Str', value: s.value.substring(st, end) });
       }
       return derr(typeError('substr expects (string, int, int)'));
     }
@@ -818,9 +826,9 @@ const applyScalar = (fn: string, args: readonly Cell[]): DR<Cell> => {
         const s = date.value;
         const slice = (lo: number, len: number): DR<Cell> => {
           if (s.length >= lo + len) {
-            const v = tryParseInt(s.substring(lo, lo + len));
-            return v !== undefined
-              ? dok({ kind: 'Int', value: v })
+            const digits = s.substring(lo, lo + len);
+            return /^[0-9]+$/.test(digits)
+              ? dok({ kind: 'Int', value: Number(digits) })
               : derr(typeError("datePart: unparseable component in '" + s + "'"));
           }
           return derr(typeError("datePart: '" + s + "' too short for " + part.value));

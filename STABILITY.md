@@ -3669,7 +3669,8 @@ titles, the pie, and the accessible summary), composed in that order. The lowere
   - **Text to `date`** that is not a canonical `YYYY-MM-DD` naming a day that exists, and **text to a timestamp unit**
     that is not a canonical instant the unit can hold, are refused by the cast.
   - **A timestamp to `date`** answers its UTC day, where it was refused.
-  - **`datePart` over text** reads its slice as a cast to `int` does, so a slice in Unicode's other spaces is refused.
+  - **`datePart` over text** refuses a slice in Unicode's other spaces. Phase 3268, below, refuses every slice that is
+    not all digits.
 - Every other cast answers, and is refused, as it was.
 - The 66 cast vectors of the `dataframeParity` family are certified by id
   (`packages/ops/test/dataframeParityFaults.test.ts`); the family as a whole stays declared pending in the capability
@@ -3689,6 +3690,25 @@ titles, the pie, and the accessible summary), composed in that order. The lowere
 - The 100 vectors for `dateDiffDays` and `datePart` of the `dataframeParity` family are certified by id
   (`packages/ops/test/dataframeParityFaults.test.ts`); the family as a whole stays declared pending in the capability
   manifest.
+
+### Unreleased — `datePart` reads digits alone, and `substr` refuses a split character, as the reference does (Phase 3268; breaking)
+
+- **`@fuaran-ui/ops`, `@fuaran-ui/charts`, `@fuaran-ui/op-stream` and `@fuaran-ui/ui` ride the untagged `0.35.4`, `0.18.2`,
+  `0.12.7` and `0.30.4`**: each bundles the DataFrame twin. No export, type or signature changes. **The behaviour is
+  breaking**: a pipeline that answered is refused.
+- **`datePart` refuses a year, month or day that is not all ASCII digits**, as a `TypeError`,
+  `datePart: unparseable component in '<text>'`. It read the part as a signed number with white space around it, so the
+  month of `2026--5-07` was `-5`, the year of `+026-12-25` was `26` and the month of `2026- 5-07` was `5`. A part of
+  digits answers as it did, and is not held to a range: the day of `2026-02-31` is `31`.
+- **`substr` refuses a start or an end between the two halves of a character above U+FFFF**, as a `TypeError`,
+  `substr: a cut at position <n> splits a character above U+FFFF`, also where the length is zero or below. It answered
+  half the character. The start and the length are held to the text first, as before, and `<n>` counts UTF-16 units.
+- `length`, and `substr` over text with no character above U+FFFF, answer as they did. Half a character that the text
+  already holds is cut as it was.
+- 32 more vectors of the `dataframeParity` family are certified by id
+  (`packages/ops/test/dataframeParityFaults.test.ts`). Three, `derive-upper-letters`, `derive-lower-letters` and
+  `derive-lower-i-letters`, are declared not run there: `upper` and `lower` do not yet answer as the reference does. The
+  family as a whole stays declared pending in the capability manifest.
 
 ## Re-confirmation gate before public exposure
 

@@ -2,8 +2,9 @@
 //  The evaluator faults fuaran-core#623 corrected in the reference, held to the
 //  reference's own answers (fuaran#3232, fuaran#3233), the overflowing
 //  aggregates it answers or refuses (fuaran#3265), the casts to int, float,
-//  date and timestamp (fuaran#3266), and the date text dateDiffDays and datePart
-//  read (fuaran#3267).
+//  date and timestamp (fuaran#3266), the date text dateDiffDays and datePart
+//  read (fuaran#3267), and the parts datePart refuses, the cuts substr refuses
+//  and the units length counts (fuaran#3268).
 //
 //  This host does not yet run the authored `laws/dataframeParity` family as a
 //  whole (the conformance package's capability manifest names it pending). The
@@ -13,8 +14,9 @@
 //  `abs` of the least int32 is refused, `stddev` over very small values is
 //  computed at a power of two, a total, a mean or a median past its range is
 //  answered or refused, a cast reads a text, or refuses it, by the reference's
-//  forms, and so does a day difference or a date part — so they are run here by
-//  id, from the corpus copy, and compared byte for byte (a refusal as a refusal).
+//  forms, and so does a day difference, a date part or a cut of a text — so they
+//  are run here by id, from the corpus copy, and compared byte for byte (a
+//  refusal as a refusal).
 // ============================================================================
 
 import { readFileSync } from 'node:fs';
@@ -226,9 +228,55 @@ const RUN = [
   'err-derive-date-part-day-astral-for-second-separator',
   'err-derive-date-part-day-astral-in-day',
   'err-derive-date-part-day-astral-for-day',
+  'derive-date-part-year-digits',
+  'derive-date-part-month-digits',
+  'derive-date-part-day-digits',
+  'err-derive-date-part-year-plus-sign',
+  'err-derive-date-part-year-minus-sign',
+  'err-derive-date-part-month-minus-sign',
+  'err-derive-date-part-month-plus-sign',
+  'err-derive-date-part-month-space-before',
+  'err-derive-date-part-month-tab-before',
+  'err-derive-date-part-month-not-ascii-digit',
+  'err-derive-date-part-day-space-after',
+  'err-derive-date-part-month-two-byte-before',
+  'err-derive-date-part-day-two-byte-before',
+  'err-derive-date-part-month-three-byte-before',
+  'err-derive-date-part-day-three-byte-before',
+  'err-derive-date-part-month-astral-for-last-year-digit',
+  'err-derive-date-part-day-astral-for-last-year-digit',
+  'err-derive-date-part-day-astral-for-first-separator',
+  'err-derive-date-part-day-astral-for-second-month-digit',
+  'derive-substr-astral',
+  'derive-substr-astral-past-an-end',
+  'err-derive-substr-start-inside-astral',
+  'err-derive-substr-end-inside-astral',
+  'err-derive-substr-start-and-end-inside-astral',
+  'err-derive-substr-start-inside-astral-of-no-length',
+  'err-derive-substr-start-inside-astral-of-negative-length',
+  'err-derive-substr-start-inside-astral-length-past-end',
+  'err-derive-substr-start-below-zero-end-inside-astral',
+  'derive-length-units',
+  'derive-upper-recent-letters',
+  'derive-lower-recent-letters',
+  'derive-upper-i-letters',
 ];
 
+const NO_CASE = 'this host does not yet change case as the reference does (Phase 3269)';
+
+/** The vectors of the same releases this host does not run, each by name and with its reason. A name the
+ * family does not carry fails, and so does one that is also run. */
+const NOT_RUN: Readonly<Record<string, string>> = {
+  'derive-upper-letters': NO_CASE,
+  'derive-lower-letters': NO_CASE,
+  'derive-lower-i-letters': NO_CASE,
+};
+
 describe('dataframeParity — the vectors this host runs by id', () => {
+  it.each(Object.entries(NOT_RUN))('%s is not run: %s', (id) => {
+    expect(vectors.map((v) => v.id)).toContain(id);
+    expect(RUN).not.toContain(id);
+  });
   for (const id of RUN) {
     it(id, () => {
       const v = vectors.find((x) => x.id === id);
