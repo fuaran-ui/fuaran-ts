@@ -259,24 +259,13 @@ const RUN = [
   'derive-length-units',
   'derive-upper-recent-letters',
   'derive-lower-recent-letters',
+  'derive-upper-letters',
+  'derive-lower-letters',
   'derive-upper-i-letters',
+  'derive-lower-i-letters',
 ];
 
-const NO_CASE = 'this host does not yet change case as the reference does (Phase 3269)';
-
-/** The vectors of the same releases this host does not run, each by name and with its reason. A name the
- * family does not carry fails, and so does one that is also run. */
-const NOT_RUN: Readonly<Record<string, string>> = {
-  'derive-upper-letters': NO_CASE,
-  'derive-lower-letters': NO_CASE,
-  'derive-lower-i-letters': NO_CASE,
-};
-
 describe('dataframeParity — the vectors this host runs by id', () => {
-  it.each(Object.entries(NOT_RUN))('%s is not run: %s', (id) => {
-    expect(vectors.map((v) => v.id)).toContain(id);
-    expect(RUN).not.toContain(id);
-  });
   for (const id of RUN) {
     it(id, () => {
       const v = vectors.find((x) => x.id === id);

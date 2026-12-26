@@ -67,6 +67,7 @@ import {
   decimalTruncate,
   type DecimalRoundingMode,
 } from './decimalText.js';
+import { lowerText, upperText } from './textCase.js';
 import {
   DIMENSIONLESS,
   conversionFactor,
@@ -781,13 +782,13 @@ const applyScalar = (fn: string, args: readonly Cell[]): DR<Cell> => {
     case 'lower':
       return unary((c) =>
         c.kind === 'Str'
-          ? dok({ kind: 'Str', value: c.value.toLowerCase() })
+          ? dok({ kind: 'Str', value: lowerText(c.value) })
           : derr(typeError('lower of a non-string')),
       );
     case 'upper':
       return unary((c) =>
         c.kind === 'Str'
-          ? dok({ kind: 'Str', value: c.value.toUpperCase() })
+          ? dok({ kind: 'Str', value: upperText(c.value) })
           : derr(typeError('upper of a non-string')),
       );
     case 'substr': {

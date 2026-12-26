@@ -32,6 +32,7 @@
   },
   "files": [
     "dist",
+    "NOTICE",
     "README.md"
   ],
   "scripts": {

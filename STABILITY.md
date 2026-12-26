@@ -3706,9 +3706,25 @@ titles, the pie, and the accessible summary), composed in that order. The lowere
 - `length`, and `substr` over text with no character above U+FFFF, answer as they did. Half a character that the text
   already holds is cut as it was.
 - 32 more vectors of the `dataframeParity` family are certified by id
-  (`packages/ops/test/dataframeParityFaults.test.ts`). Three, `derive-upper-letters`, `derive-lower-letters` and
-  `derive-lower-i-letters`, are declared not run there: `upper` and `lower` do not yet answer as the reference does. The
+  (`packages/ops/test/dataframeParityFaults.test.ts`), and Phase 3269, below, certifies the last three of the 35. The
   family as a whole stays declared pending in the capability manifest.
+
+### Unreleased — `upper` and `lower` answer from the reference's table (Phase 3269; breaking)
+
+- **`@fuaran-ui/ops` rides the untagged `0.35.4`**: it bundles the DataFrame evaluator. No export, type or signature
+  changes. **The behaviour is breaking**: some text answers differently.
+- **`upper` and `lower` map one character to one character by the reference's fixed table**, the simple case mapping of
+  Unicode 16.0.0, and ask the runtime nothing. No letter becomes two, and none answers by its neighbours: `upper` of
+  `straße` is `STRAßE`, where it was `STRASSE`; `upper` of the ligature `ﬁ` is `ﬁ`, where it was `FI`; `lower` of `ΟΔΟΣ`
+  ends in `σ`, where it ended in `ς`; and `lower` of `İ` (U+0130) is `i`, where it was `i` and a combining dot. A Greek
+  letter with an iota beneath it answers its one capital: `upper` of `ᾳ` is `ᾼ`, where it was `ΑΙ`.
+- **A letter that Unicode paired after version 16 is unchanged on every runtime**, such as U+A7CF and U+16EBB, and one
+  paired in version 16 is mapped on every runtime, an older one included.
+- ASCII text, and every other letter, answers as it did. The answer is as long as the text, and half a surrogate pair is
+  unchanged.
+- The three vectors of the `dataframeParity` family that were not run, `derive-upper-letters`, `derive-lower-letters` and
+  `derive-lower-i-letters`, are certified by id.
+- `@fuaran-ui/ops` ships a `NOTICE`: its bundle holds the case table, made from Unicode data under the Unicode License v3.
 
 ## Re-confirmation gate before public exposure
 
