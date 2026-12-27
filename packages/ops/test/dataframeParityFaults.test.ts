@@ -4,7 +4,8 @@
 //  aggregates it answers or refuses (fuaran#3265), the casts to int, float,
 //  date and timestamp (fuaran#3266), the date text dateDiffDays and datePart
 //  read (fuaran#3267), and the parts datePart refuses, the cuts substr refuses
-//  and the units length counts (fuaran#3268).
+//  and the units length counts (fuaran#3268), and the order of text, by UTF-16
+//  unit (fuaran#3278).
 //
 //  This host does not yet run the authored `laws/dataframeParity` family as a
 //  whole (the conformance package's capability manifest names it pending). The
@@ -263,6 +264,20 @@ const RUN = [
   'derive-lower-letters',
   'derive-upper-i-letters',
   'derive-lower-i-letters',
+  'sort-text-asc',
+  'sort-text-desc',
+  'sort-text-second-key',
+  'derive-text-eq',
+  'derive-text-ne',
+  'derive-text-lt',
+  'derive-text-le',
+  'derive-text-gt',
+  'derive-text-ge',
+  'filter-text-lt-literal',
+  'groupby-text-min-max',
+  'groupby-text-min-max-by-key',
+  'groupby-text-key-then-sort',
+  'window-text-rank',
 ];
 
 describe('dataframeParity — the vectors this host runs by id', () => {

@@ -3726,6 +3726,14 @@ titles, the pie, and the accessible summary), composed in that order. The lowere
   `derive-lower-i-letters`, are certified by id.
 - `@fuaran-ui/ops` ships a `NOTICE`: its bundle holds the case table, made from Unicode data under the Unicode License v3.
 
+### Unreleased — `@fuaran-ui/conformance` 0.30.13 — the corpus says how a pipeline orders text (Phase 3278)
+
+- **`@fuaran-ui/conformance` (`0.30.12` → `0.30.13`, patch).** The bundled snapshot records the corpus commit that adds
+  fourteen `dataframeParity` vectors for the order of text, which is by UTF-16 unit. No fixture, schema, API or report
+  shape moves: the snapshot does not carry the law families.
+- `@fuaran-ui/ops` answers all fourteen as it did before, and certifies them by id
+  (`packages/ops/test/dataframeParityFaults.test.ts`). No evaluator source changes.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.
