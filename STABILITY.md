@@ -3734,6 +3734,18 @@ titles, the pie, and the accessible summary), composed in that order. The lowere
 - `@fuaran-ui/ops` answers all fourteen as it did before, and certifies them by id
   (`packages/ops/test/dataframeParityFaults.test.ts`). No evaluator source changes.
 
+### Unreleased — a grid sorts text as the evaluator does (Phase 3279; breaking)
+
+- **`@fuaran-ui/renderer` rides the untagged `0.33.2` and `@fuaran-ui/renderer-server` the untagged `0.29.1`.** No export,
+  type or signature changes. **The behaviour is breaking**: some rows of a sorted grid stand elsewhere.
+- **A `DataGrid` sorts a text column by the lower case the evaluator gives it**, from the reference's fixed table, where
+  it asked the runtime's `toLowerCase`. So a pipeline that derives `lower` and sorts by it gives exactly the rows the grid
+  shows, and a server and every browser give one order. `compareCells` of the `./treeModel` entry answers by the same rule.
+- **Rows that move** hold a letter the two lower otherwise: `İa` stands before `ib`, where it stood after; `ΟΔΟΣ` sorts
+  after `οδος`, where the two were equal; and U+A7CE and U+A7CF, which a newer runtime takes for one letter, sort apart.
+- Text is ordered by UTF-16 unit, as it was. ASCII and Latin text sorts as it did, `İ` aside, and so do numbers, decimals,
+  booleans, dates, empty cells and ties, in both directions.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.

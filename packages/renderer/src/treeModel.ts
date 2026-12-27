@@ -7,7 +7,15 @@
 //  copies the other's helpers and the server never imports the React root barrel.
 // ============================================================================
 
-import { ChildReach, children, decimalCompare, mapChildren } from '@fuaran-ui/ops';
+import {
+  ChildReach,
+  children,
+  columnOfCells,
+  decimalCompare,
+  evalErrorString,
+  evalPipeline,
+  mapChildren,
+} from '@fuaran-ui/ops';
 import type {
   Action,
   Binding,
@@ -20,6 +28,7 @@ import type {
   NodeId,
   SortDirection,
   ToneVariant,
+  Transform,
 } from '@fuaran-ui/schema';
 
 import { type BindingSources, dataFieldOf, readState, resolveScalarFloat } from './bindings.js';
@@ -395,6 +404,50 @@ export const cellSortRank = (v: CellValue): number => {
   }
 };
 
+// Phase 3279 — the pipeline a text column's order is read from: `lower` derived, and the place of
+// each row in the order of it, equal texts sharing one.
+const TEXT_RANKS: readonly Transform[] = [
+  {
+    kind: 'derive',
+    name: 'lower',
+    expr: { kind: 'apply', fn: 'lower', args: [{ kind: 'col', name: 'text' }] },
+  },
+  {
+    kind: 'window',
+    spec: {
+      partitionBy: [],
+      orderBy: [{ col: 'lower', dir: 'asc' }],
+      fn: 'rank',
+      of: 'lower',
+      as: 'rank',
+    },
+  },
+];
+
+/**
+ * The place of each text in the order of their lower-cased values, equal ones sharing a place. The
+ * evaluator lowers and orders them, so a pipeline that derives `lower` and sorts by it gives the
+ * grid's order, on a server and in a browser alike. It refuses no column whose cells are all text,
+ * so a refusal is a defect in the pipeline above and throws.
+ */
+const textRanks = (texts: readonly string[]): Int32Array => {
+  const column = columnOfCells(
+    'text',
+    'string',
+    texts.map((value) => ({ kind: 'Str', value })),
+  );
+  if (!column.ok) throw new Error(`the grid's text column was refused: ${column.error}`);
+  const ranked = evalPipeline(TEXT_RANKS, {
+    schema: [{ name: 'text', type: 'string' }],
+    columns: [column.value],
+  });
+  if (!ranked.ok)
+    throw new Error(`the grid's order of text was refused: ${evalErrorString(ranked.error)}`);
+  const ranks = ranked.value.columns.at(-1)?.data;
+  if (ranks?.kind !== 'Ints') throw new Error("the grid's order of text is not a column of ints");
+  return ranks.values;
+};
+
 export const compareCells = (a: CellValue, b: CellValue): number => {
   if (a.kind === 'Numeric' && b.kind === 'Numeric')
     return a.value < b.value ? -1 : a.value > b.value ? 1 : 0;
@@ -405,9 +458,8 @@ export const compareCells = (a: CellValue, b: CellValue): number => {
   if (a.kind === 'Bool' && b.kind === 'Bool') return Number(a.value) - Number(b.value);
   if (a.kind === 'Date' && b.kind === 'Date') return a.value.getTime() - b.value.getTime();
   if (a.kind === 'Text' && b.kind === 'Text') {
-    const x = a.value.toLowerCase();
-    const y = b.value.toLowerCase();
-    return x < y ? -1 : x > y ? 1 : 0;
+    const [x, y] = textRanks([a.value, b.value]);
+    return x! - y!;
   }
   return cellSortRank(a) - cellSortRank(b);
 };
@@ -427,15 +479,23 @@ const sortByDescriptorOn = <TMsg, T>(
   // Phase 1909 — an action column sorts nothing, whatever field it declares.
   const field = col === undefined ? undefined : dataFieldOf(col);
   if (field === undefined) return items;
-  const keyed = items.map((x) => [projectRowFieldValue(rowOf(x), field), x] as const);
-  keyed.sort(([ka], [kb]) => {
+  const cells = items.map((x) => projectRowFieldValue(rowOf(x), field));
+  // Phase 3279 — text is ranked once for the whole sort, never a pair at a time.
+  const texts = cells.filter((c) => c.kind === 'Text');
+  const ranks = texts.length > 0 ? textRanks(texts.map((c) => c.value)) : undefined;
+  let at = 0;
+  const keyed = items.map((x, i) => {
+    const cell = cells[i]!;
+    return [cell, cell.kind === 'Text' ? ranks![at++]! : 0, x] as const;
+  });
+  keyed.sort(([ka, ra], [kb, rb]) => {
     if (ka.kind === 'Empty' && kb.kind === 'Empty') return 0;
     if (ka.kind === 'Empty') return 1;
     if (kb.kind === 'Empty') return -1;
-    const c = compareCells(ka, kb);
+    const c = ka.kind === 'Text' && kb.kind === 'Text' ? ra - rb : compareCells(ka, kb);
     return direction === 'asc' ? c : -c;
   });
-  return keyed.map(([, x]) => x);
+  return keyed.map(([, , x]) => x);
 };
 
 export const sortRowsByDescriptor = <TMsg>(
