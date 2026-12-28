@@ -4,8 +4,8 @@
 //  aggregates it answers or refuses (fuaran#3265), the casts to int, float,
 //  date and timestamp (fuaran#3266), the date text dateDiffDays and datePart
 //  read (fuaran#3267), and the parts datePart refuses, the cuts substr refuses
-//  and the units length counts (fuaran#3268), and the order of text, by UTF-16
-//  unit (fuaran#3278).
+//  and the units length counts (fuaran#3268), the order of text, by UTF-16 unit
+//  (fuaran#3278), and the cast of an instant to a timestamp unit (fuaran#3294).
 //
 //  This host does not yet run the authored `laws/dataframeParity` family as a
 //  whole (the conformance package's capability manifest names it pending). The
@@ -278,6 +278,18 @@ const RUN = [
   'groupby-text-min-max-by-key',
   'groupby-text-key-then-sort',
   'window-text-rank',
+  'derive-cast-timestamp-ms-timestamp',
+  'err-derive-cast-timestamp-ms-timestamp-finer',
+  'derive-cast-timestamp-us-timestamp',
+  'err-derive-cast-timestamp-us-timestamp-finer',
+  'derive-cast-timestamp-us-timestamp-ms',
+  'err-derive-cast-timestamp-us-timestamp-ms-finer',
+  'derive-cast-timestamp-ns-timestamp',
+  'err-derive-cast-timestamp-ns-timestamp-finer',
+  'derive-cast-timestamp-ns-timestamp-ms',
+  'err-derive-cast-timestamp-ns-timestamp-ms-finer',
+  'derive-cast-timestamp-ns-timestamp-us',
+  'err-derive-cast-timestamp-ns-timestamp-us-finer',
 ];
 
 describe('dataframeParity — the vectors this host runs by id', () => {

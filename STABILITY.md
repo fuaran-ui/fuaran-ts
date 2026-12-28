@@ -3758,6 +3758,10 @@ titles, the pie, and the accessible summary), composed in that order. The lowere
 - The value decides, not the type of its column: `10:20:30Z` in a `timestamp_ms` column casts to `timestamp` as it did,
   and `10:20:30.5Z` beside it does not. **Cast to a unit that holds the instant instead**; no cast rounds one.
 - An instant the unit holds, a null, and every cast from text answer, and are refused, as they were.
+- The 12 vectors of the `dataframeParity` family for such casts are certified by id
+  (`packages/ops/test/dataframeParityFaults.test.ts`); the family as a whole stays declared pending in the capability
+  manifest. The snapshot that `@fuaran-ui/conformance` bundles, which rides the untagged `0.30.13`, records the corpus
+  commit that adds them. No fixture, schema, API or report shape of that package moves.
 
 ## Re-confirmation gate before public exposure
 
