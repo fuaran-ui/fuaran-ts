@@ -3746,6 +3746,19 @@ titles, the pie, and the accessible summary), composed in that order. The lowere
 - Text is ordered by UTF-16 unit, as it was. ASCII and Latin text sorts as it did, `İ` aside, and so do numbers, decimals,
   booleans, dates, empty cells and ties, in both directions.
 
+### Unreleased — a cast of an instant is refused where the timestamp unit cannot hold it (Phase 3294; breaking)
+
+- **`@fuaran-ui/ops` rides the untagged `0.35.4`**: it bundles the DataFrame evaluator. No export, type or signature
+  changes. **The behaviour is breaking**: a pipeline that answered is refused.
+- **A cast of an instant to `timestamp`, `timestamp_ms`, `timestamp_us` or `timestamp_ns` whose fraction is finer than
+  that unit holds is refused**, as a `TypeError`,
+  `cannot cast '<instant>' to <unit>: a <unit> value's fraction is finer than the target unit holds: <unit that does> or finer is needed`.
+  The cast kept the instant, and only a column that was written with it refused it, in other words. So a comparison, a filter, `isNull`, a coalesce or a further cast (to a
+  finer unit, to `string` or to `date`) over such a cast answered, and is refused now.
+- The value decides, not the type of its column: `10:20:30Z` in a `timestamp_ms` column casts to `timestamp` as it did,
+  and `10:20:30.5Z` beside it does not. **Cast to a unit that holds the instant instead**; no cast rounds one.
+- An instant the unit holds, a null, and every cast from text answer, and are refused, as they were.
+
 ## Re-confirmation gate before public exposure
 
 Before this repo flips public (public GitHub repository, published-to-npm package, or marketing surface), the licensing posture declared in [`LICENSE`](LICENSE) must be re-confirmed by Diametrical Ltd.

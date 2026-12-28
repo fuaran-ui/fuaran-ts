@@ -438,6 +438,12 @@ const floatToInt = (f: number): DR<Cell> => {
   return dok({ kind: 'Int', value: Math.trunc(f) + 0 });
 };
 
+/** The coarsest timestamp unit that holds an instant finer than a second. */
+const unitHolding = (instant: string): ColumnType =>
+  (['timestamp_ms', 'timestamp_us'] as const).find(
+    (unit) => instantParts(instant, timestampDigits(unit)!) !== 'finer',
+  ) ?? 'timestamp_ns';
+
 const castCell = (ty: ColumnType, c: Cell): DR<Cell> => {
   if (c.kind === 'Null') return dok(NULL);
   switch (ty) {
@@ -498,13 +504,20 @@ const castCell = (ty: ColumnType, c: Cell): DR<Cell> => {
           ? dok({ kind: 'Date', value: c.value.slice(0, 10) })
           : derr(typeError("cannot cast '" + c.value + "' to date: not a canonical instant"));
       return derr(typeError('cannot cast to date'));
-    // Phase 2206 — a cast to any timestamp unit keeps the instant's one
-    // canonical text; the unit is a statement about the column, not the cell.
+    // Phase 3294 — an instant keeps its one canonical text where the unit holds its
+    // fraction, and is refused, never rounded, where it does not.
     case 'timestamp':
     case 'timestamp_ms':
     case 'timestamp_us':
     case 'timestamp_ns':
-      if (c.kind === 'Timestamp') return dok(c);
+      if (c.kind === 'Timestamp')
+        return instantParts(c.value, timestampDigits(ty) ?? 0) === 'finer'
+          ? derr(
+              typeError(
+                `cannot cast '${c.value}' to ${ty}: a ${ty} value's fraction is finer than the target unit holds: ${unitHolding(c.value)} or finer is needed`,
+              ),
+            )
+          : dok(c);
       if (c.kind === 'Str')
         return typeof instantParts(c.value, timestampDigits(ty) ?? 0) === 'object'
           ? dok({ kind: 'Timestamp', value: c.value })

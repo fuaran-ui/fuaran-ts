@@ -169,6 +169,55 @@ describe('a cast that answers', () => {
   });
 });
 
+// Phase 3294 — the unit holds the instant's fraction, or the cast is refused. The value decides, not the
+// type of its column.
+describe('a cast of an instant to a timestamp unit', () => {
+  const units = ['timestamp', 'timestamp_ms', 'timestamp_us', 'timestamp_ns'] as const;
+  const finer = (s: string, ty: ColumnType, need: ColumnType): object =>
+    type(
+      `cannot cast '${s}' to ${ty}: a ${ty} value's fraction is finer than the target unit holds: ${need} or finer is needed`,
+    );
+  const instants = ['', '.5', '.123', '.1234', '.000001', '.1234567', '.000000001'].map(
+    (fraction, k) => [`1969-12-31T23:59:59${fraction}Z`, Math.ceil(k / 2)] as const,
+  );
+  it.each(instants.flatMap(([s, coarsest]) => units.map((ty, i) => [s, ty, i, coarsest] as const)))(
+    '%s to %s',
+    (s, ty, i, coarsest) => {
+      if (i >= coarsest) expect(answer(cast(ty, T(s)))).toEqual(T(s));
+      else expect(refusal(cast(ty, T(s)))).toEqual(finer(s, ty, units[coarsest]!));
+    },
+  );
+
+  it.each(units)('a null, and a cell whose text is no canonical instant, to %s', (ty) => {
+    expect(answer(cast(ty, { kind: 'Null' }))).toEqual({ kind: 'Null' });
+    // No column takes such a cell, so the cast is read back as text.
+    for (const s of ['2026-12-25', '2026-12-25T10:20:30.50Z'])
+      expect(answer({ kind: 'cast', type: 'string', expr: cast(ty, T(s)) })).toEqual(S(s));
+  });
+
+  const t: ColExpr = { kind: 'col', name: 't' };
+  const toSecond: ColExpr = { kind: 'cast', type: 'timestamp', expr: t };
+  it.each<[string, ColExpr]>([
+    ['written', toSecond],
+    ['eq', { kind: 'binary', op: 'eq', left: toSecond, right: t }],
+    ['isNull', { kind: 'isNull', expr: toSecond }],
+    ['back', { kind: 'cast', type: 'timestamp_ms', expr: toSecond }],
+    ['string', { kind: 'cast', type: 'string', expr: toSecond }],
+    ['date', { kind: 'cast', type: 'date', expr: toSecond }],
+  ])("the refusal is the cast's own, though no column takes its answer: %s", (_, expr) => {
+    const over = (s: string) =>
+      evalPipeline([{ kind: 'derive', name: 'o', expr }], {
+        schema: [{ name: 't', type: 'timestamp_ms' }],
+        columns: [col('t', 'timestamp_ms', [T(s)])],
+      });
+    const half = over('2026-12-25T10:20:30.5Z');
+    expect(half.ok ? half.value : half.error).toEqual(
+      finer('2026-12-25T10:20:30.5Z', 'timestamp', 'timestamp_ms'),
+    );
+    expect(over('2026-12-25T10:20:30Z').ok).toBe(true);
+  });
+});
+
 // Every cast the phase does not name answers, or is refused, as it did.
 describe('a cast that did not move', () => {
   it.each<[ColumnType, Cell, Cell]>([
