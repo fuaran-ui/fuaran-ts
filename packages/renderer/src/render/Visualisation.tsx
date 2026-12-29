@@ -42,7 +42,6 @@ import {
   readState,
   renderCellValue,
   renderText,
-  resolve,
   resolveRowsWithFields,
   tryResolve,
   withColumnHeaders,
@@ -110,7 +109,7 @@ import {
 } from '../treeModel.js';
 import { ChartExploration, ChartMarks } from './ChartExploration.js';
 import { DrawingCanvas, useCanvasAvailability } from './DrawingCanvas.js';
-import { deterministicCorrelationId, renderNode } from './core.js';
+import { deterministicCorrelationId, renderNode, resolveHeld } from './core.js';
 
 // Phase 534 tail / Phase 636–638 — the render dispatch consults the lowering's
 // own `isLowered` (Bar / Line / Area / Scatter / Pie), so the first-party
@@ -1598,7 +1597,7 @@ const renderMap = <TMsg,>(
   state: StateBehaviour<TMsg>,
   spec: MapSpec<TMsg>,
 ): ReactNode => {
-  const resolution = resolve(ctx.sources, spec.source);
+  const resolution = resolveHeld(ctx.sources, spec.source);
   if (resolution.kind === 'NotResolved' && state.onLoading !== undefined) {
     return renderNode(ctx, state.onLoading);
   }

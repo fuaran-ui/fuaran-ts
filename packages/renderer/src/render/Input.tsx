@@ -159,8 +159,13 @@ const renderButton = <TMsg,>(
 
 // ─── Select ───────────────────────────────────────────────────────────────────
 
+/** The list a slot of options or chosen values holds; empty where it holds no such list, as the
+ * rows of a calculation are not (Phase 3306). */
+const listOf = <T, TMsg>(ctx: RenderContext<TMsg>, source: Binding<readonly T[]>): readonly T[] =>
+  asArray<T>(tryResolveFieldValue((held) => held as readonly T[], ctx.sources, source));
+
 const renderSelect = <TMsg,>(ctx: RenderContext<TMsg>, spec: SelectSpec<TMsg>): ReactElement => {
-  const options = asArray<SelectOption>(tryResolve(ctx.sources, spec.source));
+  const options = listOf(ctx, spec.source);
   // Phase 130: optional bound disabled-state — emit the HTML `disabled`
   // attribute on the `<select>` when the binding resolves `true`.
   const isDisabled =
@@ -198,8 +203,7 @@ const renderSelect = <TMsg,>(ctx: RenderContext<TMsg>, spec: SelectSpec<TMsg>): 
     // onChange reads every selected option into a string list. Phase 426: a
     // present `onChangeMulti` closure wins; omitted, the list is written back
     // to a writable `values` binding (the write-back default).
-    const selectedValues =
-      spec.values !== undefined ? asArray<string>(tryResolve(ctx.sources, spec.values)) : [];
+    const selectedValues = spec.values !== undefined ? listOf(ctx, spec.values) : [];
     const onChangeMulti = spec.onChangeMulti;
     const values = spec.values;
     return (
@@ -224,7 +228,10 @@ const renderSelect = <TMsg,>(ctx: RenderContext<TMsg>, spec: SelectSpec<TMsg>): 
 
   // Phase 1962: `value` is optional on the model (a multi-select omits it).
   const value = spec.value;
-  const selected = (value !== undefined ? tryResolve(ctx.sources, value) : undefined) ?? '';
+  const selected =
+    (value !== undefined
+      ? tryResolveFieldValue((held) => held as string | undefined, ctx.sources, value)
+      : undefined) ?? '';
   const onChange = spec.onChange;
   return (
     <label className="fuaran-select">
@@ -696,7 +703,7 @@ const renderFormControl = <TMsg,>(
       );
     }
     case 'Choice': {
-      const opts = asArray<SelectOption>(tryResolve(ctx.sources, k.options));
+      const opts = listOf(ctx, k.options);
       const current = tryResolveFieldValue(decodeFieldText, ctx.sources, k.value) ?? '';
       const onChange = k.onChange;
       return (
@@ -767,7 +774,7 @@ const renderFormControl = <TMsg,>(
           required={field.required}
           allowFreeText={k.allowFreeText}
           placeholder=""
-          options={asArray<SelectOption>(tryResolve(ctx.sources, k.options))}
+          options={listOf(ctx, k.options)}
           labelOf={(o) => renderText(ctx.sources, o.label)}
           committed={current}
           commit={(chosen) => {
@@ -782,10 +789,7 @@ const renderFormControl = <TMsg,>(
     // bindings here and the component holds only the interaction.
     case 'Tokens': {
       const tokensOnChange = k.onChange;
-      const suggestions =
-        k.suggestions !== undefined
-          ? asArray<SelectOption>(tryResolve(ctx.sources, k.suggestions))
-          : undefined;
+      const suggestions = k.suggestions !== undefined ? listOf(ctx, k.suggestions) : undefined;
       return (
         <TokensControl
           fieldId={field.id}
@@ -895,7 +899,7 @@ const renderFormControl = <TMsg,>(
       if (k.constraints.min !== undefined) constraintAttrs['min'] = k.constraints.min;
       if (k.constraints.max !== undefined) constraintAttrs['max'] = k.constraints.max;
       if (k.constraints.step !== undefined) constraintAttrs['step'] = k.constraints.step;
-      const current = tryResolve(ctx.sources, k.value) ?? '';
+      const current = tryResolveFieldValue((held) => held as string, ctx.sources, k.value) ?? '';
       const onChange = k.onChange;
       return (
         <input
@@ -1291,7 +1295,7 @@ const renderSegmentedChoiceCore = <TMsg,>(
   handleChange: (value: string | undefined) => void,
   orientation: Orientation,
 ): ReactElement => {
-  const opts = asArray<SelectOption>(tryResolve(ctx.sources, options));
+  const opts = listOf(ctx, options);
   const current = tryResolve(ctx.sources, value);
   const optionId = (index: number): string => `${idNamespace}-opt-${index}`;
 

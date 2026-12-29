@@ -164,6 +164,19 @@ sort: `sortIndexedByDescriptor` (each displayed row with its source index) and `
 untagged 0.30.1 draft (pre-1.0, see the caveat above). The default is recorded in the reference host's vocabulary
 charter, grid-behaviour cluster.
 
+#### Unreleased — a calculation in a slot that holds one value draws the page (Phase 3306; behaviour fix)
+
+A `Binding.Transform` resolves to its rows. A slot that holds one text, number, address, colour or list of options
+cannot hold them, and is now absent: the control's empty default, no address, a shape without the attribute, the first
+step or tab, no options, no markers. `@fuaran-ui/renderer-server` threw on such a page and `@fuaran-ui/renderer` drew a
+failed node or threw. `tryResolveFieldValue` makes the decision for both renderers; its signature is unchanged. One
+drawn page changes: in the browser, an option list bound to a table with a `label` column offered one option with no
+text per row and now offers none. A slot that shows the one cell of a calculation is unchanged.
+
+A digit count past the platform's range is held to it (0 to 100 decimals, 1 to 100 significant digits), a relative time
+that is not finite reads `NaN`, `Infinity` or `-Infinity`, and a date that is no instant reads
+`(error: not a representable instant)`. Each threw a `RangeError`. Every other value formats as it did.
+
 #### Unreleased — a numeric cell edit refuses a non-finite value on every path (Phase 2901; behaviour fix, additive surface)
 
 A non-finite number (`NaN`, `Infinity`, `-Infinity`, or an entry such as `1e400` that parses to one) typed into an

@@ -56,7 +56,7 @@ import {
   formatDecimal,
 } from '@fuaran-ui/ops';
 
-import type { FieldDecoder } from './fieldValue.js';
+import { type FieldDecoder, decodeFieldBool } from './fieldValue.js';
 import {
   getInternalTransformCache,
   siteChannelOf,
@@ -377,6 +377,8 @@ const resolveAt = <T>(
       // string via the browser Intl APIs. Constrained to Binding<string> use.
       const inner = resolveAt<number>(sources, binding.source, depth + 1);
       if (inner.kind !== 'Resolved') return inner as Resolution<T>;
+      if (!formatReads(binding.format, inner.value))
+        return { kind: 'Errored', message: 'Format source did not resolve to a number' };
       const tag = binding.locale.kind === 'Explicit' ? binding.locale.tag : (sources.locale ?? '');
       // Phase 1533 — `Since` is the one `Format` case whose rendering is a
       // function of the HOST instant as well as of its source, so the delta is
@@ -824,39 +826,63 @@ export const formatRelativeEnglish = (unit: RelativeTimeUnit, value: number): st
   return n < 0 ? `${magnitude} ${plural} ago` : `in ${magnitude} ${plural}`;
 };
 
+// The digit counts a format may name, held to the range the platform takes, as the
+// reference host holds them and `formatDecimal` does: `toFixed`, `toPrecision` and
+// `Intl` throw a RangeError past it, and the wire carries any 32-bit integer.
+const fractionDigits = (digits: number): number => Math.max(0, Math.min(100, digits));
+const significantDigits = (digits: number): number => Math.max(1, Math.min(100, digits));
+
+/** What a `DateTime` format shows for a number that is no instant, as the reference does. */
+const UNREPRESENTABLE_INSTANT = '(error: not a representable instant)';
+
+/**
+ * A relative time in the platform's own words for the locale. `Intl` throws a
+ * RangeError for a count that is not finite, which reads as its own word instead.
+ */
+const relativeText = (loc: string | undefined, unit: RelativeTimeUnit, count: number): string =>
+  Number.isFinite(Number(count))
+    ? new Intl.RelativeTimeFormat(loc, { numeric: 'auto' }).format(count, relUnitLower(unit))
+    : String(count);
+
+/**
+ * Whether a `Format` binding's source can be formatted (Phase 3306). The rows of a
+ * calculation cannot, nor can text that is no number where a time is asked for; both
+ * threw. The wire's own spelling of a number that is not finite, `'NaN'`, is a number here.
+ * Text that is no number still shows `NaN` in a figure, as it did.
+ */
+const formatReads = (fmt: Format, source: unknown): boolean =>
+  !hasNoScalarReading(source) &&
+  (typeof source !== 'string' ||
+    source === 'NaN' ||
+    !Number.isNaN(Number(source)) ||
+    (fmt.kind !== 'DateTime' && fmt.kind !== 'RelativeTime' && fmt.kind !== 'Since'));
+
 /** Format a numeric value per a bounded `Format` intent + BCP-47 locale tag. */
 export const formatLocaleValue = (localeTag: string, fmt: Format, value: number): string => {
   const loc = localeTag === '' ? undefined : localeTag;
+  const fixed = (decimals: number): Intl.NumberFormatOptions => ({
+    minimumFractionDigits: fractionDigits(decimals),
+    maximumFractionDigits: fractionDigits(decimals),
+  });
   switch (fmt.kind) {
     case 'Number': {
-      const opts: Intl.NumberFormatOptions =
-        fmt.decimals !== undefined
-          ? { minimumFractionDigits: fmt.decimals, maximumFractionDigits: fmt.decimals }
-          : {};
+      const opts = fmt.decimals !== undefined ? fixed(fmt.decimals) : {};
       return new Intl.NumberFormat(loc, opts).format(value);
     }
     case 'Currency': {
       // Phase 2499 — a present `decimals` overrides the currency's own digits.
-      const opts: Intl.NumberFormatOptions =
-        fmt.decimals !== undefined
-          ? {
-              style: 'currency',
-              currency: fmt.isoCode,
-              minimumFractionDigits: fmt.decimals,
-              maximumFractionDigits: fmt.decimals,
-            }
-          : { style: 'currency', currency: fmt.isoCode };
+      const opts: Intl.NumberFormatOptions = {
+        style: 'currency',
+        currency: fmt.isoCode,
+        ...(fmt.decimals !== undefined ? fixed(fmt.decimals) : {}),
+      };
       return new Intl.NumberFormat(loc, opts).format(value);
     }
     case 'Percent': {
-      const opts: Intl.NumberFormatOptions =
-        fmt.decimals !== undefined
-          ? {
-              style: 'percent',
-              minimumFractionDigits: fmt.decimals,
-              maximumFractionDigits: fmt.decimals,
-            }
-          : { style: 'percent' };
+      const opts: Intl.NumberFormatOptions = {
+        style: 'percent',
+        ...(fmt.decimals !== undefined ? fixed(fmt.decimals) : {}),
+      };
       return new Intl.NumberFormat(loc, opts).format(value);
     }
     case 'DateTime': {
@@ -867,13 +893,13 @@ export const formatLocaleValue = (localeTag: string, fmt: Format, value: number)
         ...(fmt.dateStyle !== undefined ? { dateStyle: dateStyleLower(fmt.dateStyle) } : {}),
         ...(fmt.timeStyle !== undefined ? { timeStyle: timeStyleLower(fmt.timeStyle) } : {}),
       };
-      return new Intl.DateTimeFormat(loc, opts).format(new Date(value * 1000));
+      const instant = new Date(value * 1000);
+      return Number.isNaN(instant.getTime())
+        ? UNREPRESENTABLE_INSTANT
+        : new Intl.DateTimeFormat(loc, opts).format(instant);
     }
     case 'RelativeTime':
-      return new Intl.RelativeTimeFormat(loc, { numeric: 'auto' }).format(
-        value,
-        relUnitLower(fmt.unit),
-      );
+      return relativeText(loc, fmt.unit, value);
     case 'Duration':
       // Phase 819 — locale-independent by design (see formatDuration above):
       // the one Format case with exact cross-host parity.
@@ -882,10 +908,7 @@ export const formatLocaleValue = (localeTag: string, fmt: Format, value: number)
       // Phase 1533 — `value` is the signed delta in SECONDS the binding
       // resolver already took against the host instant. No clock is read here.
       const [unit, count] = sinceUnitAndCount(fmt.unit, value);
-      return new Intl.RelativeTimeFormat(loc, { numeric: 'auto' }).format(
-        count,
-        relUnitLower(unit),
-      );
+      return relativeText(loc, unit, count);
     }
   }
 };
@@ -897,11 +920,31 @@ export const tryResolve = <T>(sources: BindingSources, binding: Binding<T>): T |
 };
 
 /**
- * A form control's value: `tryResolve`, except that a value stored under a
- * `State` key reads through the field's own payload decoder (`fieldValue.ts`),
- * so a value of the wrong shape is the control's empty default rather than
- * handed to the control as is. An unwritten key and every other binding
- * resolve as `tryResolve` does. Twinned in `@fuaran-ui/renderer-server`.
+ * Phase 3306 — whether a value has no reading as one text or one number: a record
+ * with no prototype, which is a row of a calculation (`tableToRows`), or a list
+ * that holds one. JavaScript throws on turning it into either.
+ *
+ * Every other value is left as it is, wrong type or not, so a page that draws keeps
+ * its text: an empty table still reads as `''` or `0`, a number in a text field as
+ * its digits.
+ */
+const hasNoScalarReading = (value: unknown): boolean =>
+  Array.isArray(value)
+    ? value.some(hasNoScalarReading)
+    : typeof value === 'object' && value !== null && Object.getPrototypeOf(value) === null;
+
+/**
+ * The value of a slot that holds anything but rows: a control's value or options, an
+ * address, a colour, a step, a figure. It is `tryResolve`, with two differences.
+ *
+ * - A value stored under a `State` key reads through `decode`, the field's own payload
+ *   decoder (`fieldValue.ts`), so a value of the wrong shape is the control's empty
+ *   default. An unwritten key and every other binding resolve as `tryResolve` does.
+ * - A calculation (`Binding.Transform`) is a table, which such a slot cannot hold: it is
+ *   absent, as in the reference host (Phase 3306).
+ *
+ * A slot that shows the one cell of a calculation reads it with `tryResolveScalarText`
+ * or `tryResolveScalarFloat` instead.
  */
 export const tryResolveFieldValue = <T>(
   decode: FieldDecoder<T>,
@@ -912,7 +955,10 @@ export const tryResolveFieldValue = <T>(
     const stored = readState(sources, binding.key);
     if (stored !== undefined) return decode(stored);
   }
-  return tryResolve(sources, binding);
+  const value = tryResolve(sources, binding);
+  // The one exception: the browser's checkbox and toggle show a calculation's rows as checked.
+  // It is kept so that no page that draws today changes.
+  return decode !== decodeFieldBool && hasNoScalarReading(value) ? undefined : value;
 };
 
 // ─── Scalar-slot resolution (Phase 632) ──────────────────────────────────────
@@ -1661,15 +1707,16 @@ export const formatNumber = (format: CellFormat, value: number, ambientLocale = 
     case 'None':
       return numToString(value);
     case 'Number':
-      if (format.decimals !== undefined) return value.toFixed(format.decimals);
+      if (format.decimals !== undefined) return value.toFixed(fractionDigits(format.decimals));
       return Number.isInteger(value) ? value.toFixed(0) : numToString(value);
     case 'Currency':
-      return `${format.code} ${value.toFixed(format.decimals ?? 2)}`;
+      return `${format.code} ${value.toFixed(fractionDigits(format.decimals ?? 2))}`;
     case 'Percent':
-      if (format.decimals !== undefined) return `${(value * 100).toFixed(format.decimals)}%`;
+      if (format.decimals !== undefined)
+        return `${(value * 100).toFixed(fractionDigits(format.decimals))}%`;
       return `${(value * 100).toFixed(1)}%`;
     case 'SignificantDigits':
-      return Number(value.toPrecision(format.digits)).toString();
+      return Number(value.toPrecision(significantDigits(format.digits))).toString();
     case 'DateTime':
       return numToString(value);
     case 'Duration':

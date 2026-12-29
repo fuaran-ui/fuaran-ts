@@ -23,6 +23,7 @@ import {
 } from '@fuaran-ui/schema';
 
 import { type BindingSources, renderText, tryResolve } from './bindings.js';
+import { decodeFieldText } from './fieldValue.js';
 import { sanitizePaintValue } from './sanitize.js';
 
 /** Canonical SVG number form — matches the F# `DrawingSvg.formatNum` (whole →
@@ -88,6 +89,17 @@ const dashText = (lengths: DrawStyle['strokeDash']): string | undefined =>
     ? lengths.map(formatNum).join(' ')
     : undefined;
 
+/** A bound colour's text; `undefined` where the binding holds none, as for a number or the
+ * rows of a calculation, and the shape is then drawn without the attribute (Phase 3306). A
+ * stored `null` stays a value, no colour, which paints `none`. */
+const colourText = (
+  sources: BindingSources,
+  binding: DrawStyle['fill'],
+): string | null | undefined => {
+  const value = binding !== undefined ? tryResolve(sources, binding) : undefined;
+  return value === null ? value : decodeFieldText(value);
+};
+
 /** Read a style. Open shapes default `fill="none"`.
  *
  * A paint is a CLOSED colour grammar, not a free string. `escape` makes a value
@@ -103,8 +115,8 @@ export const paintAttributes = (
   style: DrawStyle,
 ): PaintAttributes => {
   const paint = (binding: DrawStyle['fill']): string | undefined => {
-    const value = binding !== undefined ? tryResolve(sources, binding) : undefined;
-    return value !== undefined ? sanitizePaintValue(value) : undefined;
+    const value = colourText(sources, binding);
+    return value !== undefined ? sanitizePaintValue(value ?? '') : undefined;
   };
   const number = (binding: DrawStyle['opacity']): number | undefined => {
     const value = binding !== undefined ? tryResolve(sources, binding) : undefined;
@@ -177,10 +189,10 @@ const styleAttrs = (
  * excluded: a round cap on the axis and gridline rules would overhang each
  * end by half the stroke width, lengthening chrome that is positioned
  * exactly. */
-const strokeJoinAttrs = (sources: BindingSources, style: DrawStyle): string => {
-  const stroke = style.stroke !== undefined ? tryResolve(sources, style.stroke) : undefined;
-  return stroke !== undefined ? ' stroke-linejoin="round" stroke-linecap="round"' : '';
-};
+const strokeJoinAttrs = (sources: BindingSources, style: DrawStyle): string =>
+  colourText(sources, style.stroke) !== undefined
+    ? ' stroke-linejoin="round" stroke-linecap="round"'
+    : '';
 
 /** Phase 883 — the mark's hover readout as an SVG `<title>` CHILD of its own
  * element: the native browser tooltip and the element's accessible name, with

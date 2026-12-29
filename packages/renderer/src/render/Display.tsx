@@ -42,6 +42,7 @@ import {
   trackKindToken,
   treeItemExpanded,
   tryResolve,
+  tryResolveFieldValue,
   tryResolveScalarFloat,
   valueUnit,
   withUnit,
@@ -61,12 +62,13 @@ import { DrawingManipulationControl } from '../DrawingManipulationControl.js';
 import { readHeldHandles } from '../drawingHandlesModel.js';
 import { updatesToAction } from '../drawingManipulationModel.js';
 import { drawingSvg } from '../drawingSvg.js';
+import { decodeFieldText } from '../fieldValue.js';
 import { mathMl } from '../mathMl.js';
 import { CODE_HIGHLIGHT_TIER, codeHighlight } from '../codeHighlight.js';
 import { sanitizeEmbedSrcForEgress, sanitizeUrlForEgress } from '../egress.js';
 import { sanitizeEmbedSrcDoc, sanitizeLinkAnchor } from '../sanitize.js';
 import { toHtmlCited } from '../markdown.js';
-import { deterministicCorrelationId, renderNode } from './core.js';
+import { deterministicCorrelationId, renderNode, resolveHeld } from './core.js';
 import { iconHook } from './iconHook.js';
 
 /**
@@ -358,7 +360,7 @@ export const renderDisplay = <TMsg,>(
       const [href, egressAttrs] = sanitizeUrlForEgress(
         ctx.egressPolicy,
         'hyperlink',
-        tryResolve(ctx.sources, display.spec.href) ?? '',
+        tryResolveFieldValue(decodeFieldText, ctx.sources, display.spec.href) ?? '',
       );
       if (display.spec.protection === 'email' && href.startsWith('mailto:')) {
         // Phase 812 — protected email link, client side. The client DOM is
@@ -421,7 +423,7 @@ export const renderDisplay = <TMsg,>(
       const [src, egressAttrs] = sanitizeUrlForEgress(
         ctx.egressPolicy,
         'media',
-        tryResolve(ctx.sources, display.spec.src) ?? '',
+        tryResolveFieldValue(decodeFieldText, ctx.sources, display.spec.src) ?? '',
       );
       const variantClass =
         display.spec.variant === 'Avatar'
@@ -461,7 +463,7 @@ export const renderDisplay = <TMsg,>(
           const [safe, refusal] = sanitizeUrlForEgress(
             ctx.egressPolicy,
             'media',
-            tryResolve(ctx.sources, entry.src) ?? '',
+            tryResolveFieldValue(decodeFieldText, ctx.sources, entry.src) ?? '',
           );
           return safe === '' || refusal.length > 0 ? [] : [`${safe} ${entry.width}w`];
         });
@@ -556,7 +558,7 @@ export const renderDisplay = <TMsg,>(
       const [src, egressAttrs] = sanitizeUrlForEgress(
         ctx.egressPolicy,
         'media',
-        tryResolve(ctx.sources, display.spec.src) ?? '',
+        tryResolveFieldValue(decodeFieldText, ctx.sources, display.spec.src) ?? '',
       );
       const shared = {
         src,
@@ -579,7 +581,7 @@ export const renderDisplay = <TMsg,>(
         const [trackSrc, trackRefusal] = sanitizeUrlForEgress(
           ctx.egressPolicy,
           'media',
-          tryResolve(ctx.sources, t.src) ?? '',
+          tryResolveFieldValue(decodeFieldText, ctx.sources, t.src) ?? '',
         );
         if (trackSrc === '' || trackRefusal.length > 0) return null;
         return (
@@ -636,7 +638,7 @@ export const renderDisplay = <TMsg,>(
         const [safePoster, posterRefusal] = sanitizeUrlForEgress(
           ctx.egressPolicy,
           'media',
-          tryResolve(ctx.sources, posterBinding) ?? '',
+          tryResolveFieldValue(decodeFieldText, ctx.sources, posterBinding) ?? '',
         );
         if (safePoster !== '' && posterRefusal.length === 0) posterAttrs = { poster: safePoster };
       }
@@ -695,7 +697,7 @@ export const renderDisplay = <TMsg,>(
           ? ([undefined, []] as const)
           : sanitizeEmbedSrcForEgress(
               ctx.egressPolicy,
-              tryResolve(ctx.sources, display.spec.src) ?? '',
+              tryResolveFieldValue(decodeFieldText, ctx.sources, display.spec.src) ?? '',
             );
       const sandboxTokens: string[] = [];
       if (has('AllowScripts')) sandboxTokens.push('allow-scripts');
@@ -1038,7 +1040,7 @@ const renderProgress = <TMsg,>(
   style: SemanticStyle,
   spec: ProgressSpec,
 ): ReactNode => {
-  const resolution = resolve(ctx.sources, spec.fraction);
+  const resolution = resolveHeld(ctx.sources, spec.fraction);
   if (resolution.kind === 'NotResolved' && state.onLoading !== undefined) {
     return renderNode(ctx, state.onLoading);
   }

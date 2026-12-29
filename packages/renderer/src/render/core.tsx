@@ -16,6 +16,7 @@ import { createContext, useContext, useEffect, useRef } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 
 import {
+  type Binding,
   defaults,
   MAX_NODE_DEPTH,
   type Node,
@@ -26,11 +27,14 @@ import {
 import type { FuaranTelemetrySink, RenderFailureSource } from '@fuaran-ui/telemetry';
 
 import {
+  type BindingSources,
   isNodeVisible,
   readState,
   renderText,
+  type Resolution,
   resolve,
   selectSwitchCase,
+  tryResolveFieldValue,
   tryResolveScalarText,
 } from '../bindings.js';
 import { collectFragments, createRenderBudget, tryEnterExpandedNode } from '../context.js';
@@ -54,6 +58,17 @@ import { renderFragmentRef } from './Fragment.js';
 import { renderInput } from './Input.js';
 import { renderLayout } from './Layout.js';
 import { renderVis } from './Visualisation.js';
+
+/** `resolve` for a slot that shows a figure or a list of its own: the rows of a calculation are
+ * neither, so they are an error there, as in the reference host (Phase 3306). */
+export const resolveHeld = <T,>(sources: BindingSources, binding: Binding<T>): Resolution<T> => {
+  const resolution = resolve(sources, binding);
+  return resolution.kind === 'Resolved' &&
+    typeof resolution.value === 'object' &&
+    tryResolveFieldValue((held) => held as T, sources, binding) === undefined
+    ? { kind: 'Errored', message: 'the binding holds the rows of a calculation' }
+    : resolution;
+};
 
 /** Project a NodeKind to "Layout.Stack" / "Display.KPI" / … for failure telemetry. */
 export const nodeKindName = (kind: NodeKind<unknown>): string => {

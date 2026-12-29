@@ -11,7 +11,7 @@ import { useEffect, useRef } from 'react';
 
 import type { LayoutKind, Node, TabHeader } from '@fuaran-ui/schema';
 
-import { renderText, tryResolve } from '../bindings.js';
+import { renderText, tryResolve, tryResolveFieldValue } from '../bindings.js';
 import { boxRoleTagAndClass, gridFact, masonryFact, printBreakClasses } from '../classNames.js';
 import type { RenderContext } from '../context.js';
 import { runAction, writeBackTo } from '../context.js';
@@ -490,7 +490,8 @@ export const renderLayout = <TMsg,>(
     }
 
     case 'Stepper': {
-      const activeIndex = tryResolve(ctx.sources, layout.spec.activeStep) ?? 0;
+      const activeIndex =
+        tryResolveFieldValue((held) => held as number, ctx.sources, layout.spec.activeStep) ?? 0;
       const children = layout.spec.children;
       const activeChild = children[activeIndex];
       // A step-header click fires `onSelect(i)` when a handler is present;
@@ -580,7 +581,10 @@ const renderTabs = <TMsg,>(
     return undefined;
   })();
 
-  const rawIndex = resolvedFromTag ?? tryResolve(ctx.sources, spec.activeIndex) ?? 0;
+  const rawIndex =
+    resolvedFromTag ??
+    tryResolveFieldValue((held) => held as number, ctx.sources, spec.activeIndex) ??
+    0;
   const activeIndex = Math.min(Math.max(0, rawIndex), Math.max(0, spec.children.length - 1));
   const activeChild = spec.children[activeIndex] ?? spec.children[0];
 

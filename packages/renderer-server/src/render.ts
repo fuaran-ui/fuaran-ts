@@ -231,6 +231,17 @@ import { toHtmlCited } from './markdown.js';
 
 const EM_DASH = '—';
 
+/** `resolve` for a slot that shows a figure or a list of its own: the rows of a calculation are
+ * neither, so they are an error there, as in the reference host (Phase 3306). */
+const resolveHeld = <T>(sources: BindingSources, binding: Binding<T>): Resolution<T> => {
+  const resolution = resolve(sources, binding);
+  return resolution.kind === 'Resolved' &&
+    typeof resolution.value === 'object' &&
+    tryResolveFieldValue((held) => held as T, sources, binding) === undefined
+    ? { kind: 'Errored', message: 'the binding holds the rows of a calculation' }
+    : resolution;
+};
+
 /**
  * The uniform icon hook (mirrors the F# renderers + the React client): every
  * icon-bearing spec renders its icon as ONE empty placement element —
@@ -914,7 +925,8 @@ const renderLayout = (
     }
 
     case 'Stepper': {
-      const activeIndex = tryResolve(ctx.sources, layout.spec.activeStep) ?? 0;
+      const activeIndex =
+        tryResolveFieldValue((held) => held as number, ctx.sources, layout.spec.activeStep) ?? 0;
       const children = layout.spec.children;
       const steps = children
         .map((_, i) =>
@@ -997,7 +1009,10 @@ const renderTabs = (
     return undefined;
   })();
 
-  const rawIndex = resolvedFromTag ?? tryResolve(ctx.sources, spec.activeIndex) ?? 0;
+  const rawIndex =
+    resolvedFromTag ??
+    tryResolveFieldValue((held) => held as number, ctx.sources, spec.activeIndex) ??
+    0;
   const activeIndex = Math.min(Math.max(0, rawIndex), Math.max(0, spec.children.length - 1));
   const activeChild = spec.children[activeIndex] ?? spec.children[0];
 
@@ -1246,7 +1261,7 @@ const renderDisplay = (
       const [href, egressAttrs] = sanitizeUrlForEgress(
         ctx.egressPolicy,
         'hyperlink',
-        tryResolve(ctx.sources, display.spec.href) ?? '',
+        tryResolveFieldValue(decodeFieldText, ctx.sources, display.spec.href) ?? '',
       );
       if (display.spec.protection === 'email' && href.startsWith('mailto:')) {
         // Phase 812 — protected email link. Every character of the sanitised
@@ -1298,7 +1313,7 @@ const renderDisplay = (
       const [src, egressAttrs] = sanitizeUrlForEgress(
         ctx.egressPolicy,
         'media',
-        tryResolve(ctx.sources, display.spec.src) ?? '',
+        tryResolveFieldValue(decodeFieldText, ctx.sources, display.spec.src) ?? '',
       );
       const variantClass =
         display.spec.variant === 'Avatar'
@@ -1333,7 +1348,7 @@ const renderDisplay = (
           const [safe, refusal] = sanitizeUrlForEgress(
             ctx.egressPolicy,
             'media',
-            tryResolve(ctx.sources, entry.src) ?? '',
+            tryResolveFieldValue(decodeFieldText, ctx.sources, entry.src) ?? '',
           );
           return safe === '' || refusal.length > 0 ? [] : [`${safe} ${entry.width}w`];
         });
@@ -1413,7 +1428,7 @@ const renderDisplay = (
       const [src, egressAttrs] = sanitizeUrlForEgress(
         ctx.egressPolicy,
         'media',
-        tryResolve(ctx.sources, display.spec.src) ?? '',
+        tryResolveFieldValue(decodeFieldText, ctx.sources, display.spec.src) ?? '',
       );
       const shared: Attr[] = [
         ['src', src],
@@ -1438,7 +1453,7 @@ const renderDisplay = (
           const [trackSrc, trackRefusal] = sanitizeUrlForEgress(
             ctx.egressPolicy,
             'media',
-            tryResolve(ctx.sources, t.src) ?? '',
+            tryResolveFieldValue(decodeFieldText, ctx.sources, t.src) ?? '',
           );
           if (trackSrc === '' || trackRefusal.length > 0) return '';
           return voidEl('track', [
@@ -1495,7 +1510,7 @@ const renderDisplay = (
         const [safePoster, posterRefusal] = sanitizeUrlForEgress(
           ctx.egressPolicy,
           'media',
-          tryResolve(ctx.sources, posterBinding) ?? '',
+          tryResolveFieldValue(decodeFieldText, ctx.sources, posterBinding) ?? '',
         );
         if (safePoster !== '' && posterRefusal.length === 0)
           posterAttrs.push(['poster', safePoster]);
@@ -1629,7 +1644,9 @@ const renderDisplay = (
       // at the refusal URL, because an iframe at that URL renders that page.
       const [embedSrc, embedEgressAttrs] = sanitizeEmbedSrcForEgress(
         ctx.egressPolicy,
-        display.spec.src !== undefined ? (tryResolve(ctx.sources, display.spec.src) ?? '') : '',
+        display.spec.src !== undefined
+          ? (tryResolveFieldValue(decodeFieldText, ctx.sources, display.spec.src) ?? '')
+          : '',
       );
       const has = (p: EmbedPermission): boolean => display.spec.permissions.includes(p);
       const sandboxTokens: string[] = [];
@@ -1905,7 +1922,7 @@ const renderProgress = (
   style: SemanticStyle,
   spec: Extract<DisplayKind, { kind: 'Progress' }>['spec'],
 ): string => {
-  const resolution = resolve(ctx.sources, spec.fraction);
+  const resolution = resolveHeld(ctx.sources, spec.fraction);
   if (resolution.kind === 'NotResolved' && state.onLoading !== undefined) {
     return renderNode(ctx, state.onLoading);
   }
@@ -2067,11 +2084,16 @@ const renderButton = (
     : textEl('button', attrs, label);
 };
 
+/** The list a slot of options or chosen values holds; empty where it holds no such list, as the
+ * rows of a calculation are not (Phase 3306). */
+const listOf = <T>(ctx: ServerContext, source: Binding<readonly T[]>): readonly T[] =>
+  asArray<T>(tryResolveFieldValue((held) => held as readonly T[], ctx.sources, source));
+
 const renderSelect = (
   ctx: ServerContext,
   spec: Extract<InputKind<unknown>, { kind: 'Select' }>['spec'],
 ): string => {
-  const options = asArray<SelectOption>(tryResolve(ctx.sources, spec.source));
+  const options = listOf(ctx, spec.source);
   const isDisabled =
     spec.disabled !== undefined ? tryResolve(ctx.sources, spec.disabled) === true : false;
   const label = textEl(
@@ -2088,9 +2110,7 @@ const renderSelect = (
   const selectedSingle =
     typeof selectedRaw === 'string' && selectedRaw !== '' ? selectedRaw : undefined;
   const selectedMulti = spec.multiple
-    ? new Set(
-        spec.values !== undefined ? asArray<string>(tryResolve(ctx.sources, spec.values)) : [],
-      )
+    ? new Set(spec.values !== undefined ? listOf(ctx, spec.values) : [])
     : undefined;
   const option = (o: SelectOption): string => {
     const isSelected = spec.multiple ? selectedMulti!.has(o.value) : o.value === selectedSingle;
@@ -2374,7 +2394,7 @@ const renderFormControl = (
       ]);
     }
     case 'Choice': {
-      const opts = asArray<SelectOption>(tryResolve(ctx.sources, k.options));
+      const opts = listOf(ctx, k.options);
       const rawCurrent = tryResolve(ctx.sources, k.value);
       const current = typeof rawCurrent === 'string' && rawCurrent !== '' ? rawCurrent : undefined;
       const placeholderSelected = filterName === undefined && current === undefined;
@@ -2447,7 +2467,7 @@ const renderFormControl = (
     // enforcement is the host's server-side re-check on submit.
     case 'Combobox': {
       const listId = `${field.id}-options`;
-      const opts = asArray<SelectOption>(tryResolve(ctx.sources, k.options));
+      const opts = listOf(ctx, k.options);
       const current = String(tryResolveFieldValue(decodeFieldText, ctx.sources, k.value) ?? '');
       const optionsHtml = opts
         .map((o) => textEl('option', [['value', o.value]], renderText(ctx.sources, o.label)))
@@ -2493,10 +2513,7 @@ const renderFormControl = (
       const current = tokensToCommaSeparated(
         asArray<string>(tryResolveFieldValue(decodeFieldTokens, ctx.sources, k.value) ?? []),
       );
-      const opts =
-        k.suggestions !== undefined
-          ? asArray<SelectOption>(tryResolve(ctx.sources, k.suggestions))
-          : undefined;
+      const opts = k.suggestions !== undefined ? listOf(ctx, k.suggestions) : undefined;
       const input = voidEl('input', [
         ['class', 'fuaran-form-field-control fuaran-tokens-input'],
         ...identAttrs,
@@ -2768,7 +2785,7 @@ const renderSegmentedChoiceCore = (
   containerAttr: string,
   optionAttr?: string,
 ): string => {
-  const opts = asArray<SelectOption>(tryResolve(ctx.sources, options));
+  const opts = listOf(ctx, options);
   const current = tryResolve(ctx.sources, value);
   const optionId = (index: number): string => `${idNamespace}-opt-${index}`;
 
@@ -3573,7 +3590,7 @@ const renderMap = (
   state: StateBehaviour<unknown>,
   spec: Extract<VisKind<unknown>, { kind: 'Map' }>['spec'],
 ): string => {
-  const resolution = resolve(ctx.sources, spec.source);
+  const resolution = resolveHeld(ctx.sources, spec.source);
   if (resolution.kind === 'NotResolved' && state.onLoading !== undefined) {
     return renderNode(ctx, state.onLoading);
   }
