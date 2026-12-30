@@ -29,7 +29,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { wireCorpusRoot } from '../../../dev-scripts/corpus-root.mjs';
 
@@ -57,6 +57,16 @@ describe.skipIf(!existsSync(join(authority, 'manifest.json')))(
   },
 );
 
+const git = (cwd: string, ...args: string[]): string => {
+  const r = spawnSync(
+    'git',
+    ['-c', 'user.name=t', '-c', 'user.email=t@example.test', '-c', 'commit.gpgsign=false', ...args],
+    { cwd, encoding: 'utf8' },
+  );
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr}`);
+  return r.stdout.trim();
+};
+
 // ============================================================================
 //  `--check-distance --remote` (Phase 2238): the snapshot is measured against
 //  the authority's REMOTE `main`, not the clone's HEAD. Three exit classes, kept
@@ -72,24 +82,6 @@ describe.skipIf(!existsSync(join(authority, 'manifest.json')))(
 // ============================================================================
 
 describe('--check-distance --remote measures the authority remote, not the clone', () => {
-  const git = (cwd: string, ...args: string[]): string => {
-    const r = spawnSync(
-      'git',
-      [
-        '-c',
-        'user.name=t',
-        '-c',
-        'user.email=t@example.test',
-        '-c',
-        'commit.gpgsign=false',
-        ...args,
-      ],
-      { cwd, encoding: 'utf8' },
-    );
-    if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr}`);
-    return r.stdout.trim();
-  };
-
   const commit = (repo: string, note: string): string => {
     writeFileSync(join(repo, 'manifest.json'), JSON.stringify({ fixtures: [], note }));
     git(repo, 'add', 'manifest.json');
@@ -232,4 +224,168 @@ describe('--check-distance --remote measures the authority remote, not the clone
       expect(sandboxSnapshot().sentinel).toContain(second);
     },
   );
+});
+
+// ============================================================================
+//  A sync writes only what changed. When every bundled file already equals the
+//  authority's, `snapshot.json` stays as it is, so an authority commit that
+//  touches nothing bundled makes no commit here; a pin that no longer stands
+//  is rewritten all the same, and `--stamp` always records the authority's HEAD.
+//  Every case is a temporary authority repository on disk, never the network.
+// ============================================================================
+
+describe('a sync writes only what changed', () => {
+  let root: string;
+  let authority: string;
+  let corpus: string;
+  let pin: string;
+  let first: string;
+
+  const run = (...args: string[]) => {
+    const result = spawnSync(
+      process.execPath,
+      [join(root, 'repo', 'packages', 'conformance', 'scripts', 'sync-corpus.mjs'), ...args],
+      {
+        encoding: 'utf8',
+        cwd: join(root, 'repo'),
+        env: { ...process.env, FUARAN_WIRE_FIXTURES: authority },
+      },
+    );
+    return { status: result.status, out: `${result.stdout}${result.stderr}` };
+  };
+
+  const commit = (file: string, body: string): string => {
+    writeFileSync(join(authority, file), body);
+    git(authority, 'add', file);
+    git(authority, 'commit', '-q', '-m', file);
+    return git(authority, 'rev-parse', 'HEAD');
+  };
+
+  const recorded = (): unknown => JSON.parse(readFileSync(pin, 'utf8')).authorityCommit;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'corpus-resync-'));
+    authority = join(root, 'authority');
+    corpus = join(root, 'repo', 'packages', 'conformance', 'corpus');
+    pin = join(corpus, 'snapshot.json');
+    mkdirSync(join(authority, 'nodes'), { recursive: true });
+    git(authority, 'init', '-q', '--initial-branch=main');
+    writeFileSync(
+      join(authority, 'manifest.json'),
+      JSON.stringify({ fixtures: [{ id: 'a', file: 'nodes/a.json' }] }),
+    );
+    git(authority, 'add', 'manifest.json');
+    first = commit('nodes/a.json', '{}\n');
+
+    mkdirSync(join(root, 'repo', 'dev-scripts'), { recursive: true });
+    mkdirSync(join(root, 'repo', 'packages', 'conformance', 'scripts'), { recursive: true });
+    copyFileSync(
+      join(packageRoot, '..', '..', 'dev-scripts', 'corpus-root.mjs'),
+      join(root, 'repo', 'dev-scripts', 'corpus-root.mjs'),
+    );
+    copyFileSync(
+      script,
+      join(root, 'repo', 'packages', 'conformance', 'scripts', 'sync-corpus.mjs'),
+    );
+    const synced = run();
+    if (synced.status !== 0) throw new Error(synced.out);
+  });
+
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  it('leaves snapshot.json byte-identical when no bundled file changed', () => {
+    const before = readFileSync(pin);
+    expect(recorded()).toBe(first);
+    commit('WIRE_FORMAT.md', 'prose\n');
+
+    const { status, out } = run();
+
+    expect(status, out).toBe(0);
+    expect(readFileSync(pin).equals(before)).toBe(true);
+    expect(out).toContain('--stamp');
+  });
+
+  it('moves the files and the pin when a bundled file changed', () => {
+    const head = commit('nodes/a.json', '{"moved":true}\n');
+    expect(run().status).toBe(0);
+    expect(readFileSync(join(corpus, 'nodes', 'a.json'), 'utf8')).toBe('{"moved":true}\n');
+    expect(recorded()).toBe(head);
+  });
+
+  it('removes a family the authority does not hold, and moves the pin', () => {
+    const head = commit('WIRE_FORMAT.md', 'prose\n');
+    mkdirSync(join(corpus, 'retired'));
+    writeFileSync(join(corpus, 'retired', 'x.json'), '{}\n');
+    expect(run().status).toBe(0);
+    expect(existsSync(join(corpus, 'retired'))).toBe(false);
+    expect(recorded()).toBe(head);
+  });
+
+  it('--stamp moves the pin with the files unchanged', () => {
+    const head = commit('WIRE_FORMAT.md', 'prose\n');
+    const { status, out } = run('--stamp');
+    expect(status, out).toBe(0);
+    expect(recorded()).toBe(head);
+    expect(run('--check-distance').status).toBe(0);
+  });
+
+  it('--stamp refuses an authority with no commit to record, writing nothing', () => {
+    const before = readFileSync(pin);
+    rmSync(join(authority, '.git'), { recursive: true, force: true });
+    const { status, out } = run('--stamp');
+    expect(status, out).toBe(1);
+    expect(out).toContain('no commit');
+    expect(readFileSync(pin).equals(before)).toBe(true);
+  });
+
+  it.each([['--check'], ['--check-distance'], ['--declare']])(
+    'refuses --stamp together with %s',
+    (mode) => {
+      const before = readFileSync(pin);
+      commit('WIRE_FORMAT.md', 'prose\n');
+      const { status, out } = run('--stamp', mode);
+      expect(status, out).toBe(1);
+      expect(out).toContain('--stamp');
+      expect(out).not.toContain('Unknown argument');
+      expect(readFileSync(pin).equals(before)).toBe(true);
+    },
+  );
+
+  it.each<[string, string | null]>([
+    ['missing', null],
+    ['empty', ''],
+    ['malformed', 'not json\n'],
+    ['null', '{ "authorityCommit": null, "kind": "corpusSnapshot" }\n'],
+    ['unresolvable', `{ "authorityCommit": "${'0'.repeat(40)}", "kind": "corpusSnapshot" }\n`],
+  ])('rewrites a pin that is %s, with the files unchanged', (_, text) => {
+    if (text === null) rmSync(pin);
+    else writeFileSync(pin, text);
+    expect(run().status).toBe(0);
+    expect(JSON.parse(readFileSync(pin, 'utf8'))).toEqual({
+      authorityCommit: first,
+      kind: 'corpusSnapshot',
+    });
+  });
+
+  it('rewrites a pin of another kind, with the files unchanged', () => {
+    writeFileSync(pin, `{ "authorityCommit": "${first}", "kind": "other" }\n`);
+    expect(run().status).toBe(0);
+    expect(JSON.parse(readFileSync(pin, 'utf8')).kind).toBe('corpusSnapshot');
+  });
+
+  it('rewrites a pin whose commit the authority no longer descends from', () => {
+    git(authority, 'commit', '-q', '--amend', '-m', 'rewritten');
+    const head = git(authority, 'rev-parse', 'HEAD');
+    expect(head).not.toBe(first);
+    expect(run().status).toBe(0);
+    expect(recorded()).toBe(head);
+  });
+
+  it('the release check still exits 2 on a pin that is behind with equal files', () => {
+    commit('WIRE_FORMAT.md', 'prose\n');
+    expect(run('--check').status).toBe(0);
+    const { status, out } = run('--check-distance');
+    expect(status, out).toBe(2);
+    expect(out).toContain('--stamp');
+  });
 });
