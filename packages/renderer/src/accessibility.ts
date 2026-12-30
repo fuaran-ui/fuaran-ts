@@ -117,6 +117,11 @@ export const forwardsToSemanticElement = (kind: NodeKind<unknown>): boolean => {
       return kind.display.kind === 'Link' || kind.display.kind === 'Image';
     case 'Input':
       return kind.input.kind === 'Button';
+    case 'Layout':
+      // Phase 2877 — a blocking Modal's `.fuaran-modal-dialog` IS the single
+      // semantic dialog element; forwarding avoids a nested dialog on the outer
+      // `.fuaran-node` wrapper. Popovers stay unchanged.
+      return kind.layout.kind === 'Modal' && kind.layout.spec.modality !== 'Popover';
     default:
       return false;
   }

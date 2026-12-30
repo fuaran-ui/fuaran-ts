@@ -101,4 +101,82 @@ describe('Phase 951 — the a11y projection targets the semantic element (server
     expect(wrapperTag(markup)).not.toContain('aria-label');
     expect(openTag(markup, 'span')).toContain('aria-label="Home"');
   });
+
+  // Phase 2877 — blocking Modal forwards a11y onto `.fuaran-modal-dialog` and
+  // names it via heading when no explicit label is given; Popover is unchanged.
+  it('Phase 2877 — open modal exposes a single named dialog on .fuaran-modal-dialog', () => {
+    const markup = renderToHtml(
+      fuaran.modal({
+        id: 'confirm-modal',
+        heading: 'Confirm',
+        open: { kind: 'Static', value: true },
+        children: [fuaran.markdown('confirm-body', 'Updated hourly.')],
+      }),
+    );
+
+    expect(wrapperTag(markup)).not.toContain('role=');
+    expect(wrapperTag(markup)).not.toContain('aria-modal');
+    expect(markup.match(/role="dialog"/g)?.length).toBe(1);
+    expect(markup.match(/aria-modal="true"/g)?.length).toBe(1);
+    expect(markup).toContain(
+      '<div class="fuaran-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-heading">',
+    );
+    expect(markup).toContain(
+      '<h2 id="confirm-modal-heading" class="fuaran-modal-heading">Confirm</h2>',
+    );
+  });
+
+  it('Phase 2877 — confirm modal with node-level Accessibility avoids nested dialogs', () => {
+    const markup = renderToHtml(
+      node.withExtraAttribute(
+        'data-test-hook',
+        'confirm',
+        node.withExtraAttribute(
+          'aria-describedby',
+          'confirm-desc',
+          node.withAccessibility(
+            { role: 'dialog', label: { kind: 'Static', value: 'Confirm deletion' } },
+            fuaran.modal({
+              id: 'del-modal',
+              heading: 'Confirm',
+              open: { kind: 'Static', value: true },
+              children: [fuaran.markdown('del-body', 'This cannot be undone.')],
+            }),
+          ),
+        ),
+      ),
+    );
+
+    const wrapper = wrapperTag(markup);
+    expect(wrapper).toContain('data-fuaran-node-id="del-modal"');
+    expect(wrapper).toContain('data-test-hook="confirm"');
+    expect(wrapper).not.toContain('role=');
+    expect(wrapper).not.toContain('aria-label');
+    expect(wrapper).not.toContain('aria-describedby');
+    expect(wrapper).not.toContain('aria-modal');
+
+    expect(markup.match(/role="dialog"/g)?.length).toBe(1);
+    expect(markup.match(/aria-modal="true"/g)?.length).toBe(1);
+    expect(markup).toContain(
+      '<div class="fuaran-modal-dialog" role="dialog" aria-modal="true" aria-label="Confirm deletion" aria-describedby="confirm-desc">',
+    );
+    expect(markup).toContain('<h2 class="fuaran-modal-heading">Confirm</h2>');
+  });
+
+  it('Phase 2877 — Popover is unchanged', () => {
+    const markup = renderToHtml(
+      fuaran.modal({
+        id: 'pop-1',
+        heading: 'Details',
+        modality: 'Popover',
+        anchor: 'trigger-1',
+        open: { kind: 'Static', value: true },
+        children: [fuaran.markdown('pop-body', 'Body')],
+      }),
+    );
+
+    expect(markup).toContain('<div class="fuaran-popover-surface" role="dialog">');
+    expect(markup).not.toContain('aria-modal');
+    expect(markup).toContain('<h2 class="fuaran-popover-heading">Details</h2>');
+  });
 });

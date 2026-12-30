@@ -128,4 +128,100 @@ describe('Phase 951 — the a11y projection targets the semantic element', () =>
       [],
     );
   });
+
+  // Phase 2877 — an open blocking modal exposes exactly one named dialog element
+  // (`.fuaran-modal-dialog`); wrapper and overlay are plain containers; Popover
+  // is unchanged.
+  it('Phase 2877 — open modal with heading exposes one named dialog and passes axe', async () => {
+    const modalNode = fuaran.modal({
+      id: 'confirm-modal',
+      heading: 'Confirm',
+      open: { kind: 'Static', value: true },
+      children: [fuaran.markdown('confirm-body', 'Updated hourly.')],
+    });
+    const markup = html(modalNode);
+    document.body.innerHTML = `<main>${markup}</main>`;
+
+    const dialogs = document.body.querySelectorAll('[role="dialog"]');
+    expect(dialogs.length).toBe(1);
+    const dialog = dialogs[0]!;
+    expect(dialog.className).toBe('fuaran-modal-dialog');
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(dialog.getAttribute('aria-labelledby')).toBe('confirm-modal-heading');
+    expect(document.getElementById('confirm-modal-heading')?.textContent).toBe('Confirm');
+
+    const wrapper = wrapperTag(markup);
+    expect(wrapper).not.toContain('role=');
+    expect(wrapper).not.toContain('aria-modal');
+
+    const results = await axe.run(document.body, {
+      rules: { 'color-contrast': { enabled: false } },
+    });
+    expect(results.violations).toEqual([]);
+  });
+
+  it('Phase 2877 — confirm modal with node-level Accessibility forwards onto .fuaran-modal-dialog without nesting dialogs', async () => {
+    const confirmModal = node.withExtraAttribute(
+      'data-test-hook',
+      'confirm',
+      node.withExtraAttribute(
+        'aria-describedby',
+        'confirm-desc',
+        node.withAccessibility(
+          { role: 'dialog', label: { kind: 'Static', value: 'Confirm deletion' } },
+          fuaran.modal({
+            id: 'del-modal',
+            heading: 'Confirm',
+            open: { kind: 'Static', value: true },
+            children: [fuaran.markdown('del-body', 'This cannot be undone.')],
+          }),
+        ),
+      ),
+    );
+    const markup = html(confirmModal);
+    document.body.innerHTML = `<main>${markup}<p id="confirm-desc">Irreversible action</p></main>`;
+
+    const dialogs = document.body.querySelectorAll('[role="dialog"]');
+    expect(dialogs.length).toBe(1);
+    const dialog = dialogs[0]!;
+    expect(dialog.className).toBe('fuaran-modal-dialog');
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(dialog.getAttribute('aria-label')).toBe('Confirm deletion');
+    expect(dialog.getAttribute('aria-describedby')).toBe('confirm-desc');
+    expect(dialog.getAttribute('aria-labelledby')).toBeNull();
+
+    const wrapper = wrapperTag(markup);
+    expect(wrapper).toContain('data-fuaran-node-id="del-modal"');
+    expect(wrapper).toContain('data-test-hook="confirm"');
+    expect(wrapper).not.toContain('role=');
+    expect(wrapper).not.toContain('aria-label');
+    expect(wrapper).not.toContain('aria-describedby');
+    expect(wrapper).not.toContain('aria-modal');
+
+    const results = await axe.run(document.body, {
+      rules: { 'color-contrast': { enabled: false } },
+    });
+    expect(results.violations).toEqual([]);
+  });
+
+  it('Phase 2877 — Popover is unchanged (wrapper keeps a11y, surface has role=dialog without aria-modal)', () => {
+    const popoverNode = node.withExtraAttribute(
+      'data-pop',
+      '1',
+      fuaran.modal({
+        id: 'pop-1',
+        heading: 'Details',
+        modality: 'Popover',
+        anchor: 'trigger-1',
+        open: { kind: 'Static', value: true },
+        children: [fuaran.markdown('pop-body', 'Body')],
+      }),
+    );
+    const markup = html(popoverNode);
+    const wrapper = wrapperTag(markup);
+    expect(wrapper).toContain('data-pop="1"');
+    expect(markup).toContain('<div class="fuaran-popover-surface" role="dialog">');
+    expect(markup).not.toContain('aria-modal');
+    expect(markup).toContain('<h2 class="fuaran-popover-heading">Details</h2>');
+  });
 });

@@ -524,7 +524,7 @@ const renderKind = (
   const kind = node.kind;
   switch (kind.kind) {
     case 'Layout':
-      return renderLayout(ctx, node.id, kind.layout);
+      return renderLayout(ctx, node.id, kind.layout, semanticAttrs);
     case 'Display':
       return renderDisplay(
         ctx,
@@ -600,6 +600,7 @@ const renderLayout = (
   ctx: ServerContext,
   parentNodeId: string,
   layout: LayoutKind<unknown>,
+  semanticAttrs: readonly Attr[] = [],
 ): string => {
   switch (layout.kind) {
     // Phase 390 + Phase 3159 (D78) — orthogonal landmark container. Every
@@ -840,10 +841,18 @@ const renderLayout = (
         headingClass: string,
         dismissClass: string,
         bodyClass: string,
+        headingId?: string,
       ): string => {
+        const headingAttrs: Attr[] =
+          headingId !== undefined
+            ? [
+                ['id', headingId],
+                ['class', headingClass],
+              ]
+            : [['class', headingClass]];
         const heading =
           layout.spec.heading !== undefined
-            ? textEl('h2', [['class', headingClass]], renderText(ctx.sources, layout.spec.heading))
+            ? textEl('h2', headingAttrs, renderText(ctx.sources, layout.spec.heading))
             : '';
         const dismiss = layout.spec.dismissable
           ? textEl(
@@ -881,14 +890,40 @@ const renderLayout = (
           popoverAttrs.push(['data-fuaran-popover-anchor', layout.spec.anchor]);
         return el('div', popoverAttrs, surface);
       }
+      // Phase 2877 — `.fuaran-modal-dialog` is the single semantic dialog
+      // element carrying role, `aria-modal`, accessible name, and forwarded
+      // `semanticAttrs`; `.fuaran-node` and `.fuaran-modal-overlay` stay plain
+      // containers.
+      const rolePair = semanticAttrs.find(([k]) => k === 'role');
+      const ariaModalPair = semanticAttrs.find(([k]) => k === 'aria-modal');
+      const roleValue = typeof rolePair?.[1] === 'string' ? rolePair[1] : 'dialog';
+      const ariaModalValue = typeof ariaModalPair?.[1] === 'string' ? ariaModalPair[1] : 'true';
+      const remainingSemanticAttrs = semanticAttrs.filter(
+        ([k]) => k !== 'role' && k !== 'aria-modal',
+      );
+      const hasExplicitName = remainingSemanticAttrs.some(
+        ([k]) => k === 'aria-label' || k === 'aria-labelledby',
+      );
+      const headingId =
+        layout.spec.heading !== undefined && !hasExplicitName
+          ? `${parentNodeId}-heading`
+          : undefined;
+      const dialogAttrs: Attr[] = [
+        ['class', 'fuaran-modal-dialog'],
+        ['role', roleValue],
+        ['aria-modal', ariaModalValue],
+      ];
+      if (headingId !== undefined) dialogAttrs.push(['aria-labelledby', headingId]);
+      dialogAttrs.push(...remainingSemanticAttrs);
       const dialog = el(
         'div',
-        [
-          ['class', 'fuaran-modal-dialog'],
-          ['role', 'dialog'],
-          ['aria-modal', 'true'],
-        ],
-        surfaceChildren('fuaran-modal-heading', 'fuaran-modal-dismiss', 'fuaran-modal-body'),
+        dialogAttrs,
+        surfaceChildren(
+          'fuaran-modal-heading',
+          'fuaran-modal-dismiss',
+          'fuaran-modal-body',
+          headingId,
+        ),
       );
       const overlayAttrs: Attr[] = [['class', 'fuaran-modal-overlay']];
       if (!isOpen) overlayAttrs.push(['hidden', true]);

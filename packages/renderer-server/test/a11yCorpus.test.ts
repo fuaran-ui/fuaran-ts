@@ -171,4 +171,55 @@ describe('Phase 956 — the a11y corpus family projects onto the right element',
     expect(CASES.length).toBeGreaterThan(0);
     expect(CASES.map((c) => c.fixture)).toContain('a11y-wrapper-transform-label');
   });
+
+  // Phase 2877 — cross-host corpus parity on `nodes/modal-1.json` (opened):
+  // exactly one `role="dialog"` and one `aria-modal="true"` on `.fuaran-modal-dialog`,
+  // named via `aria-labelledby="modal-1-heading"` (or forwarded node-level `Accessibility`).
+  it('Phase 2877 — corpus modal-1 (opened) exposes one named dialog on .fuaran-modal-dialog', () => {
+    const decoded = decodeNode(readFileSync(join(nodesDir, 'modal-1.json'), 'utf8'));
+    if (!decoded.ok) throw new Error(`modal-1 failed to decode: ${JSON.stringify(decoded.error)}`);
+    const base = decoded.value;
+    if (base.kind.kind !== 'Layout' || base.kind.layout.kind !== 'Modal') {
+      throw new Error('modal-1 must decode to a Layout/Modal node');
+    }
+    const opened = {
+      ...base,
+      kind: {
+        kind: 'Layout' as const,
+        layout: {
+          kind: 'Modal' as const,
+          spec: { ...base.kind.layout.spec, open: { kind: 'Static' as const, value: true } },
+        },
+      },
+    };
+
+    const markup = renderToHtml(opened);
+    const wrapper = wrapperTag(markup, opened.id);
+    expect(wrapper).not.toContain('role=');
+    expect(wrapper).not.toContain('aria-modal');
+    expect(markup.match(/role="dialog"/g)?.length).toBe(1);
+    expect(markup.match(/aria-modal="true"/g)?.length).toBe(1);
+    expect(markup).toContain(
+      '<div class="fuaran-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modal-1-heading">',
+    );
+    expect(markup).toContain('<h2 id="modal-1-heading" class="fuaran-modal-heading">Confirm</h2>');
+
+    const withDialogA11y = {
+      ...opened,
+      accessibility: {
+        role: 'dialog' as const,
+        label: { kind: 'Static' as const, value: 'Confirm action' },
+      },
+    };
+    const a11yMarkup = renderToHtml(withDialogA11y);
+    const a11yWrapper = wrapperTag(a11yMarkup, withDialogA11y.id);
+    expect(a11yWrapper).not.toContain('role=');
+    expect(a11yWrapper).not.toContain('aria-label');
+    expect(a11yWrapper).not.toContain('aria-modal');
+    expect(a11yMarkup.match(/role="dialog"/g)?.length).toBe(1);
+    expect(a11yMarkup.match(/aria-modal="true"/g)?.length).toBe(1);
+    expect(a11yMarkup).toContain(
+      '<div class="fuaran-modal-dialog" role="dialog" aria-modal="true" aria-label="Confirm action">',
+    );
+  });
 });

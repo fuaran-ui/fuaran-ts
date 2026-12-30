@@ -206,6 +206,7 @@ export const renderLayout = <TMsg,>(
   ctx: RenderContext<TMsg>,
   parentNodeId: string,
   layout: LayoutKind<TMsg>,
+  semanticAttrs: Record<string, string> = {},
 ): ReactElement => {
   switch (layout.kind) {
     // Phase 390 + Phase 3159 (D78) — orthogonal landmark container. Every
@@ -406,10 +407,13 @@ export const renderLayout = <TMsg,>(
         headingClass: string,
         dismissClass: string,
         bodyClass: string,
+        headingId?: string,
       ): ReactElement => (
         <>
           {layout.spec.heading !== undefined && (
-            <h2 className={headingClass}>{renderText(ctx.sources, layout.spec.heading)}</h2>
+            <h2 {...(headingId !== undefined ? { id: headingId } : {})} className={headingClass}>
+              {renderText(ctx.sources, layout.spec.heading)}
+            </h2>
           )}
           {layout.spec.dismissable && (
             <button
@@ -450,6 +454,29 @@ export const renderLayout = <TMsg,>(
           </PopoverSurface>
         );
       }
+      // Phase 2877 — `.fuaran-modal-dialog` is the single semantic dialog
+      // element carrying role, `aria-modal`, accessible name, and forwarded
+      // `semanticAttrs`; `.fuaran-node` and `.fuaran-modal-overlay` stay plain
+      // containers.
+      const {
+        role: forwardedRole,
+        'aria-modal': forwardedAriaModal,
+        ...remainingSemanticAttrs
+      } = semanticAttrs;
+      const roleValue = forwardedRole ?? 'dialog';
+      const ariaModalValue = forwardedAriaModal ?? 'true';
+      const hasExplicitName =
+        'aria-label' in remainingSemanticAttrs || 'aria-labelledby' in remainingSemanticAttrs;
+      const headingId =
+        layout.spec.heading !== undefined && !hasExplicitName
+          ? `${parentNodeId}-heading`
+          : undefined;
+      const dialogProps: Record<string, string> = {
+        role: roleValue,
+        'aria-modal': ariaModalValue,
+        ...(headingId !== undefined ? { 'aria-labelledby': headingId } : {}),
+        ...remainingSemanticAttrs,
+      };
       return (
         <div
           className="fuaran-modal-overlay"
@@ -460,8 +487,13 @@ export const renderLayout = <TMsg,>(
             if (layout.spec.dismissable && e.target === e.currentTarget) dismiss();
           }}
         >
-          <div className="fuaran-modal-dialog" role="dialog" aria-modal="true">
-            {surfaceChildren('fuaran-modal-heading', 'fuaran-modal-dismiss', 'fuaran-modal-body')}
+          <div className="fuaran-modal-dialog" {...dialogProps}>
+            {surfaceChildren(
+              'fuaran-modal-heading',
+              'fuaran-modal-dismiss',
+              'fuaran-modal-body',
+              headingId,
+            )}
           </div>
         </div>
       );

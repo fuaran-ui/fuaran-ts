@@ -115,7 +115,7 @@ export const renderKind = <TMsg,>(
 ): ReactNode => {
   switch (kind.kind) {
     case 'Layout':
-      return renderLayout(ctx, parentNodeId, kind.layout);
+      return renderLayout(ctx, parentNodeId, kind.layout, semanticAttrs);
     case 'Display':
       return renderDisplay(ctx, parentNodeId, state, kind.display, semanticAttrs, style);
     case 'Input':
