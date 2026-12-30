@@ -83,11 +83,13 @@ import {
   isCommittableEntry,
 } from '../gridEditRecord.js';
 import {
+  checkboxAccessibleName,
   declaredPageCount,
   editRowsInSourceOrder,
   effectiveSortDescriptor,
   gridHostWindows,
   gridPage,
+  gridRowLabels,
   gridWindow,
   presentWindow,
   projectRowFieldString,
@@ -549,6 +551,11 @@ const renderGrid = <TMsg,>(
   // slice; an unwindowed one carries no attribute, so its markup is unchanged.
   // `before` / `after` are the viewport's spacer rows (see GridWindowViewport).
   const rowCount = windowRowCount(presented);
+  // Phase 2860 — per-row identifying labels for `Checkbox` cell accessible names.
+  const hasCheckboxCol = spec.columns.some((c) => c.kind.kind === 'Checkbox');
+  const rowLabels = hasCheckboxCol
+    ? gridRowLabels(ctx.sources, spec.columns, rowKeyOf, rowOffset, pageRows)
+    : undefined;
   const gridTable = (before?: ReactNode, after?: ReactNode): ReactElement => (
     <table
       className={`fuaran-grid${gridPrintBreakClasses(spec.keepRowsTogether, spec.repeatHeader)}`}
@@ -588,7 +595,14 @@ const renderGrid = <TMsg,>(
               {reorderCell(ri)}
               {spec.columns.map((col, ci) => (
                 <td key={ci} className="fuaran-grid-cell">
-                  {renderGridCell(ctx, cellCommit(ri, col), col, row)}
+                  {renderGridCell(
+                    ctx,
+                    cellCommit(ri, col),
+                    col,
+                    ci,
+                    rowLabels?.[ri] ?? `Row ${rowOffset + ri + 1}`,
+                    row,
+                  )}
                 </td>
               ))}
             </tr>
@@ -917,6 +931,8 @@ const renderGridCell = <TMsg,>(
   ctx: RenderContext<TMsg>,
   commit: ((v: CellValue) => void) | undefined,
   col: ColumnErased<TMsg>,
+  colIndex: number,
+  rowLabel: string,
   row: unknown,
 ): ReactNode => {
   // Phase 425 — the closure wins; else the declarative `field` projects the row property; else empty.
@@ -1009,6 +1025,7 @@ const renderGridCell = <TMsg,>(
       return (
         <input
           type="checkbox"
+          aria-label={checkboxAccessibleName(col, colIndex, rowLabel)}
           checked={kind.get(row)}
           onChange={(e) => runAction(ctx, onToggle(row, e.target.checked))}
         />

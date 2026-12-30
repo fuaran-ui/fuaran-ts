@@ -31,7 +31,14 @@ import type {
   Transform,
 } from '@fuaran-ui/schema';
 
-import { type BindingSources, dataFieldOf, readState, resolveScalarFloat } from './bindings.js';
+import {
+  type BindingSources,
+  dataFieldOf,
+  readState,
+  renderCellValue,
+  renderText,
+  resolveScalarFloat,
+} from './bindings.js';
 import { projectRowFieldString, projectRowFieldValue } from './rowCells.js';
 
 // ─── Unwired-action detection (UX hint only) ─────────────────────────────────
@@ -550,6 +557,110 @@ export const tonedPillOf = (
 ): readonly [string, ToneVariant] => {
   const label = projectRowFieldString(row, field);
   return [label, map[label] ?? defaultTone];
+};
+
+// ─── DataGrid checkbox accessible names (Phase 2860) ─────────────────────────
+//
+// Parity-locked with F# `ElementPlan.VisPlan.gridRowLabels` and
+// `ElementPlan.VisPlan.checkboxAccessibleName`: every checkbox cell in the
+// first-party table gets a deterministic accessible name derived from its
+// resolved column header and its row's identifying cell (falling back to a
+// usable row key, then 1-based row ordinal, with row-ordinal disambiguation
+// when two rendered rows share the same base identifier).
+
+const identifyingCellText = <TMsg>(
+  sources: BindingSources,
+  columns: readonly ColumnErased<TMsg>[],
+  row: unknown,
+): string | undefined => {
+  const locale = sources.locale ?? '';
+  for (const col of columns) {
+    const kind = col.kind;
+    switch (kind.kind) {
+      case 'Text':
+      case 'Numeric':
+      case 'Date':
+      case 'Editable': {
+        const value: CellValue =
+          col.value !== undefined
+            ? col.value(row)
+            : col.field !== undefined
+              ? projectRowFieldValue(row, col.field)
+              : { kind: 'Empty' };
+        const formatted = renderCellValue(col.format, value, locale).trim();
+        if (formatted !== '') return formatted;
+        break;
+      }
+      case 'Link': {
+        const text = renderText(sources, kind.label(row)).trim();
+        if (text !== '') return text;
+        break;
+      }
+      case 'Pill': {
+        const text = renderText(sources, kind.label(row)).trim();
+        if (text !== '') return text;
+        break;
+      }
+      case 'TonedPill': {
+        const [label] = tonedPillOf(row, kind.field, kind.map, kind.defaultTone);
+        const text = label.trim();
+        if (text !== '') return text;
+        break;
+      }
+      case 'Checkbox':
+      case 'Button':
+      case 'ButtonGroup':
+      case 'Progress':
+      case 'Custom':
+        break;
+    }
+  }
+  return undefined;
+};
+
+/**
+ * Compute a unique, non-empty identifying label for each rendered row of a
+ * `DataGrid` (for checkbox cell accessible names). Only called when the grid
+ * declares at least one `Checkbox` column.
+ */
+export const gridRowLabels = <TMsg>(
+  sources: BindingSources,
+  columns: readonly ColumnErased<TMsg>[],
+  rowKeyOf: ((row: unknown) => string) | undefined,
+  rowOffset: number,
+  rows: readonly unknown[],
+): readonly string[] => {
+  const baseLabels = rows.map((row, i) => {
+    const fromCell = identifyingCellText(sources, columns, row);
+    if (fromCell !== undefined) return fromCell;
+    if (rowKeyOf !== undefined) {
+      const key = rowKeyOf(row).trim();
+      if (key !== '' && key !== '<closure>') return key;
+    }
+    return `Row ${rowOffset + i + 1}`;
+  });
+  const counts = new Map<string, number>();
+  for (const label of baseLabels) {
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  return baseLabels.map((label, i) =>
+    (counts.get(label) ?? 0) > 1 ? `${label} (Row ${rowOffset + i + 1})` : label,
+  );
+};
+
+/**
+ * Deterministic accessible name for a `DataGrid` `Checkbox` cell: the resolved
+ * column header (or `Column <1-based>` when empty) plus the row's identifying
+ * label.
+ */
+export const checkboxAccessibleName = <TMsg>(
+  col: ColumnErased<TMsg>,
+  colIndex: number,
+  rowLabel: string,
+): string => {
+  const trimmed = col.label.trim();
+  const colName = trimmed !== '' ? trimmed : `Column ${colIndex + 1}`;
+  return `${colName}, ${rowLabel}`;
 };
 
 // ─── Deterministic correlation id (Phase 2919 / 2929) ────────────────────────

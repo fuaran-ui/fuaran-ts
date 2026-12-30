@@ -138,6 +138,7 @@ import {
   chartLowerSpecOf,
   chartTableHostInnerHtml,
   chartTableOfReading,
+  checkboxAccessibleName,
   codeHighlight,
   // Phase 2046 / Phase 2045 — fragment collection, namespacing, and grid sort /
   // page / window / pill helpers live on the React-free `./treeModel` subpath
@@ -156,6 +157,7 @@ import {
   effectiveSortDescriptor,
   gridHostWindows,
   gridPage,
+  gridRowLabels,
   gridWindow,
   mathMl,
   namespaceNode,
@@ -3088,12 +3090,14 @@ const renderGridBody = (
     asArray<unknown>(resolution.value),
   );
   const paging = gridPage(ctx.sources, spec, sorted.length);
+  const hostWindows = gridHostWindows(spec);
+  const pageSliced = paging !== undefined && !paging.hostPages && !hostWindows;
   const pageRows =
-    paging !== undefined && !paging.hostPages && !gridHostWindows(spec)
-      ? sliceRowsToPage(paging.size, paging.page, sorted)
-      : sorted;
+    paging !== undefined && pageSliced ? sliceRowsToPage(paging.size, paging.page, sorted) : sorted;
+  const pageOffset = paging !== undefined && pageSliced ? (paging.page - 1) * paging.size : 0;
   const pageWindow = gridWindow(ctx.sources, spec, pageRows);
   const inWindow = pageWindow !== undefined ? pageWindow.rows : pageRows;
+  const rowOffset = pageOffset + (pageWindow !== undefined && !hostWindows ? pageWindow.offset : 0);
   // The limit: the first rows, and — where no window already states the range
   // — a window over them that states the total.
   const shownCount = inWindow.length;
@@ -3150,10 +3154,16 @@ const renderGridBody = (
       col.label,
     );
   };
+  // Phase 2860 — per-row identifying labels for `Checkbox` cell accessible names.
+  const hasCheckboxCol = spec.columns.some((c) => c.kind.kind === 'Checkbox');
+  const rowLabels = hasCheckboxCol
+    ? gridRowLabels(ctx.sources, spec.columns, rowKeyOf, rowOffset, presented)
+    : undefined;
   const bodyRow = (row: unknown, rowIndex: number): string => {
     const selected =
       selectedKey !== undefined && rowKeyOf !== undefined && rowKeyOf(row) === selectedKey;
     const ariaRowIndex = windowRowIndex(window, rowIndex);
+    const rowLabel = rowLabels?.[rowIndex] ?? `Row ${rowOffset + rowIndex + 1}`;
     // Phase 1701 — the row-action marker (WIRE_FORMAT.md 3.6.24), appended after
     // the selection class.
     return el(
@@ -3171,7 +3181,14 @@ const renderGridBody = (
           el(
             'td',
             [['class', 'fuaran-grid-cell']],
-            renderGridCell(ctx, `${nodeId}-r${rowIndex}-c${colIndex}`, col, row),
+            renderGridCell(
+              ctx,
+              `${nodeId}-r${rowIndex}-c${colIndex}`,
+              col,
+              colIndex,
+              rowLabel,
+              row,
+            ),
           ),
         )
         .join(''),
@@ -3247,6 +3264,8 @@ const renderGridCell = (
   ctx: ServerContext,
   cellId: string,
   col: ColumnErased<unknown>,
+  colIndex: number,
+  rowLabel: string,
   row: unknown,
 ): string => {
   // Phase 425 — the closure wins; else the declarative `field` projects the
@@ -3269,6 +3288,7 @@ const renderGridCell = (
     case 'Checkbox':
       return voidEl('input', [
         ['type', 'checkbox'],
+        ['aria-label', checkboxAccessibleName(col, colIndex, rowLabel)],
         ['checked', kind.get(row) === true ? 'checked' : undefined],
       ]);
     case 'Button':
