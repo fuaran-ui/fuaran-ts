@@ -9,7 +9,10 @@
 //  non-certification material are intentionally NOT copied (they are the
 //  in-house cross-host gate, not part of the published kit).
 //
-//    node scripts/sync-corpus.mjs                   # write the snapshot (after a regen)
+//    node scripts/sync-corpus.mjs                   # write the snapshot (after a regen);
+//                                                   #   nothing, when no bundled file changed
+//    node scripts/sync-corpus.mjs --stamp           # the same, and always record the
+//                                                   #   authority's HEAD (before a release)
 //    node scripts/sync-corpus.mjs --check           # report byte drift, write nothing
 //    node scripts/sync-corpus.mjs --check-distance  # report how far behind the authority
 //    node scripts/sync-corpus.mjs --check-distance --remote
@@ -36,10 +39,24 @@
 //
 //  ---- the provenance sentinel -------------------------------------------
 //
-//  Every sync writes corpus/snapshot.json recording the authority commit the
-//  snapshot was taken from:
+//  corpus/snapshot.json records the authority commit the snapshot was taken
+//  from:
 //
 //    {"authorityCommit": "<40 lowercase hex>", "kind": "corpusSnapshot"}
+//
+//  A SYNC WRITES ONLY WHAT CHANGED. When the snapshot already holds exactly the
+//  authority's files, byte for byte, the sync leaves snapshot.json alone: an
+//  authority commit that touches no bundled file (a spec-document edit, the
+//  copies.json registry) then makes no commit here. The recorded commit is
+//  therefore the last one a bundled file was taken from, or the last one
+//  stamped, and it can be behind the authority's HEAD while every file is
+//  current. The pin is rewritten all the same when it does not stand: when it is
+//  missing, null or malformed, or names a commit the authority cannot resolve or
+//  no longer descends from.
+//
+//  --stamp syncs and ALWAYS records the authority's HEAD. A release runs it,
+//  because a release is refused unless the snapshot names the specification's
+//  current commit. It refuses, exit 1, an authority whose HEAD cannot be read.
 //
 //  The shape is the Python host's, byte for byte — two-space indent, sorted
 //  keys, a trailing newline, no platform newline translation — so the two
@@ -90,10 +107,11 @@
 //  Folding the distance into --check turned exactly that into a red build, on
 //  the first run of this gate after the copies.json commit landed. So the
 //  distance is a release-path and sweep question (where a conservative "the
-//  authority moved, re-sync to be sure" is the right answer, and is what the
-//  Python host's release gate does with it), never a per-PR one. --check still
-//  PRINTS the distance as an advisory line, because a reader of a byte report
-//  wants it; it just does not decide the exit.
+//  authority moved, sync and stamp to be sure" is the right answer, and is what
+//  the Python host's release gate does with it), never a per-PR one. The remedy
+//  it names is --stamp, since the bare sync writes nothing over files that
+//  match. --check still PRINTS the distance as an advisory line, because a
+//  reader of a byte report wants it; it just does not decide the exit.
 //
 //  ---- the estate declaration --------------------------------------------
 //
@@ -142,6 +160,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -174,13 +193,15 @@ const resolveAuthority = () => {
 
 const USAGE = `Usage: node scripts/sync-corpus.mjs [mode]
 
-  (no mode)                  replace the bundled corpus snapshot with the authority's
+  (no mode)                  replace the bundled corpus snapshot with the authority's;
+                             write nothing when no bundled file changed
+  --stamp                    the same, and always record the authority's HEAD (before a release)
   --check                    report byte drift; write nothing
   --check-distance           report how far the snapshot is behind the authority; write nothing
   --check-distance --remote  the same, against the authority's remote main
   --declare                  write this snapshot's records into the authority's copies.json
   --help                     print this and exit`;
-const KNOWN_ARGS = ['--check', '--check-distance', '--remote', '--declare', '--help'];
+const KNOWN_ARGS = ['--stamp', '--check', '--check-distance', '--remote', '--declare', '--help'];
 
 // `pnpm run <script> -- --check` hands the bare `--` through.
 const args = process.argv.slice(2).filter((a) => a !== '--');
@@ -198,7 +219,13 @@ if (args.includes('--help')) {
 const checkOnly = args.includes('--check');
 const distanceOnly = args.includes('--check-distance');
 const declareOnly = args.includes('--declare');
+const stamp = args.includes('--stamp');
 const remoteDistance = distanceOnly && args.includes('--remote');
+
+if (stamp && (checkOnly || distanceOnly || declareOnly)) {
+  console.error(`--stamp writes the snapshot, so it takes no other mode.\n\n${USAGE}`);
+  process.exit(1);
+}
 
 if (args.includes('--remote') && !distanceOnly) {
   console.error(
@@ -218,6 +245,8 @@ const SHA_RE = /^[0-9a-f]{40}$/;
 const SPECIFICATION_URL = 'https://github.com/fuaran-ui/fuaran-ui-specification.git';
 const REMOTE_BRANCH = 'main';
 const RESYNC_COMMAND = 'pnpm --filter @fuaran-ui/conformance sync-corpus';
+/** What a release runs, and the remedy for a recorded commit that is behind. */
+const STAMP_COMMAND = `${RESYNC_COMMAND} --stamp`;
 /** Workspace-root-relative, matching the `regen` clause the sweep quotes verbatim. */
 const REGEN_COMMAND = `cd Fuaran/Fuaran-UI/fuaran-ts; ${RESYNC_COMMAND}`;
 
@@ -329,23 +358,34 @@ const remoteHead = (url) => {
   return SHA_RE.test(sha) ? sha : null;
 };
 
+/** Whether the recorded commit may stay: snapshot.json is exactly what
+ *  `writeSentinel` writes for a commit the authority's HEAD descends from (or is).
+ *  A missing, null or malformed pin fails, and so does one naming a commit the
+ *  clone cannot resolve or whose history was rewritten away. */
+const pinStands = () => {
+  const sha = recordedCommit();
+  return (
+    sha !== null &&
+    readFileSync(sentinel, 'utf8').replace(/\r\n/g, '\n') === sentinelText(sha) &&
+    git(authority, 'merge-base', '--is-ancestor', sha, 'HEAD') !== null
+  );
+};
+
+/** The bytes of snapshot.json recording `head`. Keys in sorted order
+ *  (authorityCommit, kind) and an explicit "\n": the Python host writes
+ *  json.dumps(..., indent=2, sort_keys=True) + "\n" with newline="" — no platform
+ *  translation — and these bytes must match. */
+const sentinelText = (head) =>
+  `${JSON.stringify({ authorityCommit: head, kind: SENTINEL_KIND }, null, 2)}\n`;
+
 /** Record the authority commit this snapshot was taken from.
  *
  *  A clone whose HEAD cannot be read records `null` rather than nothing: the
  *  snapshot is still a valid corpus, and --check then reports honestly that it
  *  cannot tell how old it is. Silently omitting the field would make an
  *  unmeasurable snapshot indistinguishable from a fresh one. */
-const writeSentinel = () => {
-  const head = authorityHead();
-  // Keys in sorted order (authorityCommit, kind) and an explicit "\n": the
-  // Python host writes json.dumps(..., indent=2, sort_keys=True) + "\n" with
-  // newline="" — no platform translation — and these bytes must match.
-  writeFileSync(
-    sentinel,
-    `${JSON.stringify({ authorityCommit: head, kind: SENTINEL_KIND }, null, 2)}\n`,
-    'utf8',
-  );
-  return head;
+const writeSentinel = (head) => {
+  writeFileSync(sentinel, sentinelText(head), 'utf8');
 };
 
 // ---- the estate declaration ------------------------------------------------
@@ -531,9 +571,8 @@ const measureDistance = () => {
     state: 'behind',
     line:
       `${headline} (authority ${head}, snapshot ${snapshotSha})\n` +
-      (remoteDistance
-        ? `pull the specification clone, then re-sync and commit the snapshot: ${RESYNC_COMMAND}`
-        : `re-sync and commit the snapshot: ${RESYNC_COMMAND}`),
+      `before a release, ${remoteDistance ? 'pull the specification clone, then ' : ''}` +
+      `sync, record its commit and commit the snapshot: ${STAMP_COMMAND}`,
   };
 };
 
@@ -553,21 +592,65 @@ if (distanceOnly) {
   process.exit(state === 'behind' ? 2 : 1);
 }
 
-if (!checkOnly) {
-  rmSync(snapshot, { recursive: true, force: true });
-  mkdirSync(snapshot, { recursive: true });
+/** Whether the snapshot already holds exactly the authority's files, byte for byte.
+ *  The snapshot is walked whole, so a family the authority has retired counts as a
+ *  difference and the sync removes it. */
+const payloadCurrent = (expected) => {
+  if (!existsSync(snapshot)) return false;
+  const held = new Set(
+    readdirSync(snapshot, { recursive: true })
+      .map(posix)
+      .filter((f) => f !== 'snapshot.json' && statSync(join(snapshot, f)).isFile()),
+  );
+  return (
+    held.size === expected.length &&
+    expected.every(
+      (f) =>
+        held.has(f) && readFileSync(join(authority, f)).equals(readFileSync(join(snapshot, f))),
+    )
+  );
+};
 
-  for (const rel of certificationFiles(authority, dirs)) {
-    mkdirSync(dirname(join(snapshot, rel)), { recursive: true });
-    copyFileSync(join(authority, rel), join(snapshot, rel));
+if (!checkOnly) {
+  const files = certificationFiles(authority, dirs);
+  const authorityCommit = authorityHead();
+
+  if (stamp && authorityCommit === null) {
+    console.error(
+      `Cannot stamp: the authority at ${authority} has no commit to record ` +
+        `(not a git clone, or git is unavailable). Nothing was written.`,
+    );
+    process.exit(1);
   }
 
-  const head = writeSentinel();
+  const current = payloadCurrent(files);
+  if (current && !stamp && pinStands()) {
+    const recorded = recordedCommit();
+    console.log(
+      `Corpus snapshot already holds the authority's files; nothing written ` +
+        `(authority commit ${recorded}).` +
+        (recorded === authorityCommit
+          ? ''
+          : `\nThe authority's HEAD is ${authorityCommit}. Before a release, record it: ${STAMP_COMMAND}`),
+    );
+    process.exit(0);
+  }
+
+  if (!current) {
+    rmSync(snapshot, { recursive: true, force: true });
+    mkdirSync(snapshot, { recursive: true });
+    for (const rel of files) {
+      mkdirSync(dirname(join(snapshot, rel)), { recursive: true });
+      copyFileSync(join(authority, rel), join(snapshot, rel));
+    }
+  }
+
+  writeSentinel(authorityCommit);
 
   console.log(
     `Corpus snapshot synced: ${authority} → ${snapshot}\n` +
       `  families: ${dirs.join(', ')}\n` +
-      `  authority commit: ${head ?? 'unknown'}`,
+      `  authority commit: ${authorityCommit ?? 'unknown'}`,
   );
   process.exit(0);
 }
