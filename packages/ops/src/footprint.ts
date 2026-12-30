@@ -247,6 +247,7 @@ export const footprintOf = (op: TreeOp<unknown>): Footprint => {
     case 'PatchStyle':
     case 'UpdateAccessibility':
     case 'UpdateTooltip':
+    case 'AppendText':
       return vertical(op.target as string, []);
     case 'ReplaceRoot': {
       const ids = keyedIds(op.node);
@@ -422,6 +423,10 @@ const resolvedAt = (state: N, after: N | undefined, op: TreeOp<unknown>): Footpr
     case 'UpdateTooltip': {
       const id = op.target as string;
       return verticalAt(id, (node) => guarded(['tooltip'], [], id, heldChange(id, node)));
+    }
+    case 'AppendText': {
+      const id = op.target as string;
+      return verticalAt(id, (node) => guarded(['kind'], [], id, heldChange(id, node)));
     }
     case 'PatchStyle': {
       const id = op.target as string;

@@ -88,6 +88,8 @@ export type TreeOp<TMsg> =
       readonly accessibility: Accessibility;
     }
   | { readonly kind: 'UpdateTooltip'; readonly target: NodeId; readonly tooltip?: TextSource }
+  // Phase 2537 — streamed text delta appended to a literal `Text` or `Markdown` node.
+  | { readonly kind: 'AppendText'; readonly target: NodeId; readonly delta: string }
   | {
       readonly kind: 'InsertChild';
       readonly parentId: NodeId;

@@ -3070,6 +3070,11 @@ const treeOp = (op: TreeOp<unknown>, kept: readonly KeptMember[] = []): string =
         ['target', str(op.target)],
         ...(op.tooltip !== undefined ? ([['tooltip', textSource(op.tooltip)]] as const) : []),
       ]);
+    case 'AppendText':
+      return caseObj('AppendText', [
+        ['delta', str(op.delta)],
+        ['target', str(op.target)],
+      ]);
     case 'InsertChild':
       return caseObj('InsertChild', [
         ['child', node(op.child)],

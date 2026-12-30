@@ -1422,6 +1422,58 @@ const applyOne = (
       telem.push({ op: 'UpdateTooltip', targetId: op.target });
       return ok(newTree);
     }
+    case 'AppendText': {
+      // Phase 2537 — append delta to a literal Text or Markdown node; every other
+      // kind or non-literal text source is refused with KindMismatch.
+      const targetNode = findNode(root, op.target);
+      if (targetNode === undefined)
+        return fail('NodeNotFound', `Node '${op.target}' not found in tree.`);
+      if (targetNode.kind.kind === 'Display' && targetNode.kind.display.kind === 'Text') {
+        const spec = targetNode.kind.display.spec;
+        if (spec.text.kind !== 'Literal')
+          return fail(
+            'KindMismatch',
+            `AppendText on node '${op.target}' (Text): target Text node does not carry a Literal text source.`,
+          );
+        const nextText = { kind: 'Literal' as const, value: spec.text.value + op.delta };
+        const newTree = mapNode(
+          op.target,
+          (n) => ({
+            ...n,
+            kind: { kind: 'Display', display: { kind: 'Text', spec: { ...spec, text: nextText } } },
+          }),
+          root,
+        )!;
+        telem.push({ op: 'AppendText', targetId: op.target });
+        return ok(newTree);
+      }
+      if (targetNode.kind.kind === 'Display' && targetNode.kind.display.kind === 'Markdown') {
+        const spec = targetNode.kind.display.spec;
+        if (spec.text.kind !== 'Literal')
+          return fail(
+            'KindMismatch',
+            `AppendText on node '${op.target}' (Markdown): target Markdown node does not carry a Literal text source.`,
+          );
+        const nextText = { kind: 'Literal' as const, value: spec.text.value + op.delta };
+        const newTree = mapNode(
+          op.target,
+          (n) => ({
+            ...n,
+            kind: {
+              kind: 'Display',
+              display: { kind: 'Markdown', spec: { ...spec, text: nextText } },
+            },
+          }),
+          root,
+        )!;
+        telem.push({ op: 'AppendText', targetId: op.target });
+        return ok(newTree);
+      }
+      return fail(
+        'KindMismatch',
+        `AppendText on node '${op.target}' (${targetNode.kind.kind}): AppendText targets only Text and Markdown nodes.`,
+      );
+    }
     case 'InsertChild': {
       const parent = findNode(root, op.parentId);
       if (parent === undefined)
@@ -1600,6 +1652,7 @@ export const insertedNodes = (op: TreeOp<unknown>): readonly N[] => {
     case 'PatchStyle':
     case 'UpdateAccessibility':
     case 'UpdateTooltip':
+    case 'AppendText':
     case 'RemoveNode':
     case 'MoveNode':
     case 'ReorderChildren':

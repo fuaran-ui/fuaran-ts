@@ -291,6 +291,53 @@ describe('apply engine — field / binding / style / state ops', () => {
     expect(encodeNode(result.value.newTree)).toBe(after);
   });
 
+  // Phase 2537 — AppendText appends to literal Text and Markdown nodes and refuses non-text kinds / non-literal text.
+  it.each([
+    [
+      '{"$type":"AppendText","delta":" world","target":"t"}',
+      '{"id":"t","kind":{"$type":"Text","text":"Hello"}}',
+      '{"id":"t","kind":{"$type":"Text","text":"Hello world"}}',
+    ],
+    [
+      '{"$type":"AppendText","delta":"","target":"t"}',
+      '{"id":"t","kind":{"$type":"Text","text":"Hello"}}',
+      '{"id":"t","kind":{"$type":"Text","text":"Hello"}}',
+    ],
+    [
+      '{"$type":"AppendText","delta":" **bold**","target":"m"}',
+      '{"id":"m","kind":{"$type":"Markdown","text":"Answer"}}',
+      '{"id":"m","kind":{"$type":"Markdown","text":"Answer **bold**"}}',
+    ],
+  ])('AppendText applies: %s', (op, before, after) => {
+    const decodedOp = decodeOp(op);
+    const decodedTree = decodeNode(before);
+    if (!decodedOp.ok || !decodedTree.ok) throw new Error('the vectors decode');
+    const result = apply(decodedTree.value, decodedOp.value);
+    if (!result.ok) throw new Error('AppendText applies');
+    expect(encodeNode(result.value.newTree)).toBe(after);
+  });
+
+  it('AppendText refuses non-text kinds, non-literal text sources, and missing targets', () => {
+    const op = decodeOp('{"$type":"AppendText","delta":"x","target":"n"}');
+    if (!op.ok) throw new Error('op decodes');
+    for (const raw of [
+      '{"id":"n","kind":{"$type":"Heading","level":2,"text":"Title"}}',
+      '{"id":"n","kind":{"$type":"Text","text":{"$type":"I18n","args":{},"key":"k"}}}',
+      '{"id":"n","kind":{"$type":"Markdown","text":{"$type":"Bound","binding":{"$type":"State","key":"s"}}}}',
+    ]) {
+      const tree = decodeNode(raw);
+      if (!tree.ok) throw new Error('tree decodes');
+      const res = apply(tree.value, op.value);
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.error.code).toBe('KindMismatch');
+    }
+    const missing = decodeNode('{"id":"other","kind":{"$type":"Text","text":"Hi"}}');
+    if (!missing.ok) throw new Error('tree decodes');
+    const missingRes = apply(missing.value, op.value);
+    expect(missingRes.ok).toBe(false);
+    if (!missingRes.ok) expect(missingRes.error.code).toBe('NodeNotFound');
+  });
+
   // Phase 2291 — PatchStyle sets exactly the fields it names and carries the
   // rest through, over the node's CURRENT style.
   const styled = (style: Node<unknown>['style']): Node<unknown> =>

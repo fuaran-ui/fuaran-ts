@@ -1200,6 +1200,9 @@ function opArbAt(depth: number): fc.Arbitrary<TreeOp<unknown>> {
         }) as TreeOp<unknown>,
     ),
     fc
+      .tuple(nodeIdArb, fc.string({ maxLength: 32 }))
+      .map(([target, delta]) => ({ kind: 'AppendText', target, delta }) as TreeOp<unknown>),
+    fc
       .tuple(nodeIdArb, nodeArb(2))
       .map(([parentId, child]) => ({ kind: 'InsertChild', parentId, child }) as TreeOp<unknown>),
     nodeIdArb.map((target) => ({ kind: 'RemoveNode', target }) as TreeOp<unknown>),

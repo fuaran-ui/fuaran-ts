@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = 'ed1379f1b976fccbdf60920b07aace83529c986d483cca7f977412102b2429d4';
+export const IDL_SHA256 = '090a083188fdd0b26414f13d30e1bf9d4df67b327029becd357929616425e751';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -2242,6 +2242,10 @@ export const UNION_CASE_ANNOTATIONS = {
 // ─── Ops ─────────────────────────────────────────────────────────────────────
 
 export const OP_FIELDS = {
+  AppendText: [
+    { name: 'delta', opt: 'required', type: T_str },
+    { name: 'target', opt: 'required', type: T_str },
+  ],
   Batch: [{ name: 'ops', opt: 'required', type: T_list_op }],
   EditNode: [
     { name: 'newKind', opt: 'required', type: T_kind },

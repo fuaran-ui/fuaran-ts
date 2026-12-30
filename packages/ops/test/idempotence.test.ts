@@ -136,6 +136,7 @@ const requiredOpTokens: string[] = [
   'UpdateState',
   'UpdateAccessibility',
   'UpdateTooltip',
+  'AppendText',
   'InsertChild',
   'RemoveNode',
   'MoveNode',

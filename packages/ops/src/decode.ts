@@ -9431,6 +9431,13 @@ const decodeTreeOpAstInner = (w: Walk, path: string, j: JsonAst): R<TreeOp<unkno
         ...(tooltip.value !== undefined ? { tooltip: tooltip.value } : {}),
       });
     }
+    case 'AppendText': {
+      // Phase 2537 — streamed text delta on a `Text` or `Markdown` node.
+      const t = target();
+      if (!t.ok) return t;
+      const delta = reqField(w, path, f, 'delta', 'string delta', requireString);
+      return delta.ok ? ok({ kind: 'AppendText', target: t.value, delta: delta.value }) : delta;
+    }
     case 'InsertChild': {
       // Phase 687 CLOSED the migration window Phase 681 opened: a legacy
       // `position` is a decode error. See `retiredPositionalField`.
@@ -9488,7 +9495,7 @@ const decodeTreeOpAstInner = (w: Walk, path: string, j: JsonAst): R<TreeOp<unkno
       return unknownDuCase(
         path,
         d.value,
-        'EditNode | UpdateProp | ReplaceBinding | UpdateStyle | PatchStyle | UpdateState | UpdateAccessibility | UpdateTooltip | InsertChild | RemoveNode | MoveNode | ReorderChildren | ReplaceRoot | Batch',
+        'EditNode | UpdateProp | ReplaceBinding | UpdateStyle | PatchStyle | UpdateState | UpdateAccessibility | UpdateTooltip | AppendText | InsertChild | RemoveNode | MoveNode | ReorderChildren | ReplaceRoot | Batch',
       );
   }
 };
