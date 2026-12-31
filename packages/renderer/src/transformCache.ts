@@ -19,7 +19,7 @@
 //  correctness.
 // ============================================================================
 
-import { columnLength, isPresentAt, liveValueToTable, pipelineParams } from '@fuaran-ui/ops';
+import { columnLength, isPresentAt, pipelineParams } from '@fuaran-ui/ops';
 import type {
   Binding,
   Cell,
@@ -365,7 +365,6 @@ interface InternalCache {
     refs: Readonly<Record<string, Table>>,
     runUncached: () => EvalOutcome,
   ): EvalOutcome;
-  toLiveTable(raw: unknown): ReturnType<typeof liveValueToTable>;
   toRows(table: Table, build: (t: Table) => Record<string, unknown>[]): Record<string, unknown>[];
 }
 
@@ -378,7 +377,6 @@ export const createTransformCache = (options?: TransformCacheOptions): Transform
 
   const entries = new Map<string, CacheEntry>();
   const tableContentKeys = new WeakMap<Table, string>();
-  const liveTables = new WeakMap<object, ReturnType<typeof liveValueToTable>>();
   const rowCache = new WeakMap<Table, readonly Record<string, unknown>[]>();
 
   let hits = 0;
@@ -587,17 +585,6 @@ export const createTransformCache = (options?: TransformCacheOptions): Transform
 
       onEvaluate?.({ siteKey, outcome: 'Primed', inputRows, outputRows });
       return out;
-    },
-
-    toLiveTable(raw) {
-      if (raw !== null && typeof raw === 'object') {
-        const cached = liveTables.get(raw);
-        if (cached !== undefined) return cached;
-        const converted = liveValueToTable(raw as Parameters<typeof liveValueToTable>[0]);
-        liveTables.set(raw, converted);
-        return converted;
-      }
-      return liveValueToTable(raw as Parameters<typeof liveValueToTable>[0]);
     },
 
     toRows(table, build) {
