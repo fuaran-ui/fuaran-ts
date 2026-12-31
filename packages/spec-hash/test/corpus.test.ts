@@ -64,6 +64,22 @@ describe('the corpus enumerates the family this gate runs', () => {
     expect(specHashVectors().length).toBeGreaterThan(0);
   });
 
+  it('every vector kind the manifest carries is one the Vector type names', () => {
+    // Over every family: the type describes a manifest entry, and the Record
+    // makes the compiler hold this list to the union.
+    const named: Record<Vector['kind'], true> = {
+      'round-trip': true,
+      hash: true,
+      reject: true,
+      accept: true,
+      'stateful-reject': true,
+    };
+    const unnamed = manifest()
+      .vectors.map((v) => v.kind)
+      .filter((kind) => !(kind in named));
+    expect([...new Set(unnamed)]).toEqual([]);
+  });
+
   it('includes both kinds — the hash vectors and the one reject', () => {
     expect(hashVectors().length).toBeGreaterThan(0);
     expect(specHashVectors().filter((v) => v.kind === 'reject').length).toBe(1);
