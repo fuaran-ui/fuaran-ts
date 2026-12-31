@@ -854,13 +854,42 @@ const significantDigits = (digits: number): number => Math.max(1, Math.min(100, 
 /** What a `DateTime` format shows for a number that is no instant, as the reference does. */
 const UNREPRESENTABLE_INSTANT = '(error: not a representable instant)';
 
+// Phase 3064 — bounded LRU caches for Intl formatter instances keyed by
+// normalised (locale, options) so multi-row tables and dashboards reuse
+// constructed formatters instead of calling `new Intl.*Format(...)` per cell.
+const MAX_INTL_CACHE_ENTRIES = 256;
+
+const numberFormatCache = new Map<string, Intl.NumberFormat>();
+const dateTimeFormatCache = new Map<string, Intl.DateTimeFormat>();
+const relativeTimeFormatCache = new Map<string, Intl.RelativeTimeFormat>();
+
+const getCachedIntl = <T>(cache: Map<string, T>, key: string, create: () => T): T => {
+  const hit = cache.get(key);
+  if (hit !== undefined) {
+    cache.delete(key);
+    cache.set(key, hit);
+    return hit;
+  }
+  const created = create();
+  if (cache.size >= MAX_INTL_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, created);
+  return created;
+};
+
 /**
  * A relative time in the platform's own words for the locale. `Intl` throws a
  * RangeError for a count that is not finite, which reads as its own word instead.
  */
 const relativeText = (loc: string | undefined, unit: RelativeTimeUnit, count: number): string =>
   Number.isFinite(Number(count))
-    ? new Intl.RelativeTimeFormat(loc, { numeric: 'auto' }).format(count, relUnitLower(unit))
+    ? getCachedIntl(
+        relativeTimeFormatCache,
+        loc ?? '',
+        () => new Intl.RelativeTimeFormat(loc, { numeric: 'auto' }),
+      ).format(count, relUnitLower(unit))
     : String(count);
 
 /**
@@ -879,43 +908,63 @@ const formatReads = (fmt: Format, source: unknown): boolean =>
 /** Format a numeric value per a bounded `Format` intent + BCP-47 locale tag. */
 export const formatLocaleValue = (localeTag: string, fmt: Format, value: number): string => {
   const loc = localeTag === '' ? undefined : localeTag;
-  const fixed = (decimals: number): Intl.NumberFormatOptions => ({
-    minimumFractionDigits: fractionDigits(decimals),
-    maximumFractionDigits: fractionDigits(decimals),
-  });
+  const fixed = (decimals: number): Intl.NumberFormatOptions => {
+    const d = fractionDigits(decimals);
+    return {
+      minimumFractionDigits: d,
+      maximumFractionDigits: d,
+    };
+  };
   switch (fmt.kind) {
     case 'Number': {
-      const opts = fmt.decimals !== undefined ? fixed(fmt.decimals) : {};
-      return new Intl.NumberFormat(loc, opts).format(value);
+      const d = fmt.decimals !== undefined ? fractionDigits(fmt.decimals) : undefined;
+      const key = `${localeTag}|num|${d ?? ''}`;
+      return getCachedIntl(
+        numberFormatCache,
+        key,
+        () => new Intl.NumberFormat(loc, d !== undefined ? fixed(d) : {}),
+      ).format(value);
     }
     case 'Currency': {
       // Phase 2499 — a present `decimals` overrides the currency's own digits.
-      const opts: Intl.NumberFormatOptions = {
-        style: 'currency',
-        currency: fmt.isoCode,
-        ...(fmt.decimals !== undefined ? fixed(fmt.decimals) : {}),
-      };
-      return new Intl.NumberFormat(loc, opts).format(value);
+      const d = fmt.decimals !== undefined ? fractionDigits(fmt.decimals) : undefined;
+      const key = `${localeTag}|cur|${fmt.isoCode}|${d ?? ''}`;
+      return getCachedIntl(numberFormatCache, key, () => {
+        const opts: Intl.NumberFormatOptions = {
+          style: 'currency',
+          currency: fmt.isoCode,
+          ...(d !== undefined ? fixed(d) : {}),
+        };
+        return new Intl.NumberFormat(loc, opts);
+      }).format(value);
     }
     case 'Percent': {
-      const opts: Intl.NumberFormatOptions = {
-        style: 'percent',
-        ...(fmt.decimals !== undefined ? fixed(fmt.decimals) : {}),
-      };
-      return new Intl.NumberFormat(loc, opts).format(value);
+      const d = fmt.decimals !== undefined ? fractionDigits(fmt.decimals) : undefined;
+      const key = `${localeTag}|pct|${d ?? ''}`;
+      return getCachedIntl(numberFormatCache, key, () => {
+        const opts: Intl.NumberFormatOptions = {
+          style: 'percent',
+          ...(d !== undefined ? fixed(d) : {}),
+        };
+        return new Intl.NumberFormat(loc, opts);
+      }).format(value);
     }
     case 'DateTime': {
       // Phase 1810 — the platform's own `dateStyle` / `timeStyle` pair: each
       // option rides only when declared, so `timeStyle` alone is a time of day
       // and both together a date-time. Mirrors F# `Formatting.format`.
-      const opts: Intl.DateTimeFormatOptions = {
-        ...(fmt.dateStyle !== undefined ? { dateStyle: dateStyleLower(fmt.dateStyle) } : {}),
-        ...(fmt.timeStyle !== undefined ? { timeStyle: timeStyleLower(fmt.timeStyle) } : {}),
-      };
       const instant = new Date(value * 1000);
-      return Number.isNaN(instant.getTime())
-        ? UNREPRESENTABLE_INSTANT
-        : new Intl.DateTimeFormat(loc, opts).format(instant);
+      if (Number.isNaN(instant.getTime())) return UNREPRESENTABLE_INSTANT;
+      const ds = fmt.dateStyle !== undefined ? dateStyleLower(fmt.dateStyle) : undefined;
+      const ts = fmt.timeStyle !== undefined ? timeStyleLower(fmt.timeStyle) : undefined;
+      const key = `${localeTag}|${ds ?? ''}|${ts ?? ''}`;
+      return getCachedIntl(dateTimeFormatCache, key, () => {
+        const opts: Intl.DateTimeFormatOptions = {
+          ...(ds !== undefined ? { dateStyle: ds } : {}),
+          ...(ts !== undefined ? { timeStyle: ts } : {}),
+        };
+        return new Intl.DateTimeFormat(loc, opts);
+      }).format(instant);
     }
     case 'RelativeTime':
       return relativeText(loc, fmt.unit, value);

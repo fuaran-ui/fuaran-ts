@@ -372,3 +372,40 @@ describe('§21 amplification, cycle, cumulative Skeleton, and depth bounds (serv
     expect(refused.kind).toBe('Errored');
   });
 });
+
+describe('Phase 3064 — single-pass slice escaping and extraAttributes defence-in-depth', () => {
+  it('escapes text, attribute, and grid-cell specials in one pass and preserves clean strings', async () => {
+    const { escapeAttr, escapeGridText, escapeText, isSafeAttributeName } =
+      await import('../src/html.js');
+    expect(escapeText('')).toBe('');
+    expect(escapeText('plain — café 🚀')).toBe('plain — café 🚀');
+    expect(escapeText('&<tag attr="x" \'y\'>&')).toBe('&amp;&lt;tag attr="x" \'y\'&gt;&amp;');
+
+    expect(escapeAttr('a&b<c>d"e\'f')).toBe('a&amp;b&lt;c&gt;d&quot;e&#x27;f');
+    expect(escapeGridText('a&b<c>d"e\'f')).toBe('a&amp;b&lt;c&gt;d&quot;e&apos;f');
+
+    expect(isSafeAttributeName('data-fuaran-node-id')).toBe(true);
+    expect(isSafeAttributeName('')).toBe(false);
+    expect(isSafeAttributeName('onclick="alert(1)"')).toBe(false);
+    expect(isSafeAttributeName('data_bad')).toBe(false);
+  });
+
+  it('validates and escapes author-supplied extraAttributes on the streaming wrapper path', () => {
+    const decoded = decodeNode('{"id":"b","kind":{"$type":"Badge","label":"Hi"}}');
+    if (!decoded.ok) throw new Error('badge decode failed');
+    const withExtra = {
+      ...decoded.value,
+      extraAttributes: {
+        'data-valid': '1 & "2" \'3\'',
+        'data-angle': '1 < 2',
+        'data-bad="x" onclick': 'evil',
+        onclick: 'evil',
+      },
+    };
+    const html = renderToHtml(withExtra);
+    expect(html).toContain('data-valid="1 &amp; &quot;2&quot; &#x27;3&#x27;"');
+    expect(html).not.toContain('data-angle');
+    expect(html).not.toContain('onclick');
+    expect(html).not.toContain('evil');
+  });
+});

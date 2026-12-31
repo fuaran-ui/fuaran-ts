@@ -90,4 +90,36 @@ describe('Binding.Format resolution', () => {
     };
     expect(resolve(emptySources, b)).toEqual({ kind: 'NotResolved' });
   });
+
+  it('reuses cached Intl formatter instances across repeated calls and evicts cleanly past 256 keys', () => {
+    const first = formatLocaleValue(
+      'en-GB',
+      { kind: 'Currency', isoCode: 'GBP', decimals: 2 },
+      99.5,
+    );
+    const second = formatLocaleValue(
+      'en-GB',
+      { kind: 'Currency', isoCode: 'GBP', decimals: 2 },
+      99.5,
+    );
+    expect(first).toBe('£99.50');
+    expect(second).toBe(first);
+
+    // Clamped decimals (> 100) normalise to the same 100-digit cache key without RangeError.
+    expect(formatLocaleValue('en-US', { kind: 'Number', decimals: 120 }, 1)).toBe(
+      formatLocaleValue('en-US', { kind: 'Number', decimals: 100 }, 1),
+    );
+
+    // Exercise > 256 distinct (locale, decimals, kind) combinations to cross the bounded LRU cap.
+    const locales = ['en-US', 'en-GB', 'de-DE', 'fr-FR'];
+    for (let i = 0; i <= 75; i++) {
+      for (const loc of locales) {
+        const out = formatLocaleValue(loc, { kind: 'Number', decimals: i }, 12.25);
+        expect(out.length).toBeGreaterThan(0);
+      }
+    }
+    expect(
+      formatLocaleValue('en-GB', { kind: 'Currency', isoCode: 'GBP', decimals: 2 }, 99.5),
+    ).toBe('£99.50');
+  });
 });

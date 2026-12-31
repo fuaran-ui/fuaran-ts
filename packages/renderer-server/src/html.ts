@@ -10,56 +10,124 @@
 //  Attribute *values* are escaped here; attribute *keys* the caller passes are
 //  renderer-controlled (the class vocabulary, data-* markers, ARIA keys) — the
 //  untrusted seams (ExtraAttributes, URLs) are filtered upstream by the
-//  @fuaran-ui/renderer/sanitize functions before they reach this module.
+//  @fuaran-ui/renderer/sanitize functions before they reach this module, and
+//  re-checked at untrusted emission seams by `isSafeAttributeName`.
 // ============================================================================
 
 /** An attribute pair. `true` → bare attribute (`disabled`); `false`/`undefined` → omitted. */
 export type Attr = readonly [name: string, value: string | number | boolean | undefined];
 
-/** Escape a string for HTML *text* content (the `prop.text` floor). */
-export const escapeText = (value: string): string =>
-  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/** Escape a string for HTML *text* content (the `prop.text` floor) in one slice pass. */
+export const escapeText = (value: string): string => {
+  let out = '';
+  let last = 0;
+  const len = value.length;
+  for (let i = 0; i < len; i++) {
+    const code = value.charCodeAt(i);
+    let esc: string;
+    if (code === 38) esc = '&amp;';
+    else if (code === 60) esc = '&lt;';
+    else if (code === 62) esc = '&gt;';
+    else continue;
+    if (last < i) out += value.slice(last, i);
+    out += esc;
+    last = i + 1;
+  }
+  if (last === 0) return value;
+  if (last < len) out += value.slice(last);
+  return out;
+};
 
-/** Escape a string for an HTML double-quoted *attribute* value. */
-export const escapeAttr = (value: string): string =>
-  value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#x27;');
+/** Single-pass 5-character HTML/XML escaper parameterised on the single-quote entity. */
+const escapeFive = (value: string, aposEntity: string): string => {
+  let out = '';
+  let last = 0;
+  const len = value.length;
+  for (let i = 0; i < len; i++) {
+    const code = value.charCodeAt(i);
+    let esc: string;
+    if (code === 38) esc = '&amp;';
+    else if (code === 60) esc = '&lt;';
+    else if (code === 62) esc = '&gt;';
+    else if (code === 34) esc = '&quot;';
+    else if (code === 39) esc = aposEntity;
+    else continue;
+    if (last < i) out += value.slice(last, i);
+    out += esc;
+    last = i + 1;
+  }
+  if (last === 0) return value;
+  if (last < len) out += value.slice(last);
+  return out;
+};
+
+/** Escape a string for an HTML double-quoted *attribute* value (`'` -> `&#x27;`). */
+export const escapeAttr = (value: string): string => escapeFive(value, '&#x27;');
+
+/**
+ * Escape bound-grid text content in one pass, including quotes (`'` -> `&apos;`),
+ * matching the reference server renderer's `Markup.escape` byte-for-byte.
+ */
+export const escapeGridText = (value: string): string => escapeFive(value, '&apos;');
 
 /**
  * Positive character allowlist for an attribute NAME: ASCII letters, digits, `-`.
- *
- * Attribute *values* are escaped by `escapeAttr`; attribute *names* are written
- * verbatim, and HTML has no escape for an illegal character in a name — a space
- * starts a NEW attribute and an `=` starts its value. So a name is either
- * conforming or dropped; there is no third option, and "escape the name" is a
- * plausible-looking fix that cannot work.
- *
- * This duplicates the gate in `@fuaran-ui/renderer/sanitize` deliberately rather
- * than importing it: this package is dependency-light by design, and the point of
- * a defence-in-depth re-check is that it does not rely on the upstream one having
- * run. Every name this renderer emits is already `[A-Za-z0-9-]`, so the guard
- * costs nothing in the ordinary path — it exists for the untrusted seam.
  */
-const isSafeAttributeName = (name: string): boolean => {
-  if (name === '') return false;
-  for (const ch of name) {
+export const isSafeAttributeName = (name: string): boolean => {
+  const len = name.length;
+  if (len === 0) return false;
+  for (let i = 0; i < len; i++) {
+    const c = name.charCodeAt(i);
     const ok =
-      (ch >= 'a' && ch <= 'z') ||
-      (ch >= 'A' && ch <= 'Z') ||
-      (ch >= '0' && ch <= '9') ||
-      ch === '-';
+      (c >= 97 && c <= 122) || // a-z
+      (c >= 65 && c <= 90) || // A-Z
+      (c >= 48 && c <= 57) || // 0-9
+      c === 45; // -
     if (!ok) return false;
   }
   return true;
 };
 
+/**
+ * Append an attribute list (validating every attribute name via
+ * `isSafeAttributeName` and escaping every value via `escapeAttr`) into `out`.
+ */
+export const pushAttrs = (out: string[], attrs: readonly Attr[]): void => {
+  for (let i = 0; i < attrs.length; i++) {
+    const [name, value] = attrs[i]!;
+    if (value === undefined || value === false) continue;
+    if (!isSafeAttributeName(name)) continue;
+    if (value === true) {
+      out.push(' ', name);
+    } else {
+      out.push(' ', name, '="', escapeAttr(String(value)), '"');
+    }
+  }
+};
+
+/**
+ * Append attributes whose names are renderer-hardcoded static `[A-Za-z0-9-]`
+ * literals directly into `out`, escaping every value via `escapeAttr`.
+ * Never pass untrusted / `extraAttributes` names here — use `pushAttrs` for
+ * any dynamic attribute-name seam.
+ */
+export const pushStaticNamedAttrs = (out: string[], attrs: readonly Attr[]): void => {
+  for (let i = 0; i < attrs.length; i++) {
+    const [name, value] = attrs[i]!;
+    if (value === undefined || value === false) continue;
+    if (value === true) {
+      out.push(' ', name);
+    } else {
+      out.push(' ', name, '="', escapeAttr(String(value)), '"');
+    }
+  }
+};
+
 const attrString = (attrs: readonly Attr[]): string => {
+  if (attrs.length === 0) return '';
   let out = '';
-  for (const [name, value] of attrs) {
+  for (let i = 0; i < attrs.length; i++) {
+    const [name, value] = attrs[i]!;
     if (value === undefined || value === false) continue;
     // Drop, never escape — see `isSafeAttributeName`.
     if (!isSafeAttributeName(name)) continue;
@@ -101,4 +169,4 @@ export const voidEl = (tag: string, attrs: readonly Attr[] = []): string => {
 
 /** Render an element whose only child is escaped text content. */
 export const textEl = (tag: string, attrs: readonly Attr[], text: string): string =>
-  el(tag, attrs, escapeText(text));
+  `<${tag}${attrString(attrs)}>${escapeText(text)}</${tag}>`;

@@ -227,7 +227,17 @@ import {
   StyleCollector,
   stylesheetText,
 } from './csp.js';
-import { type Attr, el, escapeText, textEl, voidEl } from './html.js';
+import {
+  type Attr,
+  el,
+  escapeAttr,
+  escapeGridText,
+  escapeText,
+  pushAttrs,
+  pushStaticNamedAttrs,
+  textEl,
+  voidEl,
+} from './html.js';
 import { readKnots } from '@fuaran-ui/schema';
 import { toHtmlCited } from './markdown.js';
 
@@ -276,12 +286,14 @@ interface ServerBudget {
   skeletonRows: number;
 }
 
+const EMPTY_ATTRS: readonly Attr[] = [];
+
 /** Per-render context: the host binding sources + the fragment registry + cycle guard. */
 interface ServerContext {
   readonly sources: BindingSources;
   readonly fragments: ReadonlyMap<string, Node<unknown>>;
   readonly expandingFragments: ReadonlySet<string>;
-  readonly nodeDepth: number;
+  nodeDepth: number;
   readonly budget: ServerBudget;
   /**
    * Phase 1037 — the ambient destination policy (WIRE_FORMAT §14.1), the server
@@ -385,12 +397,48 @@ const resolvedValueText = (
 
 // ─── The node wrapper + kind dispatch ─────────────────────────────────────────
 
-const renderChildren = (ctx: ServerContext, nodes: readonly Node<unknown>[]): string =>
-  nodes.map((n) => renderNode(ctx, n)).join('');
+const pushOpenStatic = (out: string[], tag: string, attrs: readonly Attr[]): void => {
+  out.push('<', tag);
+  pushStaticNamedAttrs(out, attrs);
+  out.push('>');
+};
+
+const pushOpenChecked = (out: string[], tag: string, attrs: readonly Attr[]): void => {
+  out.push('<', tag);
+  pushAttrs(out, attrs);
+  out.push('>');
+};
+
+const pushClose = (out: string[], tag: string): void => {
+  out.push('</', tag, '>');
+};
+
+const pushTextStatic = (out: string[], tag: string, attrs: readonly Attr[], text: string): void => {
+  pushOpenStatic(out, tag, attrs);
+  out.push(escapeText(text));
+  pushClose(out, tag);
+};
+
+const renderChildrenInto = (
+  ctx: ServerContext,
+  nodes: readonly Node<unknown>[],
+  out: string[],
+): void => {
+  for (let i = 0; i < nodes.length; i++) {
+    renderNodeInto(ctx, nodes[i]!, out);
+  }
+};
 
 const renderNode = (ctx: ServerContext, node: Node<unknown>): string => {
+  const buf: string[] = [];
+  renderNodeInto(ctx, node, buf);
+  return buf.join('');
+};
+
+const renderNodeInto = (ctx: ServerContext, node: Node<unknown>, out: string[]): void => {
   if (ctx.nodeDepth > MAX_NODE_DEPTH) {
-    return textEl(
+    pushTextStatic(
+      out,
       'div',
       [
         ['id', node.id],
@@ -401,12 +449,14 @@ const renderNode = (ctx: ServerContext, node: Node<unknown>): string => {
       ],
       `[subtree omitted: nesting exceeds the wire limit MaxDepth = ${MAX_NODE_DEPTH}]`,
     );
+    return;
   }
   if (ctx.expandingFragments.size > 0) {
     if (ctx.budget.expandedNodes >= MAX_NODES) {
       let fragName = '';
       for (const f of ctx.expandingFragments) fragName = f;
-      return textEl(
+      pushTextStatic(
+        out,
         'div',
         [
           ['class', 'fuaran-depth-exceeded'],
@@ -415,42 +465,50 @@ const renderNode = (ctx: ServerContext, node: Node<unknown>): string => {
         ],
         `[fuaran:fragment budget exceeded '${fragName}']`,
       );
+      return;
     }
     ctx.budget.expandedNodes += 1;
   }
-  const childCtx: ServerContext = { ...ctx, nodeDepth: ctx.nodeDepth + 1 };
-  // Phase 1535 — CONDITIONAL PRESENCE, before anything else is computed. A
-  // resolved `false` on `node.visible` emits NOTHING: no element, no
-  // placeholder, no comment marker, no `aria-hidden`, nothing in the layout and
-  // nothing in the accessibility tree.
-  //
-  // The rule is `isNodeVisible`, the same call the client renderer makes against
-  // the same seeded sources — which is what makes hydration agree. The guard
-  // sits on this one function rather than at every call site that produces a
-  // child, so a kind added tomorrow inherits it without anyone remembering to.
-  if (!isNodeVisible(ctx.sources, node)) return '';
+  if (!isNodeVisible(ctx.sources, node)) return;
+
   let className = nodeClassName(node.kind, node.style);
   if (node.motion !== undefined) className += ` fuaran-motion-${motionVar(node.motion)}`;
 
-  // Phase 1112 -- the node-level tooltip trait. An EMPTY resolved hint emits
-  // nothing at all: a declared hint that says nothing is markup that reveals an
-  // empty box on hover, and the wrapper class / focus stop / describedby would
-  // then advertise a description that is not there.
   const resolvedHint =
     node.tooltip === undefined ? undefined : renderText(ctx.sources, node.tooltip);
   const tooltipText =
     resolvedHint !== undefined && resolvedHint.trim() !== '' ? resolvedHint : undefined;
   if (tooltipText !== undefined) className += ' fuaran-has-tooltip';
 
-  // Accessibility first, then sanitized extra-attributes (extra overrides a11y,
-  // mirroring the client's `Object.assign` order).
-  //
-  // Phase 951 — but routed: a kind whose body IS the node's semantic element
-  // takes the a11y attributes (plus the `aria-*` half of extraAttributes) onto
-  // that element, leaving the wrapper only the `data-*` addressing half beside
-  // data-fuaran-node-id. Every other kind is unchanged. The predicate is shared
-  // with the client tier and with both F# renderers, so the placement cannot
-  // fork by host.
+  const direction = textDirectionAttr(node.style.direction);
+
+  // Fast path: ordinary nodes without accessibility, extraAttributes, or tooltip
+  // skip allocating `dyn` / `semantic` maps and `Object.entries` arrays.
+  if (
+    node.accessibility === undefined &&
+    node.extraAttributes === undefined &&
+    tooltipText === undefined
+  ) {
+    const escapedId = escapeAttr(node.id);
+    out.push(
+      '<div id="',
+      escapedId,
+      '" data-fuaran-node-id="',
+      escapedId,
+      '" class="',
+      escapeAttr(className),
+      direction === undefined ? '">' : `" dir="${direction}">`,
+    );
+    ctx.nodeDepth += 1;
+    try {
+      renderKindInto(ctx, node, EMPTY_ATTRS, out);
+    } finally {
+      ctx.nodeDepth -= 1;
+    }
+    out.push('</div>');
+    return;
+  }
+
   const dyn: Record<string, string> = {};
   const semantic: Record<string, string> = {};
   const forwards = forwardsToSemanticElement(node.kind);
@@ -467,9 +525,6 @@ const renderNode = (ctx: ServerContext, node: Node<unknown>): string => {
     }
   }
 
-  // Phase 1112 -- route the hint's description and, where the wrapper is the
-  // described element, its focus stop. The two travel together by construction:
-  // see `tooltipRidesSemanticElement`.
   if (tooltipText !== undefined) {
     const hintId = tooltipHintId(node.id);
     if (tooltipRidesSemanticElement(node.kind)) {
@@ -480,12 +535,8 @@ const renderNode = (ctx: ServerContext, node: Node<unknown>): string => {
     }
   }
 
-  // Phase 1472 / Phase 1696 — the DECLARED direction rides the wrapper, first
-  // among the attributes that follow `class`, which is where the reference host
-  // and `fuaran-rs` put it. It is the other half of §3.1: the `fuaran-dir-*`
-  // class in `className` isolates the run, this states which way it reads.
-  const direction = textDirectionAttr(node.style.direction);
-
+  // Always run `pushOpenChecked` (`isSafeAttributeName` + `escapeAttr`) when
+  // dynamic / extraAttributes are present on the wrapper.
   const attrs: Attr[] = [
     ['id', node.id],
     ['data-fuaran-node-id', node.id],
@@ -493,97 +544,79 @@ const renderNode = (ctx: ServerContext, node: Node<unknown>): string => {
     ...(direction === undefined ? [] : ([['dir', direction]] as Attr[])),
     ...Object.entries(dyn),
   ];
-
-  // The hint element itself -- a sibling of the body inside the wrapper, which is
-  // what makes it HOVERABLE: the pointer moving from the node onto the hint never
-  // leaves the wrapper, so the `:hover` that revealed it still holds (WCAG
-  // 1.4.13). Placed after the body so the reading order is thing-then-description.
-  const body = renderKind(childCtx, node, Object.entries(semantic));
-  const hintEl =
-    tooltipText === undefined
-      ? ''
-      : textEl(
-          'span',
-          [
-            ['id', tooltipHintId(node.id)],
-            ['class', 'fuaran-tooltip'],
-            ['role', 'tooltip'],
-          ],
-          tooltipText,
-        );
-  return el('div', attrs, body + hintEl);
+  pushOpenChecked(out, 'div', attrs);
+  const semanticEntries = Object.entries(semantic);
+  ctx.nodeDepth += 1;
+  try {
+    renderKindInto(ctx, node, semanticEntries, out);
+  } finally {
+    ctx.nodeDepth -= 1;
+  }
+  if (tooltipText !== undefined) {
+    pushTextStatic(
+      out,
+      'span',
+      [
+        ['id', tooltipHintId(node.id)],
+        ['class', 'fuaran-tooltip'],
+        ['role', 'tooltip'],
+      ],
+      tooltipText,
+    );
+  }
+  out.push('</div>');
 };
 
-const renderKind = (
+const renderKindInto = (
   ctx: ServerContext,
   node: Node<unknown>,
-  // Phase 951 — the node's a11y projection, for the kinds that carry it on
-  // their own semantic element. `[]` for every other kind.
-  semanticAttrs: readonly Attr[] = [],
-): string => {
+  semanticAttrs: readonly Attr[],
+  out: string[],
+): void => {
   const kind = node.kind;
   switch (kind.kind) {
     case 'Layout':
-      return renderLayout(ctx, node.id, kind.layout, semanticAttrs);
+      renderLayoutInto(ctx, node.id, kind.layout, semanticAttrs, out);
+      return;
     case 'Display':
-      return renderDisplay(
-        ctx,
-        String(node.id),
-        node.state,
-        node.style,
-        kind.display,
-        semanticAttrs,
+      out.push(
+        renderDisplay(ctx, String(node.id), node.state, node.style, kind.display, semanticAttrs),
       );
+      return;
     case 'Input':
-      return renderInput(ctx, node.id, node.style, kind.input, semanticAttrs);
+      out.push(renderInput(ctx, node.id, node.style, kind.input, semanticAttrs));
+      return;
     case 'Visualisation':
-      return renderVis(ctx, String(node.id), node.state, kind.visualisation);
+      renderVisInto(ctx, String(node.id), node.state, kind.visualisation, out);
+      return;
     case 'ErrorBoundary':
-      // No error server-side — render the child inert (mirrors the client
-      // boundary's no-error path).
-      return renderNode(ctx, kind.spec.child);
+      renderNodeInto(ctx, kind.spec.child, out);
+      return;
     case 'Switch': {
-      // State-bound conditional child (Phase 392). SSR resolves the initial
-      // state value from `ctx.sources.state` and renders the matching case —
-      // else the default. The client's first render reads the same initial
-      // state, so server + client first render match (hydration parity,
-      // docs/SSR.md); a post-hydration SetState re-selects a case.
-      // Phase 768 — the selector is any Binding. State keeps the direct
-      // state-bag read (hydration parity) with the 768-form defaultValue
-      // seeding; other bindings resolve through the resolver, so an SSR switch
-      // on a pre-seeded Selection renders the branch the client will.
       const on = kind.spec.on;
       let raw: unknown;
       if (on.kind === 'State') {
         raw = readState(ctx.sources, on.key);
         if (raw === undefined) raw = on.defaultValue;
       } else {
-        // Phase 1535 — the SCALAR resolver. `tryResolve`'s `Transform` arm is
-        // row-shaped and cannot serve a string slot, so a computed selector fell
-        // through to `default` on every host. Every other binding case resolves
-        // exactly as before.
         raw = tryResolveScalarText(ctx.sources, on);
       }
       const valueStr = raw === undefined || raw === null ? '' : String(raw);
-      // Phase 1535 — first-match-wins over both kinds of case, through the one
-      // shared definition, so this renderer and the client cannot drift on the
-      // order or on what a predicate that fails to resolve means.
       const matched = selectSwitchCase(ctx.sources, valueStr, kind.spec.cases);
-      return renderNode(ctx, matched ?? kind.spec.default);
+      renderNodeInto(ctx, matched ?? kind.spec.default, out);
+      return;
     }
     case 'Custom':
-      return renderCustom(ctx, kind.moduleId, kind.componentId, kind.props, kind.contentHash);
+      out.push(renderCustom(ctx, kind.moduleId, kind.componentId, kind.props, kind.contentHash));
+      return;
     case 'FragmentDecl':
-      return ''; // zero-paint — the decl is a template, not visible output.
+      return;
     case 'FragmentRef':
-      return renderFragmentRef(ctx, node.id, kind.spec.name);
+      renderFragmentRefInto(ctx, node.id, kind.spec.name, out);
+      return;
     case 'Mount':
-      // Isolation/embedding boundary (§4o). Declared empty state until the
-      // guest loader attaches client-side (Phase 266); the guest scope id is
-      // carried as a data attribute so the boundary stays addressable. Mirrors
-      // the F# server renderer's Mount arm (never a throw). Full SSR byte-parity
-      // corpus coverage is a Phase 142 follow-up.
-      return textEl(
+      pushTextStatic(
+        out,
         'div',
         [
           ['class', 'fuaran-mount-placeholder'],
@@ -591,23 +624,20 @@ const renderKind = (
         ],
         `[fuaran:mount '${kind.spec.scopeId}' — guest loader not attached]`,
       );
+      return;
   }
 };
 
 // ─── Layouts ──────────────────────────────────────────────────────────────────
 
-const renderLayout = (
+const renderLayoutInto = (
   ctx: ServerContext,
   parentNodeId: string,
   layout: LayoutKind<unknown>,
-  semanticAttrs: readonly Attr[] = [],
-): string => {
+  semanticAttrs: readonly Attr[],
+  out: string[],
+): void => {
   switch (layout.kind) {
-    // Phase 390 + Phase 3159 (D78) — orthogonal landmark container. Every
-    // `BoxRole` emits its semantic landmark element (`<div|section|main|nav|aside|header|footer>`)
-    // and `.fuaran-box-{role}` class, and honours every `BoxLayout`
-    // (`Auto | Flex | Grid | Masonry`). Headed boxes emit `<header class="fuaran-card-heading">`
-    // + `<div class="fuaran-card-body ...">`.
     case 'Box': {
       const spec = layout.spec;
       const brk = printBreakClasses(spec.keepTogether, spec.breakBefore);
@@ -648,8 +678,6 @@ const renderLayout = (
           cspDeclarations.grid(templateColumns, g.gap),
           gridStyle,
         );
-        // Phase 3206 — the narrow-screen fact rides the layout class, so it is the
-        // same inline and under a strict content policy.
         layoutClass = `fuaran-layout-grid${gridFact(g.templateColumns !== undefined, g.cols)}`;
         siteClass = grid.classSuffix;
         styleAttrs = grid.styleAttrs;
@@ -700,51 +728,51 @@ const renderLayout = (
           : [];
 
       if (spec.heading !== undefined) {
-        const header = textEl(
+        pushOpenStatic(out, roleTag, [
+          ['class', `${roleClass}${themeCsp.classSuffix}${brk}`],
+          ...keyAttrs,
+          ...themeCsp.styleAttrs,
+          ...(themeRefusalAttrs as Attr[]),
+        ]);
+        pushTextStatic(
+          out,
           'header',
           [['class', 'fuaran-card-heading']],
           renderText(ctx.sources, spec.heading),
         );
-        const body = el(
-          'div',
-          [
-            ['class', `fuaran-card-body ${layoutClass}${siteClass}`],
-            ...styleAttrs,
-            ...refusalAttrs,
-          ],
-          renderChildren(ctx, spec.children),
-        );
-        return el(
-          roleTag,
-          [
-            ['class', `${roleClass}${themeCsp.classSuffix}${brk}`],
-            ...keyAttrs,
-            ...themeCsp.styleAttrs,
-            ...(themeRefusalAttrs as Attr[]),
-          ],
-          header + body,
-        );
+        pushOpenStatic(out, 'div', [
+          ['class', `fuaran-card-body ${layoutClass}${siteClass}`],
+          ...styleAttrs,
+          ...refusalAttrs,
+        ]);
+        renderChildrenInto(ctx, spec.children, out);
+        pushClose(out, 'div');
+        pushClose(out, roleTag);
+        return;
       }
 
-      return el(
-        roleTag,
-        [
-          ['class', `${roleClass} ${layoutClass}${themeCsp.classSuffix}${siteClass}${brk}`],
-          ...keyAttrs,
-          ...mergedStyleAttrs,
-          ...refusalAttrs,
-          ...(themeRefusalAttrs as Attr[]),
-        ],
-        renderChildren(ctx, spec.children),
-      );
+      pushOpenStatic(out, roleTag, [
+        ['class', `${roleClass} ${layoutClass}${themeCsp.classSuffix}${siteClass}${brk}`],
+        ...keyAttrs,
+        ...mergedStyleAttrs,
+        ...refusalAttrs,
+        ...(themeRefusalAttrs as Attr[]),
+      ]);
+      renderChildrenInto(ctx, spec.children, out);
+      pushClose(out, roleTag);
+      return;
     }
 
     case 'SplitPanel': {
       const weightLeft = Math.max(0, Math.min(1, layout.spec.weight));
       const weightRight = 1 - weightLeft;
-      const rendered = layout.spec.children.map((c) => renderNode(ctx, c));
-      // Phase 1545 — the two panes are one node, so the slot discriminator is
-      // what keeps their generated classes apart when the weights are equal.
+      // Preserve pre-3064 CSP style-collector registration order: children walk
+      // before `split-left` and `split-right` register into `ctx.styles`.
+      const leftBuf: string[] = [];
+      const rightBuf: string[] = [];
+      for (let i = 0; i < layout.spec.children.length; i++) {
+        renderNodeInto(ctx, layout.spec.children[i]!, i === 0 ? leftBuf : rightBuf);
+      }
       const leftCsp = cspStyle(
         ctx,
         parentNodeId,
@@ -759,141 +787,111 @@ const renderLayout = (
         cspDeclarations.splitPane(weightRight),
         `flex:${weightRight.toFixed(6)} 1 0`,
       );
-      const left = el(
-        'div',
-        [
-          ['class', `fuaran-split-pane fuaran-split-pane-left${leftCsp.classSuffix}`],
-          ...leftCsp.styleAttrs,
-        ],
-        rendered.slice(0, 1).join(''),
-      );
-      const right = el(
-        'div',
-        [
-          ['class', `fuaran-split-pane fuaran-split-pane-right${rightCsp.classSuffix}`],
-          ...rightCsp.styleAttrs,
-        ],
-        rendered.slice(1).join(''),
-      );
-      return el('div', [['class', 'fuaran-layout-split-panel']], left + right);
+      out.push('<div class="fuaran-layout-split-panel">');
+      pushOpenStatic(out, 'div', [
+        ['class', `fuaran-split-pane fuaran-split-pane-left${leftCsp.classSuffix}`],
+        ...leftCsp.styleAttrs,
+      ]);
+      for (let i = 0; i < leftBuf.length; i++) out.push(leftBuf[i]!);
+      pushClose(out, 'div');
+      pushOpenStatic(out, 'div', [
+        ['class', `fuaran-split-pane fuaran-split-pane-right${rightCsp.classSuffix}`],
+        ...rightCsp.styleAttrs,
+      ]);
+      for (let i = 0; i < rightBuf.length; i++) out.push(rightBuf[i]!);
+      pushClose(out, 'div');
+      out.push('</div>');
+      return;
     }
 
     case 'Tabs':
-      return renderTabs(ctx, parentNodeId, layout.spec);
+      renderTabsInto(ctx, parentNodeId, layout.spec, out);
+      return;
 
     case 'SummaryList': {
-      const header =
-        layout.spec.heading !== undefined
-          ? textEl(
-              'header',
-              [['class', 'fuaran-summary-list-heading']],
-              renderText(ctx.sources, layout.spec.heading),
-            )
-          : '';
-      const body = el(
-        'div',
-        [['class', 'fuaran-summary-list-body']],
-        renderChildren(ctx, layout.spec.children),
-      );
-      return el('section', [['class', 'fuaran-layout-summary-list']], header + body);
+      out.push('<section class="fuaran-layout-summary-list">');
+      if (layout.spec.heading !== undefined) {
+        pushTextStatic(
+          out,
+          'header',
+          [['class', 'fuaran-summary-list-heading']],
+          renderText(ctx.sources, layout.spec.heading),
+        );
+      }
+      out.push('<div class="fuaran-summary-list-body">');
+      renderChildrenInto(ctx, layout.spec.children, out);
+      out.push('</div></section>');
+      return;
     }
 
     case 'Disclosure': {
       const resolvedOpen = tryResolve(ctx.sources, layout.spec.open) ?? layout.spec.defaultOpen;
-      const summary = textEl(
+      out.push(
+        resolvedOpen === true
+          ? '<details class="fuaran-layout-disclosure" open>'
+          : '<details class="fuaran-layout-disclosure">',
+      );
+      pushTextStatic(
+        out,
         'summary',
         [['class', 'fuaran-disclosure-summary']],
         renderText(ctx.sources, layout.spec.heading),
       );
-      const body = el(
-        'div',
-        [['class', 'fuaran-disclosure-body']],
-        renderChildren(ctx, layout.spec.children),
-      );
-      return el(
-        'details',
-        [
-          ['class', 'fuaran-layout-disclosure'],
-          ['open', resolvedOpen === true],
-        ],
-        summary + body,
-      );
+      out.push('<div class="fuaran-disclosure-body">');
+      renderChildrenInto(ctx, layout.spec.children, out);
+      out.push('</div></details>');
+      return;
     }
 
     case 'Modal': {
-      // Phase 289 overlay render-fidelity contract: ALWAYS in the DOM (no
-      // portal); closed = the `hidden` attribute; positioned by CSS. Inert
-      // server-side (handlers attach on hydration). Body order: heading, dismiss
-      // button, then the children body — parity-locked with the client + F#.
-      //
-      // Phase 1119 — the SSR floor for a Popover, and the honest one. A
-      // no-script host cannot measure an anchor, so it cannot place a surface
-      // against one: what it emits is the popover IN FLOW at the node's own
-      // document position, with no scrim and no `aria-modal`. An emitter that
-      // wants the static render to read correctly puts the popover node
-      // immediately after its anchor — WIRE_FORMAT.md §3.6.11, not a property
-      // of this file. The markup is byte-identical to the client renderer's.
       const isOpen = tryResolve(ctx.sources, layout.spec.open) === true;
-      // Every emitted class name is a LITERAL at its call site, never composed
-      // from a family prefix — the class vocabulary is parity-locked across the
-      // host tiers and read out of the source.
-      const surfaceChildren = (
+      const pushSurfaceChildren = (
         headingClass: string,
         dismissClass: string,
         bodyClass: string,
         headingId?: string,
-      ): string => {
-        const headingAttrs: Attr[] =
-          headingId !== undefined
-            ? [
-                ['id', headingId],
-                ['class', headingClass],
-              ]
-            : [['class', headingClass]];
-        const heading =
-          layout.spec.heading !== undefined
-            ? textEl('h2', headingAttrs, renderText(ctx.sources, layout.spec.heading))
-            : '';
-        const dismiss = layout.spec.dismissable
-          ? textEl(
-              'button',
-              [
-                ['class', dismissClass],
-                ['type', 'button'],
-                ['aria-label', 'Close'],
-              ],
-              '×',
-            )
-          : '';
-        const body = el('div', [['class', bodyClass]], renderChildren(ctx, layout.spec.children));
-        return heading + dismiss + body;
+      ): void => {
+        if (layout.spec.heading !== undefined) {
+          const headingAttrs: Attr[] =
+            headingId !== undefined
+              ? [
+                  ['id', headingId],
+                  ['class', headingClass],
+                ]
+              : [['class', headingClass]];
+          pushTextStatic(out, 'h2', headingAttrs, renderText(ctx.sources, layout.spec.heading));
+        }
+        if (layout.spec.dismissable) {
+          pushTextStatic(
+            out,
+            'button',
+            [
+              ['class', dismissClass],
+              ['type', 'button'],
+              ['aria-label', 'Close'],
+            ],
+            '×',
+          );
+        }
+        out.push('<div class="', bodyClass, '">');
+        renderChildrenInto(ctx, layout.spec.children, out);
+        out.push('</div>');
       };
       if (layout.spec.modality === 'Popover') {
-        const surface = el(
-          'div',
-          [
-            ['class', 'fuaran-popover-surface'],
-            ['role', 'dialog'],
-          ],
-          surfaceChildren(
-            'fuaran-popover-heading',
-            'fuaran-popover-dismiss',
-            'fuaran-popover-body',
-          ),
-        );
         const popoverAttrs: Attr[] = [['class', 'fuaran-popover']];
         if (!isOpen) popoverAttrs.push(['hidden', true]);
-        // The declared anchor RIDES the static render — it records that the id
-        // was read, and it is the hook the client control resolves on mount. It
-        // is explicitly not coverage: nothing in a no-script host acts on it.
         if (layout.spec.anchor !== undefined)
           popoverAttrs.push(['data-fuaran-popover-anchor', layout.spec.anchor]);
-        return el('div', popoverAttrs, surface);
+        pushOpenStatic(out, 'div', popoverAttrs);
+        out.push('<div class="fuaran-popover-surface" role="dialog">');
+        pushSurfaceChildren(
+          'fuaran-popover-heading',
+          'fuaran-popover-dismiss',
+          'fuaran-popover-body',
+        );
+        out.push('</div></div>');
+        return;
       }
-      // Phase 2877 — `.fuaran-modal-dialog` is the single semantic dialog
-      // element carrying role, `aria-modal`, accessible name, and forwarded
-      // `semanticAttrs`; `.fuaran-node` and `.fuaran-modal-overlay` stay plain
-      // containers.
       const rolePair = semanticAttrs.find(([k]) => k === 'role');
       const ariaModalPair = semanticAttrs.find(([k]) => k === 'aria-modal');
       const roleValue = typeof rolePair?.[1] === 'string' ? rolePair[1] : 'dialog';
@@ -915,25 +913,21 @@ const renderLayout = (
       ];
       if (headingId !== undefined) dialogAttrs.push(['aria-labelledby', headingId]);
       dialogAttrs.push(...remainingSemanticAttrs);
-      const dialog = el(
-        'div',
-        dialogAttrs,
-        surfaceChildren(
-          'fuaran-modal-heading',
-          'fuaran-modal-dismiss',
-          'fuaran-modal-body',
-          headingId,
-        ),
-      );
       const overlayAttrs: Attr[] = [['class', 'fuaran-modal-overlay']];
       if (!isOpen) overlayAttrs.push(['hidden', true]);
-      return el('div', overlayAttrs, dialog);
+      pushOpenStatic(out, 'div', overlayAttrs);
+      pushOpenChecked(out, 'div', dialogAttrs);
+      pushSurfaceChildren(
+        'fuaran-modal-heading',
+        'fuaran-modal-dismiss',
+        'fuaran-modal-body',
+        headingId,
+      );
+      out.push('</div></div>');
+      return;
     }
 
     case 'ScrollArea': {
-      // Phase 289 — overflow/scroll container. The scroll axis is a class (CSS
-      // owns `overflow`); optional pixel bounds are an inline max-height /
-      // max-width style (identical SSR↔CSR).
       const axisClass =
         layout.spec.orientation === 'Horizontal'
           ? 'fuaran-scrollarea fuaran-scrollarea-horizontal'
@@ -958,37 +952,31 @@ const renderLayout = (
         ...(layout.spec.followEnd === true ? [['data-fuaran-follow-end', 'true'] as Attr] : []),
         ...scroll.styleAttrs,
       ];
-      return el('div', attrs, renderChildren(ctx, layout.spec.children));
+      pushOpenStatic(out, 'div', attrs);
+      renderChildrenInto(ctx, layout.spec.children, out);
+      out.push('</div>');
+      return;
     }
 
     case 'Stepper': {
       const activeIndex =
         tryResolveFieldValue((held) => held as number, ctx.sources, layout.spec.activeStep) ?? 0;
       const children = layout.spec.children;
-      const steps = children
-        .map((_, i) =>
-          textEl(
-            'li',
-            [
-              [
-                'class',
-                i === activeIndex
-                  ? 'fuaran-stepper-step fuaran-stepper-step-active'
-                  : 'fuaran-stepper-step',
-              ],
-            ],
-            String(i + 1),
-          ),
-        )
-        .join('');
-      const numbers = el('ol', [['class', 'fuaran-stepper-numbers']], steps);
+      out.push('<div class="fuaran-layout-stepper"><ol class="fuaran-stepper-numbers">');
+      for (let i = 0; i < children.length; i++) {
+        out.push(
+          i === activeIndex
+            ? '<li class="fuaran-stepper-step fuaran-stepper-step-active">'
+            : '<li class="fuaran-stepper-step">',
+          String(i + 1),
+          '</li>',
+        );
+      }
+      out.push('</ol><div class="fuaran-stepper-body">');
       const activeChild = children[activeIndex];
-      const body = el(
-        'div',
-        [['class', 'fuaran-stepper-body']],
-        activeChild !== undefined ? renderNode(ctx, activeChild) : '',
-      );
-      return el('div', [['class', 'fuaran-layout-stepper']], numbers + body);
+      if (activeChild !== undefined) renderNodeInto(ctx, activeChild, out);
+      out.push('</div></div>');
+      return;
     }
   }
 };
@@ -1001,11 +989,12 @@ interface PerTab {
   readonly disabled: boolean;
 }
 
-const renderTabs = (
+const renderTabsInto = (
   ctx: ServerContext,
   parentNodeId: string,
   spec: Extract<LayoutKind<unknown>, { kind: 'Tabs' }>['spec'],
-): string => {
+  out: string[],
+): void => {
   const labelFromChild = (child: Node<unknown>): string => {
     if (
       child.kind.kind === 'Layout' &&
@@ -1056,61 +1045,52 @@ const renderTabs = (
   const tabId = (i: number): string => `${parentNodeId}-tab-${i}`;
   const panelId = (i: number): string => `${parentNodeId}-panel-${i}`;
 
-  const tabs = perTab
-    .map((t, i) => {
-      const isActive = i === activeIndex;
-      const cls = [
-        'fuaran-tab',
-        isActive ? 'fuaran-tab-active' : '',
-        t.disabled ? 'fuaran-tab-disabled' : '',
-      ]
-        .filter(Boolean)
-        .join(' ');
-      const inner =
-        (t.icon !== undefined ? iconHook('fuaran-tab-icon', t.icon) : '') +
-        textEl('span', [['class', 'fuaran-tab-label']], t.label);
-      const attrs: Attr[] = [
-        ['id', tabId(i)],
-        ['class', cls],
-        ['role', 'tab'],
-        ['aria-selected', isActive ? 'true' : 'false'],
-        ['aria-controls', panelId(i)],
-        ['tabindex', isActive ? 0 : -1],
-        ['data-tab-index', i],
-      ];
-      if (t.disabled) {
-        attrs.push(['aria-disabled', 'true'], ['disabled', true]);
-      }
-      return el('button', attrs, inner);
-    })
-    .join('');
-
-  const bar = el(
-    'div',
-    [
-      ['class', 'fuaran-tabs-bar'],
-      ['role', 'tablist'],
-      ['aria-orientation', isVertical ? 'vertical' : 'horizontal'],
-    ],
-    tabs,
+  out.push(
+    '<div class="fuaran-layout-tabs ',
+    orientationClass,
+    '"><div class="fuaran-tabs-bar" role="tablist" aria-orientation="',
+    isVertical ? 'vertical' : 'horizontal',
+    '">',
   );
-
-  const panel =
-    activeChild !== undefined
-      ? el(
-          'div',
-          [
-            ['id', panelId(activeIndex)],
-            ['role', 'tabpanel'],
-            ['aria-labelledby', tabId(activeIndex)],
-            ['tabindex', 0],
-            ['class', 'fuaran-tabs-panel'],
-          ],
-          renderNode(ctx, activeChild),
-        )
-      : '';
-  const panels = el('div', [['class', 'fuaran-tabs-panels']], panel);
-  return el('div', [['class', `fuaran-layout-tabs ${orientationClass}`]], bar + panels);
+  for (let i = 0; i < perTab.length; i++) {
+    const t = perTab[i]!;
+    const isActive = i === activeIndex;
+    const cls = isActive
+      ? t.disabled
+        ? 'fuaran-tab fuaran-tab-active fuaran-tab-disabled'
+        : 'fuaran-tab fuaran-tab-active'
+      : t.disabled
+        ? 'fuaran-tab fuaran-tab-disabled'
+        : 'fuaran-tab';
+    const attrs: Attr[] = [
+      ['id', tabId(i)],
+      ['class', cls],
+      ['role', 'tab'],
+      ['aria-selected', isActive ? 'true' : 'false'],
+      ['aria-controls', panelId(i)],
+      ['tabindex', isActive ? 0 : -1],
+      ['data-tab-index', i],
+    ];
+    if (t.disabled) {
+      attrs.push(['aria-disabled', 'true'], ['disabled', true]);
+    }
+    pushOpenStatic(out, 'button', attrs);
+    if (t.icon !== undefined) out.push(iconHook('fuaran-tab-icon', t.icon));
+    out.push('<span class="fuaran-tab-label">', escapeText(t.label), '</span></button>');
+  }
+  out.push('</div><div class="fuaran-tabs-panels">');
+  if (activeChild !== undefined) {
+    pushOpenStatic(out, 'div', [
+      ['id', panelId(activeIndex)],
+      ['role', 'tabpanel'],
+      ['aria-labelledby', tabId(activeIndex)],
+      ['tabindex', 0],
+      ['class', 'fuaran-tabs-panel'],
+    ]);
+    renderNodeInto(ctx, activeChild, out);
+    out.push('</div>');
+  }
+  out.push('</div></div>');
 };
 
 // ─── Displays ─────────────────────────────────────────────────────────────────
@@ -3008,64 +2988,59 @@ const renderFileUpload = (
 
 // ─── Visualisations ───────────────────────────────────────────────────────────
 
-const renderVis = (
+const renderVisInto = (
   ctx: ServerContext,
   nodeId: string,
   state: StateBehaviour<unknown>,
   vis: VisKind<unknown>,
-): string => {
+  out: string[],
+): void => {
   switch (vis.kind) {
     case 'Grid':
-      // Phase 393 — a static read-only grid renders the semantic <table> leg (byte-identical
-      // to the retired Table); a data-bound grid takes the ordinary grid path.
-      return vis.spec.staticRows !== undefined
-        ? renderTable(
-            ctx,
-            vis.spec.staticRows,
-            gridPrintBreakClasses(vis.spec.keepRowsTogether, vis.spec.repeatHeader),
-            vis.spec.columns,
-            staticSelectedKey(ctx, nodeId, vis.spec.columns, vis.spec.rowKeyField),
-            exportOffered(ctx.readerExport, vis.spec.exportable) ? nodeId : undefined,
-          )
-        : renderGrid(ctx, nodeId, state, vis.spec);
+      if (vis.spec.staticRows !== undefined) {
+        renderTableInto(
+          ctx,
+          vis.spec.staticRows,
+          gridPrintBreakClasses(vis.spec.keepRowsTogether, vis.spec.repeatHeader),
+          vis.spec.columns,
+          staticSelectedKey(ctx, nodeId, vis.spec.columns, vis.spec.rowKeyField),
+          exportOffered(ctx.readerExport, vis.spec.exportable) ? nodeId : undefined,
+          out,
+        );
+      } else {
+        renderGridInto(ctx, nodeId, state, vis.spec, out);
+      }
+      return;
     case 'Chart':
-      return renderChart(ctx, nodeId, state, vis.spec);
+      out.push(renderChart(ctx, nodeId, state, vis.spec));
+      return;
     case 'Map':
-      return renderMap(ctx, nodeId, state, vis.spec);
+      out.push(renderMap(ctx, nodeId, state, vis.spec));
+      return;
   }
 };
 
 // ─── The bound grid (Phase 2803 — the reference server renderer's table) ─────
-//
-// A `DataGrid` whose rows come from a binding, byte-identical with the reference
-// server renderer's `ElementPlan.VisPlan.boundGrid` for the same document and
-// data: its state slots, else — when the source resolves where the page is
-// rendered — the table the first-party client draws before any interaction,
-// else the placeholder naming why. The fidelity record's DataGrid fallback is
-// the contract: the declared columns in order, each display cell a `<span>`
-// holding the value through the column's declared format, the effective sort,
-// the requested page with the renderer-owned pager, the window a
-// `windowStateKey` presents, the selected row and the row-action marker. What
-// needs script to mean anything switches on at hydration and is not drawn here:
-// the edit inputs (an editable cell is its display text), the reorder handles,
-// the transfer chrome and the export control.
 
 /**
  * The most rows a server-rendered bound grid draws — the reference server
- * renderer's `BoundGridRowLimit`. Past it the first that many presented rows
- * are drawn and the total stated (`aria-rowcount` and the pager status), never
- * the whole table. A grid declaring a page at or under it is never cut.
+ * renderer's `BoundGridRowLimit`.
  */
 const BOUND_GRID_ROW_LIMIT = 1000;
 
-// The grid's text, escaped as the reference server renderer escapes text: the
-// quotes too, so a header, a cell and a placeholder reason are byte-identical
-// across the two server renderers. Equivalent markup either way.
-const gridText = (value: string): string =>
-  escapeText(value).replace(/"/g, '&quot;').replace(/'/g, '&apos;');
-
 const gridTextEl = (tag: string, attrs: readonly Attr[], text: string): string =>
-  el(tag, attrs, gridText(text));
+  el(tag, attrs, escapeGridText(text));
+
+const pushGridTextStatic = (
+  out: string[],
+  tag: string,
+  attrs: readonly Attr[],
+  text: string,
+): void => {
+  pushOpenStatic(out, tag, attrs);
+  out.push(escapeGridText(text));
+  pushClose(out, tag);
+};
 
 // Why a bound grid's source did not resolve on the server, in the reference
 // renderer's words: a page published as static HTML says what is missing.
@@ -3075,8 +3050,6 @@ const unresolvedGridReason = (
 ): string => {
   if (resolution.kind === 'Errored') return 'the source failed to resolve';
   if (source.kind === 'Query') return `the host supplied no rows for query "${source.name}"`;
-  // The encoder's own reading of a declared default (Phase 1656): the decoder's
-  // provenance where it set it, else an authored value that is not null.
   if (
     source.kind === 'State' &&
     !(source.defaultDeclared ?? (source.defaultValue !== undefined && source.defaultValue !== null))
@@ -3085,20 +3058,44 @@ const unresolvedGridReason = (
   return 'the source does not resolve on the server';
 };
 
-// Phase 2768 — a bound grid declaring `exportable`, under a policy that honours
-// it, is followed by its no-script link: the resolved rows in the effective sort
-// under the header row the field metadata fills, a host-paged source's one page
-// named as such.
-const renderGrid = (
+const buildExportLinkHtml = (
+  nodeId: string,
+  label: string,
+  [headers, rows]: ExportRecords,
+): string | undefined => {
+  const href = inlineHref(csvDocument(headers, rows));
+  if (href === null) return undefined;
+  return textEl(
+    'a',
+    [
+      ['class', 'fuaran-grid-export'],
+      ['href', href],
+      ['download', exportFilename(nodeId)],
+      ['aria-label', label],
+      ['title', label],
+    ],
+    'Export CSV',
+  );
+};
+
+const renderGridInto = (
   ctx: ServerContext,
   nodeId: string,
   state: StateBehaviour<unknown>,
   declared: Extract<VisKind<unknown>, { kind: 'Grid' }>['spec'],
-): string => {
-  const grid = renderGridBody(ctx, nodeId, state, declared);
-  if (!exportOffered(ctx.readerExport, declared.exportable)) return grid;
+  out: string[],
+): void => {
+  if (!exportOffered(ctx.readerExport, declared.exportable)) {
+    renderGridBodyInto(ctx, nodeId, state, declared, out);
+    return;
+  }
+  const gridBuf: string[] = [];
+  renderGridBodyInto(ctx, nodeId, state, declared, gridBuf);
   const { resolution, fields } = resolveRowsWithFields(ctx.sources, declared.source);
-  if (resolution.kind !== 'Resolved') return grid;
+  if (resolution.kind !== 'Resolved') {
+    for (let i = 0; i < gridBuf.length; i++) out.push(gridBuf[i]!);
+    return;
+  }
   const spec = withColumnHeaders(fields, declared);
   const sorted = sortRowsByDescriptor(
     spec.columns,
@@ -3106,33 +3103,41 @@ const renderGrid = (
     asArray<unknown>(resolution.value),
   );
   const hostPages = gridPage(ctx.sources, spec, sorted.length)?.hostPages ?? false;
-  return withExportLink(
+  const exportLink = buildExportLinkHtml(
     nodeId,
     exportLabel(hostPages, sorted.length),
     gridRecords(ctx.sources.locale ?? '', spec.columns, sorted),
-    grid,
   );
+  if (exportLink === undefined) {
+    for (let i = 0; i < gridBuf.length; i++) out.push(gridBuf[i]!);
+  } else {
+    out.push('<div class="fuaran-grid-exportable">');
+    for (let i = 0; i < gridBuf.length; i++) out.push(gridBuf[i]!);
+    out.push(exportLink, '</div>');
+  }
 };
 
-const renderGridBody = (
+const renderGridBodyInto = (
   ctx: ServerContext,
   nodeId: string,
   state: StateBehaviour<unknown>,
   declared: Extract<VisKind<unknown>, { kind: 'Grid' }>['spec'],
-): string => {
-  // Phase 2209 — one evaluation for the rows and their schema; an empty header
-  // of a data column takes its bound field's column title (WIRE_FORMAT §3.6.27).
+  out: string[],
+): void => {
   const { resolution, fields } = resolveRowsWithFields(ctx.sources, declared.source);
   const spec = withColumnHeaders(fields, declared);
   const printClasses = gridPrintBreakClasses(spec.keepRowsTogether, spec.repeatHeader);
   if (resolution.kind === 'NotResolved' && state.onLoading !== undefined) {
-    return renderNode(ctx, state.onLoading);
+    renderNodeInto(ctx, state.onLoading, out);
+    return;
   }
   if (resolution.kind === 'Errored' && state.onError !== undefined) {
-    return renderNode(ctx, state.onError(bindingResolutionError(nodeId, resolution.message)));
+    renderNodeInto(ctx, state.onError(bindingResolutionError(nodeId, resolution.message)), out);
+    return;
   }
   if (resolution.kind !== 'Resolved') {
-    return gridTextEl(
+    pushGridTextStatic(
+      out,
       'div',
       [
         ['class', `fuaran-grid fuaran-grid-ssr-placeholder${printClasses}`],
@@ -3141,11 +3146,8 @@ const renderGridBody = (
       ],
       `[Grid: ${unresolvedGridReason(spec.source, resolution)} — hydrates client-side]`,
     );
+    return;
   }
-  // Phase 818 / 861 — the effective order: a seeded descriptor, else the
-  // declared initial order. Phase 862 / 1892 — the page and the window through
-  // the client renderer's own rules (a HOST-paged or host-windowed grid slices
-  // nothing).
   const sortDescriptor = effectiveSortDescriptor(spec.sortStateKey, spec.defaultSort, ctx.sources);
   const sorted = sortRowsByDescriptor(
     spec.columns,
@@ -3161,8 +3163,6 @@ const renderGridBody = (
   const pageWindow = gridWindow(ctx.sources, spec, pageRows);
   const inWindow = pageWindow !== undefined ? pageWindow.rows : pageRows;
   const rowOffset = pageOffset + (pageWindow !== undefined && !hostWindows ? pageWindow.offset : 0);
-  // The limit: the first rows, and — where no window already states the range
-  // — a window over them that states the total.
   const shownCount = inWindow.length;
   const overLimit = shownCount > BOUND_GRID_ROW_LIMIT;
   const presented = overLimit ? inWindow.slice(0, BOUND_GRID_ROW_LIMIT) : inWindow;
@@ -3172,11 +3172,9 @@ const renderGridBody = (
       ? { ...pageWindow, rows: presented }
       : { rows: presented, offset: 0, total: shownCount, windowed: true };
   if (presented.length === 0 && state.onEmpty !== undefined) {
-    return renderNode(ctx, state.onEmpty);
+    renderNodeInto(ctx, state.onEmpty, out);
+    return;
   }
-  // The selected row, read as the client reads it: the row key (a `rowKey`
-  // closure, else the `rowKeyField` projection) of the selection published
-  // under the grid's id.
   const rowKeyOf: ((row: unknown) => string) | undefined =
     spec.rowKey ??
     (spec.rowKeyField !== undefined
@@ -3191,209 +3189,206 @@ const renderGridBody = (
     rawSelectedKey !== undefined && rawSelectedKey !== '' && rawSelectedKey !== '<closure>'
       ? rawSelectedKey
       : undefined;
-  // Phase 818 — the client's sortable-header affordance, which it hydrates in
-  // place: a data column of a grid naming a sort state key, unless the column
-  // opts out.
-  const header = (col: ColumnErased<unknown>, colIndex: number): string => {
+
+  const isPagedWrap = paging !== undefined || overLimit;
+  if (isPagedWrap) {
+    out.push('<div class="fuaran-grid-paged">');
+  }
+
+  const rowCountAttr = windowRowCount(window);
+  out.push('<table class="fuaran-grid', escapeAttr(printClasses), '"');
+  if (rowCountAttr !== undefined) {
+    out.push(' aria-rowcount="', escapeAttr(String(rowCountAttr)), '"');
+  }
+  out.push('><thead><tr>');
+
+  for (let colIndex = 0; colIndex < spec.columns.length; colIndex++) {
+    const col = spec.columns[colIndex]!;
     const sortable =
       spec.sortStateKey !== undefined && dataFieldOf(col) !== undefined && col.sortable !== false;
     const active =
       sortable && sortDescriptor !== undefined && sortDescriptor[0] === colIndex
         ? sortDescriptor[1]
         : undefined;
-    return gridTextEl(
-      'th',
-      sortable
-        ? [
-            ['class', 'fuaran-grid-header'],
-            ['data-sortable', ''],
-            ['tabindex', '0'],
-            [
-              'aria-sort',
-              active === undefined ? undefined : active === 'asc' ? 'ascending' : 'descending',
-            ],
-          ]
-        : [['class', 'fuaran-grid-header']],
-      col.label,
-    );
-  };
-  // Phase 2860 — per-row identifying labels for `Checkbox` cell accessible names.
+    if (sortable) {
+      out.push('<th class="fuaran-grid-header" data-sortable="" tabindex="0"');
+      if (active !== undefined) {
+        out.push(' aria-sort="', active === 'asc' ? 'ascending' : 'descending', '"');
+      }
+      out.push('>', escapeGridText(col.label), '</th>');
+    } else {
+      out.push('<th class="fuaran-grid-header">', escapeGridText(col.label), '</th>');
+    }
+  }
+  out.push('</tr></thead><tbody>');
+
   const hasCheckboxCol = spec.columns.some((c) => c.kind.kind === 'Checkbox');
   const rowLabels = hasCheckboxCol
     ? gridRowLabels(ctx.sources, spec.columns, rowKeyOf, rowOffset, presented)
     : undefined;
-  const bodyRow = (row: unknown, rowIndex: number): string => {
+  const interactiveSuffix = gridRowInteractiveClass(spec.onRowClick !== undefined);
+  const needsCellId = spec.columns.some((c) => c.kind.kind === 'Progress');
+
+  for (let rowIndex = 0; rowIndex < presented.length; rowIndex++) {
+    const row = presented[rowIndex];
     const selected =
       selectedKey !== undefined && rowKeyOf !== undefined && rowKeyOf(row) === selectedKey;
     const ariaRowIndex = windowRowIndex(window, rowIndex);
-    const rowLabel = rowLabels?.[rowIndex] ?? `Row ${rowOffset + rowIndex + 1}`;
-    // Phase 1701 — the row-action marker (WIRE_FORMAT.md 3.6.24), appended after
-    // the selection class.
-    return el(
-      'tr',
-      [
-        [
-          'class',
-          (selected ? 'fuaran-grid-row fuaran-grid-row-selected' : 'fuaran-grid-row') +
-            gridRowInteractiveClass(spec.onRowClick !== undefined),
-        ],
-        ['aria-rowindex', ariaRowIndex],
-      ],
-      spec.columns
-        .map((col, colIndex) =>
-          el(
-            'td',
-            [['class', 'fuaran-grid-cell']],
-            renderGridCell(
-              ctx,
-              `${nodeId}-r${rowIndex}-c${colIndex}`,
-              col,
-              colIndex,
-              rowLabel,
-              row,
-            ),
-          ),
-        )
-        .join(''),
+    const rowLabel = hasCheckboxCol
+      ? (rowLabels?.[rowIndex] ?? `Row ${rowOffset + rowIndex + 1}`)
+      : '';
+    out.push(
+      '<tr class="',
+      selected ? 'fuaran-grid-row fuaran-grid-row-selected' : 'fuaran-grid-row',
+      interactiveSuffix,
+      '"',
+    );
+    if (ariaRowIndex !== undefined) {
+      out.push(' aria-rowindex="', String(ariaRowIndex), '"');
+    }
+    out.push('>');
+    for (let colIndex = 0; colIndex < spec.columns.length; colIndex++) {
+      const col = spec.columns[colIndex]!;
+      out.push('<td class="fuaran-grid-cell">');
+      renderGridCellInto(
+        ctx,
+        needsCellId ? `${nodeId}-r${rowIndex}-c${colIndex}` : '',
+        col,
+        colIndex,
+        rowLabel,
+        row,
+        out,
+      );
+      out.push('</td>');
+    }
+    out.push('</tr>');
+  }
+
+  out.push('</tbody></table>');
+
+  const pushPagerStep = (label: string, disabled: boolean): void => {
+    out.push(
+      disabled
+        ? '<button class="fuaran-grid-pager-step" type="button" disabled="true">'
+        : '<button class="fuaran-grid-pager-step" type="button">',
+      escapeText(label),
+      '</button>',
     );
   };
-  const table = el(
-    'table',
-    [
-      ['class', `fuaran-grid${printClasses}`],
-      ['aria-rowcount', windowRowCount(window)],
-    ],
-    el('thead', [], el('tr', [], spec.columns.map(header).join(''))) +
-      el('tbody', [], presented.map(bodyRow).join('')),
-  );
-  // The pager, as the client draws it: inert until the page hydrates, each step
-  // disabled exactly where the client's is.
-  const step = (label: string, disabled: boolean): string =>
-    textEl(
-      'button',
-      [
-        ['class', 'fuaran-grid-pager-step'],
-        ['type', 'button'],
-        ['disabled', disabled ? 'true' : undefined],
-      ],
-      label,
+  const pushPager = (status: string, steps: readonly [boolean, boolean] | undefined): void => {
+    out.push('<nav class="fuaran-grid-pager" aria-label="Pagination">');
+    if (steps !== undefined) pushPagerStep('Previous', steps[0]);
+    out.push(
+      '<span class="fuaran-grid-pager-status" aria-live="polite">',
+      escapeText(status),
+      '</span>',
     );
-  const pager = (status: string, steps: readonly [boolean, boolean] | undefined): string => {
-    const statusSpan = textEl(
-      'span',
-      [
-        ['class', 'fuaran-grid-pager-status'],
-        ['aria-live', 'polite'],
-      ],
-      status,
-    );
-    return el(
-      'nav',
-      [
-        ['class', 'fuaran-grid-pager'],
-        ['aria-label', 'Pagination'],
-      ],
-      steps !== undefined
-        ? step('Previous', steps[0]) + statusSpan + step('Next', steps[1])
-        : statusSpan,
-    );
+    if (steps !== undefined) pushPagerStep('Next', steps[1]);
+    out.push('</nav>');
   };
-  const paged = (chrome: string): string =>
-    el('div', [['class', 'fuaran-grid-paged']], table + chrome);
+
   if (paging !== undefined) {
     const { page, lastPage } = paging;
-    return paged(
-      pager(lastPage !== undefined ? `Page ${page} of ${lastPage}` : `Page ${page}`, [
-        page <= 1,
-        lastPage !== undefined && page >= lastPage,
-      ]),
-    );
+    pushPager(lastPage !== undefined ? `Page ${page} of ${lastPage}` : `Page ${page}`, [
+      page <= 1,
+      lastPage !== undefined && page >= lastPage,
+    ]);
+    out.push('</div>');
+  } else if (overLimit) {
+    pushPager(`Rows 1–${BOUND_GRID_ROW_LIMIT} of ${shownCount}`, undefined);
+    out.push('</div>');
   }
-  return overLimit
-    ? paged(pager(`Rows 1–${BOUND_GRID_ROW_LIMIT} of ${shownCount}`, undefined))
-    : table;
 };
 
-// Phase 2045 — grid sort, pagination, row-field projection and toned-pill
-// helpers are imported from the React-free `@fuaran-ui/renderer/treeModel`
-// subpath above (one definition shared with the client renderer).
-
-// One bound-grid cell as the reference server renderer draws it (its
-// `boundCell`): the column's value projection through its declared format, a
-// pill, a link through the egress policy, a progress fill, a nested node. A
-// cell that becomes an input once the grid is editable is its display text
-// here, an `Editable` cell included: editing switches on when the page hydrates.
-const renderGridCell = (
+const renderGridCellInto = (
   ctx: ServerContext,
   cellId: string,
   col: ColumnErased<unknown>,
   colIndex: number,
   rowLabel: string,
   row: unknown,
-): string => {
-  // Phase 425 — the closure wins; else the declarative `field` projects the
-  // row property; else the cell is empty (a decoded grid renders from `field`).
+  out: string[],
+): void => {
   const value: CellValue =
     col.value !== undefined
       ? col.value(row)
       : col.field !== undefined
         ? projectRowFieldValue(row, col.field)
         : { kind: 'Empty' };
-  const button = (label: TextSource): string =>
-    gridTextEl('button', [['class', 'fuaran-grid-cell-button']], renderText(ctx.sources, label));
   const kind: CellKindErased<unknown> = col.kind;
   switch (kind.kind) {
     case 'Text':
     case 'Numeric':
     case 'Date':
     case 'Editable':
-      return gridTextEl('span', [], renderCellValue(col.format, value, ctx.sources.locale ?? ''));
-    case 'Checkbox':
-      return voidEl('input', [
-        ['type', 'checkbox'],
-        ['aria-label', checkboxAccessibleName(col, colIndex, rowLabel)],
-        ['checked', kind.get(row) === true ? 'checked' : undefined],
-      ]);
-    case 'Button':
-      return button(kind.label);
-    case 'ButtonGroup':
-      return el(
-        'span',
-        [['class', 'fuaran-grid-cell-button-group']],
-        kind.buttons.map(([label]) => button(label)).join(''),
+      out.push(
+        '<span>',
+        escapeGridText(renderCellValue(col.format, value, ctx.sources.locale ?? '')),
+        '</span>',
       );
+      return;
+    case 'Checkbox':
+      out.push(
+        voidEl('input', [
+          ['type', 'checkbox'],
+          ['aria-label', checkboxAccessibleName(col, colIndex, rowLabel)],
+          ['checked', kind.get(row) === true ? 'checked' : undefined],
+        ]),
+      );
+      return;
+    case 'Button':
+      out.push(
+        '<button class="fuaran-grid-cell-button">',
+        escapeGridText(renderText(ctx.sources, kind.label)),
+        '</button>',
+      );
+      return;
+    case 'ButtonGroup':
+      out.push('<span class="fuaran-grid-cell-button-group">');
+      for (let i = 0; i < kind.buttons.length; i++) {
+        out.push(
+          '<button class="fuaran-grid-cell-button">',
+          escapeGridText(renderText(ctx.sources, kind.buttons[i]![0])),
+          '</button>',
+        );
+      }
+      out.push('</span>');
+      return;
     case 'Link': {
-      // Phase 1037 — the ambient policy, per row: one href per row, all from a
-      // row accessor over bound data.
       const [href, egressAttrs] = sanitizeUrlForEgress(
         ctx.egressPolicy,
         'hyperlink',
         kind.href(row),
       );
-      return gridTextEl(
+      pushGridTextStatic(
+        out,
         'a',
         [['class', 'fuaran-grid-cell-link'], ['href', href], ...egressAttrs],
         renderText(ctx.sources, kind.label(row)),
       );
+      return;
     }
     case 'Pill':
-      return gridTextEl(
-        'span',
-        [['class', `fuaran-grid-cell-pill fuaran-pill-${toneVar(kind.tone(row))}`]],
-        renderText(ctx.sources, kind.label(row)),
+      out.push(
+        '<span class="fuaran-grid-cell-pill fuaran-pill-',
+        toneVar(kind.tone(row)),
+        '">',
+        escapeGridText(renderText(ctx.sources, kind.label(row))),
+        '</span>',
       );
-    // Phase 750 — the declarative twin of the hosted `Pill` arm above.
+      return;
     case 'TonedPill': {
       const [label, tone] = tonedPillOf(row, kind.field, kind.map, kind.defaultTone);
-      return gridTextEl(
-        'span',
-        [['class', `fuaran-grid-cell-pill fuaran-pill-${toneVar(tone)}`]],
-        label,
+      out.push(
+        '<span class="fuaran-grid-cell-pill fuaran-pill-',
+        toneVar(tone),
+        '">',
+        escapeGridText(label),
+        '</span>',
       );
+      return;
     }
     case 'Progress': {
-      // The reference's style site: the cell's own id and the `progress-fill`
-      // slot, and the width as the reference spells it (six decimals).
       const f = kind.fraction(row);
       const fill = cspStyle(
         ctx,
@@ -3402,24 +3397,25 @@ const renderGridCell = (
         cspDeclarations.progressFill(f),
         `width:${(f * 100).toFixed(6)}%`,
       );
-      const labelHtml =
-        kind.label !== undefined
-          ? gridTextEl('span', [], renderText(ctx.sources, kind.label(row)))
-          : '';
-      return el(
-        'div',
-        [['class', 'fuaran-grid-cell-progress']],
-        el('div', [
-          ['class', `fuaran-grid-cell-progress-fill${fill.classSuffix}`],
-          ...fill.styleAttrs,
-        ]) + labelHtml,
-      );
+      out.push('<div class="fuaran-grid-cell-progress">');
+      pushOpenStatic(out, 'div', [
+        ['class', `fuaran-grid-cell-progress-fill${fill.classSuffix}`],
+        ...fill.styleAttrs,
+      ]);
+      out.push('</div>');
+      if (kind.label !== undefined) {
+        out.push('<span>', escapeGridText(renderText(ctx.sources, kind.label(row))), '</span>');
+      }
+      out.push('</div>');
+      return;
     }
     case 'Custom':
-      return renderNode(
+      renderNodeInto(
         ctx,
         kind.render((r: unknown) => r as JsonValue),
+        out,
       );
+      return;
   }
 };
 
@@ -3557,89 +3553,26 @@ const staticSelectedKey = (
 };
 
 // Phase 393 — the static read-only table leg, now driven by a grid's `staticRows`.
-const renderTable = (
+const renderTableInto = (
   ctx: ServerContext,
   spec: NonNullable<Extract<VisKind<unknown>, { kind: 'Grid' }>['spec']['staticRows']>,
-  // Phase 1473 — the grid's own two declarations, computed by the caller from
-  // the enclosing `GridSpec` because they live there and not on `staticRows`.
-  // They ride BOTH legs: the static table, where the rows and the header row
-  // group are real elements the print rules reach, and the bound table below.
   printBreak = '',
-  // Phase 2473 — the grid's declared columns, read by POSITION: `columns[j]` describes
-  // every row's cell `j`. Parity-locked with the F# `ElementPlan.VisPlan.staticGrid`.
   columns: readonly ColumnErased<unknown>[] = [],
-  // Phase 2474 — a selectable table's key position and the selection's key
-  // (`staticSelectedKey`); the matching row is marked selected.
   selected: { readonly keyAt: number; readonly key: string } | undefined = undefined,
-  // Phase 2768 — an exportable static grid, under a policy that honours it, is
-  // followed by its no-script export link; this is the grid's node id then.
   exportFrom: string | undefined = undefined,
-): string => {
-  const headerCells =
-    spec.headers
-      .map((h) => textEl('th', [['class', 'fuaran-table-header']], renderText(ctx.sources, h)))
-      .join('') +
-    (spec.rowAction !== undefined ? textEl('th', [['class', 'fuaran-table-header']], '') : '');
-  const head = el('thead', [], el('tr', [], headerCells));
-  const citedAt = new Map((spec.citations ?? []).map((c) => [`${c.row}:${c.column}`, c]));
-  const bodyRows = spec.rows
-    .map((row, i) => {
-      const texts = row.map((cell) => renderText(ctx.sources, cell));
-      const dataCells = texts
-        .map((text, j) => {
-          // Phase 2592 — the reference on the cell, a label as its first child (§3.6.33).
-          const citation = citedAt.get(`${i}:${j}`);
-          const label =
-            citation?.label === undefined ? '' : renderText(ctx.sources, citation.label);
-          return el(
-            'td',
-            citation === undefined
-              ? [['class', 'fuaran-table-cell']]
-              : [
-                  ['class', 'fuaran-table-cell'],
-                  ['data-fact', citation.reference],
-                ],
-            (label === '' ? '' : textEl('span', [['class', 'fuaran-cited-label']], `${label} `)) +
-              staticCell(columns, texts, j, text),
-          );
-        })
-        .join('');
-      const ra = spec.rowAction?.[i];
-      const actionCell =
-        ra === undefined
-          ? ''
-          : (() => {
-              const btnAttrs: [string, string][] = [
-                ['class', 'fuaran-grid-cell-button'],
-                ['type', 'button'],
-              ];
-              if (ra.action.kind === 'CommitLocal') {
-                btnAttrs.push(['data-fuaran-commit', ra.action.nodeId]);
-              }
-              return el(
-                'td',
-                [['class', 'fuaran-table-cell']],
-                textEl('button', btnAttrs, renderText(ctx.sources, ra.label)),
-              );
-            })();
-      const cells = dataCells + actionCell;
-      return selected !== undefined && texts[selected.keyAt] === selected.key
-        ? el(
-            'tr',
-            [
-              ['class', 'fuaran-table-row fuaran-grid-row-selected'],
-              ['aria-selected', 'true'],
-            ],
-            cells,
-          )
-        : el('tr', [['class', 'fuaran-table-row']], cells);
-    })
-    .join('');
-  const body = el('tbody', [], bodyRows);
-  // Phase 801 — the declared sort intent as data attributes, so a progressive-enhancement
-  // script honours it without re-parsing the wire. Emitted ONLY when declared (an
-  // undeclared table's bytes are unchanged), and in the same order as the F# SSR twin so
-  // the two hosts' markup stays parity-locked.
+  out: string[],
+): void => {
+  let exportLink: string | undefined;
+  if (exportFrom !== undefined) {
+    exportLink = buildExportLinkHtml(exportFrom, exportLabel(false, spec.rows.length), [
+      spec.headers.map((h) => renderText(ctx.sources, h)),
+      spec.rows.map((row) => row.map((cell) => renderText(ctx.sources, cell))),
+    ]);
+  }
+  if (exportLink !== undefined) {
+    out.push('<div class="fuaran-grid-exportable">');
+  }
+
   const attrs: [string, string][] = [['class', `fuaran-table${printBreak}`]];
   if (spec.sortable !== undefined)
     attrs.push(['data-fuaran-sortable', spec.sortable ? 'true' : 'false']);
@@ -3647,17 +3580,67 @@ const renderTable = (
     attrs.push(['data-fuaran-sort-column', String(spec.defaultSort.column)]);
     attrs.push(['data-fuaran-sort-direction', spec.defaultSort.direction]);
   }
-  const table = el('table', attrs, head + body);
-  if (exportFrom === undefined) return table;
-  return withExportLink(
-    exportFrom,
-    exportLabel(false, spec.rows.length),
-    [
-      spec.headers.map((h) => renderText(ctx.sources, h)),
-      spec.rows.map((row) => row.map((cell) => renderText(ctx.sources, cell))),
-    ],
-    table,
-  );
+  pushOpenStatic(out, 'table', attrs);
+  out.push('<thead><tr>');
+  for (let i = 0; i < spec.headers.length; i++) {
+    out.push(
+      '<th class="fuaran-table-header">',
+      escapeText(renderText(ctx.sources, spec.headers[i]!)),
+      '</th>',
+    );
+  }
+  if (spec.rowAction !== undefined) {
+    out.push('<th class="fuaran-table-header"></th>');
+  }
+  out.push('</tr></thead><tbody>');
+
+  const citedAt =
+    spec.citations !== undefined && spec.citations.length > 0
+      ? new Map(spec.citations.map((c) => [`${c.row}:${c.column}`, c]))
+      : undefined;
+
+  for (let i = 0; i < spec.rows.length; i++) {
+    const row = spec.rows[i]!;
+    const texts = row.map((cell) => renderText(ctx.sources, cell));
+    if (selected !== undefined && texts[selected.keyAt] === selected.key) {
+      out.push('<tr class="fuaran-table-row fuaran-grid-row-selected" aria-selected="true">');
+    } else {
+      out.push('<tr class="fuaran-table-row">');
+    }
+    for (let j = 0; j < texts.length; j++) {
+      const text = texts[j]!;
+      const citation = citedAt?.get(`${i}:${j}`);
+      if (citation === undefined) {
+        out.push('<td class="fuaran-table-cell">', staticCell(columns, texts, j, text), '</td>');
+      } else {
+        const label = citation.label === undefined ? '' : renderText(ctx.sources, citation.label);
+        out.push('<td class="fuaran-table-cell" data-fact="', escapeAttr(citation.reference), '">');
+        if (label !== '') {
+          out.push('<span class="fuaran-cited-label">', escapeText(`${label} `), '</span>');
+        }
+        out.push(staticCell(columns, texts, j, text), '</td>');
+      }
+    }
+    const ra = spec.rowAction?.[i];
+    if (ra !== undefined) {
+      const btnAttrs: [string, string][] = [
+        ['class', 'fuaran-grid-cell-button'],
+        ['type', 'button'],
+      ];
+      if (ra.action.kind === 'CommitLocal') {
+        btnAttrs.push(['data-fuaran-commit', ra.action.nodeId]);
+      }
+      out.push('<td class="fuaran-table-cell">');
+      pushTextStatic(out, 'button', btnAttrs, renderText(ctx.sources, ra.label));
+      out.push('</td>');
+    }
+    out.push('</tr>');
+  }
+
+  out.push('</tbody></table>');
+  if (exportLink !== undefined) {
+    out.push(exportLink, '</div>');
+  }
 };
 
 // Phase 2768 — the no-script export control: an anchor whose `href` is the file
@@ -3809,9 +3792,15 @@ const renderCustom = (
   );
 };
 
-const renderFragmentRef = (ctx: ServerContext, parentNodeId: string, name: string): string => {
+const renderFragmentRefInto = (
+  ctx: ServerContext,
+  parentNodeId: string,
+  name: string,
+  out: string[],
+): void => {
   if (ctx.expandingFragments.has(name)) {
-    return textEl(
+    pushTextStatic(
+      out,
       'div',
       [
         ['class', 'fuaran-fragment-cycle-placeholder'],
@@ -3819,9 +3808,11 @@ const renderFragmentRef = (ctx: ServerContext, parentNodeId: string, name: strin
       ],
       `[fuaran:fragment cycle '${name}']`,
     );
+    return;
   }
   if (ctx.budget.expandedNodes >= MAX_NODES) {
-    return textEl(
+    pushTextStatic(
+      out,
       'div',
       [
         ['class', 'fuaran-depth-exceeded'],
@@ -3830,10 +3821,12 @@ const renderFragmentRef = (ctx: ServerContext, parentNodeId: string, name: strin
       ],
       `[fuaran:fragment budget exceeded '${name}']`,
     );
+    return;
   }
   const body = ctx.fragments.get(name);
   if (body === undefined) {
-    return textEl(
+    pushTextStatic(
+      out,
       'div',
       [
         ['class', 'fuaran-fragment-unresolved-placeholder'],
@@ -3841,12 +3834,13 @@ const renderFragmentRef = (ctx: ServerContext, parentNodeId: string, name: strin
       ],
       `[fuaran:fragment unresolved '${name}']`,
     );
+    return;
   }
   const prefix = parentNodeId + '.';
   const namespaced = namespaceNode(prefix, body);
   const expandingFragments = new Set(ctx.expandingFragments);
   expandingFragments.add(name);
-  return renderNode({ ...ctx, expandingFragments }, namespaced);
+  renderNodeInto({ ...ctx, expandingFragments }, namespaced, out);
 };
 
 // ─── Public entry point ───────────────────────────────────────────────────────
@@ -3954,7 +3948,9 @@ export const renderToHtml = <TMsg>(tree: Node<TMsg>, options: RenderToHtmlOption
     ...(options.chartTable !== undefined ? { chartTable: options.chartTable } : {}),
     ...(options.readerExport !== undefined ? { readerExport: options.readerExport } : {}),
   };
-  const body = renderNode(ctx, node);
+  const chunks: string[] = [];
+  renderNodeInto(ctx, node, chunks);
+  const body = chunks.join('');
   // The collector filled during the walk, so the element can only be built
   // after it. Empty under `permissive`, so the concatenation is a no-op there
   // and the emitted bytes are exactly what they were.
