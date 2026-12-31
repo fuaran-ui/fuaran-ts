@@ -841,6 +841,12 @@ const visKindArb: fc.Arbitrary<VisKind<unknown>> = fc.oneof(
           'Treemap',
           'Sankey',
           'Choropleth',
+          'Fan',
+          'NestedFunnel',
+          'Dumbbell',
+          'Waterfall',
+          'Slope',
+          'CorrespondenceMap',
         ),
         xField: nonEmptyStrArb,
         yFields: smallArr(nonEmptyStrArb),
@@ -873,6 +879,25 @@ const visKindArb: fc.Arbitrary<VisKind<unknown>> = fc.oneof(
         handles: smallArr(chartHandleArb),
         // Phase 3131 — the regions a map colours.
         regions: smallArr(chartRegionArb),
+        // Phase 2656 — statistical and comparison chart members.
+        series2: nonEmptyStrArb,
+        stages: smallArr(nonEmptyStrArb),
+        funnelBase: fc.constantFrom('Reach' as const, 'Conversion' as const),
+        steps: smallArr(
+          fc.record({
+            key: nonEmptyStrArb,
+            kind: fc.constantFrom(
+              'Start' as const,
+              'Delta' as const,
+              'Subtotal' as const,
+              'Total' as const,
+            ),
+          }),
+        ),
+        moverThreshold: fc.constantFrom(0, 2.5, 10),
+        rowField: nonEmptyStrArb,
+        columnField: nonEmptyStrArb,
+        inertia: fc.constant([0.62, 0.24]),
         exportable: boolArb,
       },
       {

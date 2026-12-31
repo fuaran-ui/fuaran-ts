@@ -1875,6 +1875,18 @@ export interface ChartOptions<TMsg> {
   /** Phase 3131 — the regions a `Choropleth` colours, in the order a reader walks them. A
    * row's `xField` holds the key of the region it is about. */
   readonly regions?: readonly ChartRegion[];
+  /** Phase 2656 (D106) — statistical and comparison chart members. */
+  readonly series2?: string;
+  readonly stages?: readonly string[];
+  readonly funnelBase?: 'Reach' | 'Conversion';
+  readonly steps?: readonly {
+    readonly key: string;
+    readonly kind: 'Start' | 'Delta' | 'Subtotal' | 'Total';
+  }[];
+  readonly moverThreshold?: number;
+  readonly rowField?: string;
+  readonly columnField?: string;
+  readonly inertia?: readonly number[];
   /** Which way a `Bar`, a `BoxPlot` or a `RangeBar` runs. */
   readonly orientation?: Orientation;
   /** Phase 3128 — the State key the drawn stretch of the x axis is held under. Charts
@@ -3044,6 +3056,14 @@ export const fuaran = {
             ...(o.outlierField !== undefined ? { outlierField: o.outlierField } : {}),
             ...(o.groupField !== undefined ? { groupField: o.groupField } : {}),
             regions: o.regions ?? [],
+            ...(o.series2 !== undefined ? { series2: o.series2 } : {}),
+            ...(o.stages !== undefined ? { stages: o.stages } : {}),
+            ...(o.funnelBase !== undefined ? { funnelBase: o.funnelBase } : {}),
+            ...(o.steps !== undefined ? { steps: o.steps } : {}),
+            ...(o.moverThreshold !== undefined ? { moverThreshold: o.moverThreshold } : {}),
+            ...(o.rowField !== undefined ? { rowField: o.rowField } : {}),
+            ...(o.columnField !== undefined ? { columnField: o.columnField } : {}),
+            ...(o.inertia !== undefined ? { inertia: o.inertia } : {}),
             orientation: o.orientation,
             ...(o.viewportStateKey !== undefined ? { viewportStateKey: o.viewportStateKey } : {}),
             ...(o.brushStateKey !== undefined ? { brushStateKey: o.brushStateKey } : {}),

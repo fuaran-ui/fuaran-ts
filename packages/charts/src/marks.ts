@@ -70,6 +70,15 @@ import {
   r2,
 } from './layout.js';
 import { exactValueText, formatValue } from './numberFormat.js';
+import type { SlopeAxisOf } from './promoted.js';
+import {
+  lowerCorrespondenceMap,
+  lowerDumbbell,
+  lowerFan,
+  lowerNestedFunnel,
+  lowerSlope,
+  lowerWaterfall,
+} from './promoted.js';
 import {
   TIP_SEPARATOR,
   circle,
@@ -160,8 +169,9 @@ export interface LaneFrame {
   readonly along: (v: number) => number;
   readonly ends: readonly [number, number];
   readonly centreOf: (lane: number) => number;
-  /** How thick a mark is across its band. */
+  /** How thick a mark is across its band, and the band's full pitch. */
   readonly thickness: number;
+  readonly bandW: number;
   readonly horizontal: boolean;
   /** The marks, laid out upright, in the frame. */
   readonly paintedOver: (marks: readonly Shape[]) => readonly Shape[];
@@ -169,7 +179,11 @@ export interface LaneFrame {
 }
 
 /** Lays out a {@link LaneFrame} over names and the values its axis reaches. */
-export type LaneFrameOf = (names: readonly string[], values: readonly number[]) => LaneFrame;
+export type LaneFrameOf = (
+  names: readonly string[],
+  values: readonly number[],
+  extra?: { readonly top?: number; readonly right?: number; readonly bottom?: number },
+) => LaneFrame;
 
 /** A mark as it is painted, and as a client reads it. */
 type Drawn = readonly [Shape, ChartReadoutMark];
@@ -1243,12 +1257,13 @@ const lowerRegions = (
   );
 };
 
-/** One of the five kinds, drawn from what its rows hold. */
+/** One of the mark-drawn kinds, drawn from what its rows hold. */
 export const lowerMarks = (
   spec: ChartLowerSpec,
   rows: readonly ChartRow[],
   read: ChartMarkRows,
   laneFrame: LaneFrameOf,
+  slopeAxis: SlopeAxisOf,
 ): Lowered => {
   switch (read.kind) {
     case 'Boxes':
@@ -1261,5 +1276,17 @@ export const lowerMarks = (
       return lowerFlows(spec, rows, read.held);
     case 'Regions':
       return lowerRegions(spec, rows, read.held);
+    case 'Fan':
+      return lowerFan(spec, rows, read.held);
+    case 'Funnel':
+      return lowerNestedFunnel(spec, rows, read.held);
+    case 'Dumbbells':
+      return lowerDumbbell(spec, rows, read.held, laneFrame);
+    case 'Waterfall':
+      return lowerWaterfall(spec, rows, read.held, laneFrame);
+    case 'Slopes':
+      return lowerSlope(spec, rows, read.held, slopeAxis);
+    case 'Biplot':
+      return lowerCorrespondenceMap(spec, rows, read.held);
   }
 };

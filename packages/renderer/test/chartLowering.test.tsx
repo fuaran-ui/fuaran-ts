@@ -186,6 +186,15 @@ const BRIDGE_DISPOSITIONS: Record<keyof ChartSpec<never>, BridgeDisposition> = {
   groupField: 'threaded',
   // Phase 3131 — a map's regions cross as declared.
   regions: 'threaded',
+  // Phase 2656 (D106) — six statistical and comparison chart kinds cross as declared.
+  series2: 'threaded',
+  stages: 'threaded',
+  funnelBase: 'threaded',
+  steps: 'threaded',
+  moverThreshold: 'threaded',
+  rowField: 'threaded',
+  columnField: 'threaded',
+  inertia: 'threaded',
   // Phase 3129 — the values a reader drags cross as declared, a label unresolved as an
   // annotation's is, with the two keys above, which no handle may take.
   handles: 'threaded',
@@ -334,6 +343,72 @@ const fieldCases: ReadonlyArray<
   ],
   ['groupField', { kind: 'Treemap', yFields: ['cost'], groupField: 'quarter' }, 'quarter'],
   ['regions', { kind: 'Choropleth', yFields: ['cost'], regions: REGIONS }, REGIONS],
+  ['series2', { kind: 'Fan', yFields: ['revenue'], series2: 'cost' }, 'cost'],
+  ['stages', { kind: 'NestedFunnel', yFields: ['revenue'], stages: ['Q2', 'Q1'] }, ['Q2', 'Q1']],
+  [
+    'funnelBase',
+    {
+      kind: 'NestedFunnel',
+      yFields: ['revenue'],
+      stages: ['Q2', 'Q1'],
+      funnelBase: 'Conversion',
+    },
+    'Conversion',
+  ],
+  [
+    'steps',
+    {
+      kind: 'Waterfall',
+      yFields: ['revenue'],
+      steps: [
+        { key: 'Q1', kind: 'Delta' },
+        { key: 'Q2', kind: 'Total' },
+      ],
+    },
+    [
+      { key: 'Q1', kind: 'Delta' },
+      { key: 'Q2', kind: 'Total' },
+    ],
+  ],
+  [
+    'moverThreshold',
+    { kind: 'Slope', yFields: ['revenue'], series2: 'cost', moverThreshold: 1000000 },
+    1000000,
+  ],
+  [
+    'rowField',
+    {
+      kind: 'CorrespondenceMap',
+      xField: 'revenue',
+      yFields: ['cost'],
+      rowField: 'quarter',
+      columnField: 'col',
+    },
+    'quarter',
+  ],
+  [
+    'columnField',
+    {
+      kind: 'CorrespondenceMap',
+      xField: 'revenue',
+      yFields: ['cost'],
+      rowField: 'row',
+      columnField: 'quarter',
+    },
+    'quarter',
+  ],
+  [
+    'inertia',
+    {
+      kind: 'CorrespondenceMap',
+      xField: 'revenue',
+      yFields: ['cost'],
+      rowField: 'quarter',
+      columnField: 'col',
+      inertia: [0.62, 0.24],
+    },
+    [0.62, 0.24],
+  ],
   [
     'sortBy',
     { sortBy: { field: 'revenue', direction: 'desc' } },

@@ -165,6 +165,18 @@ export interface ChartLowerSpec {
   readonly groupField?: string;
   /** Phase 3131 (D96) — the regions a Choropleth colours. */
   readonly regions?: readonly ChartRegion[];
+  /** Phase 2656 (D106) — statistical and comparison chart members. */
+  readonly series2?: string;
+  readonly stages?: readonly string[];
+  readonly funnelBase?: 'Reach' | 'Conversion';
+  readonly steps?: readonly {
+    readonly key: string;
+    readonly kind: 'Start' | 'Delta' | 'Subtotal' | 'Total';
+  }[];
+  readonly moverThreshold?: number;
+  readonly rowField?: string;
+  readonly columnField?: string;
+  readonly inertia?: readonly number[];
   /**
    * Phase 2843 (D86) — the layout members. `orientation: 'Horizontal'` lays a
    * `Bar`'s categories down the left with its bars extending right (absent means
@@ -317,7 +329,10 @@ export const sortApplies = (spec: ChartLowerSpec): ChartLowerSpec['sortBy'] =>
   (!isTimeScale(spec) &&
     (chartDrawsSeries(spec.kind) || spec.kind === 'Pie' || spec.kind === 'Donut')) ||
   spec.kind === 'BoxPlot' ||
-  spec.kind === 'RangeBar'
+  spec.kind === 'RangeBar' ||
+  spec.kind === 'Fan' ||
+  spec.kind === 'Dumbbell' ||
+  spec.kind === 'Slope'
     ? spec.sortBy
     : undefined;
 

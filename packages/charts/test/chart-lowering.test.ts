@@ -806,6 +806,7 @@ describe.each([
   ['series', 26],
   ['forms', 99],
   ['marks', 62],
+  ['promoted', 24],
 ])('chart lowering — whole Chart nodes in %s/', (family, atLeast) => {
   const dir = join(CHART_LOWERING_DIR, family);
   const names = existsSync(dir)
@@ -853,6 +854,20 @@ describe.each([
     const { spec, rows } = read(name);
     expect(tableJson(tableModel(spec, rows))).toBe(golden(name, 'table'));
   });
+
+  if (family === 'promoted') {
+    it.each(names)('%s — every mark a client reads is drawn, and finds its row', (name) => {
+      const { spec, rows } = read(name);
+      const drawing = golden(name, 'expected');
+      for (const mark of stage(spec, rows).readout(undefined, WHOLE_VIEW)?.marks ?? []) {
+        if (mark.state === 'released') {
+          expect(drawing).toContain(`"markId":${JSON.stringify(mark.markId)}`);
+        }
+        expect(rowOfMarkId(spec, rows, mark.markId)).toBeDefined();
+      }
+    });
+    return;
+  }
 
   if (family !== 'marks') return;
 

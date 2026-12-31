@@ -29,6 +29,11 @@ import { SUMMARY_MAX_NAME_CHARS, clampText } from './summary.js';
 export const MAX_POINTS = 10_000;
 const MAX_FLOWS = 1_000;
 const MAX_FLOW_NODES = 200;
+const MAX_FAN_WEDGES = 64;
+const MAX_FUNNEL_STAGES = 16;
+const MAX_WATERFALL_STEPS = 64;
+const MAX_PAIRED_ENTITIES = 200;
+const MAX_CORRESPONDENCE_POINTS = 500;
 
 /** A refusal with its words: what the drawing shows and says. */
 export interface Refusal {
@@ -195,6 +200,54 @@ export const admittedMarks = (
         nodes,
         `flows between ${nodes} nodes exceeds the limit of ${MAX_FLOW_NODES}.`,
       );
+  }
+  if (came.kind === 'Fan' && came.held.slices.length * 2 > MAX_FAN_WEDGES) {
+    const wedges = came.held.slices.length * 2;
+    return refuse(
+      'too-many-fan-wedges',
+      MAX_FAN_WEDGES,
+      wedges,
+      `${wedges} fan wedges exceeds the limit of ${MAX_FAN_WEDGES}.`,
+    );
+  }
+  if (came.kind === 'Funnel' && came.held.stages.length > MAX_FUNNEL_STAGES) {
+    const count = came.held.stages.length;
+    return refuse(
+      'too-many-funnel-stages',
+      MAX_FUNNEL_STAGES,
+      count,
+      `${count} funnel stages exceeds the limit of ${MAX_FUNNEL_STAGES}.`,
+    );
+  }
+  if (came.kind === 'Waterfall' && came.held.bars.length > MAX_WATERFALL_STEPS) {
+    const count = came.held.bars.length;
+    return refuse(
+      'too-many-waterfall-steps',
+      MAX_WATERFALL_STEPS,
+      count,
+      `${count} waterfall steps exceeds the limit of ${MAX_WATERFALL_STEPS}.`,
+    );
+  }
+  if (
+    (came.kind === 'Dumbbells' || came.kind === 'Slopes') &&
+    came.held.rows.length > MAX_PAIRED_ENTITIES
+  ) {
+    const count = came.held.rows.length;
+    return refuse(
+      'too-many-paired-entities',
+      MAX_PAIRED_ENTITIES,
+      count,
+      `${count} paired entities exceeds the limit of ${MAX_PAIRED_ENTITIES}.`,
+    );
+  }
+  if (came.kind === 'Biplot' && came.held.points.length > MAX_CORRESPONDENCE_POINTS) {
+    const count = came.held.points.length;
+    return refuse(
+      'too-many-correspondence-points',
+      MAX_CORRESPONDENCE_POINTS,
+      count,
+      `${count} correspondence points exceeds the limit of ${MAX_CORRESPONDENCE_POINTS}.`,
+    );
   }
   if (spec.yScale?.kind === 'Log10') {
     const released = sorted.filter((r) => !isWithheldRow(spec.withheldField, r));

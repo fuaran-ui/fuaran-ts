@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = '5718a64d2c92547b580f045697a5c8ef8cc8cc7d721535e144300c1c1b2c5961';
+export const IDL_SHA256 = '027dc473b30d7aa7a3ad0b41f06d76d29abe60b67152badabb7f41d574fb139c';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -106,6 +106,16 @@ const T_list_record_ChartRegion = {
   $type: 'list',
   of: T_record_ChartRegion,
 } as const satisfies IdlType;
+const T_enum_FunnelBase = { $type: 'enum', name: 'FunnelBase' } as const satisfies IdlType;
+const T_record_WaterfallStep = {
+  $type: 'record',
+  name: 'WaterfallStep',
+} as const satisfies IdlType;
+const T_list_record_WaterfallStep = {
+  $type: 'list',
+  of: T_record_WaterfallStep,
+} as const satisfies IdlType;
+const T_list_float = { $type: 'list', of: T_float } as const satisfies IdlType;
 const T_int = { $type: 'int' } as const satisfies IdlType;
 const T_list_int = { $type: 'list', of: T_int } as const satisfies IdlType;
 const T_json = { $type: 'json' } as const satisfies IdlType;
@@ -267,7 +277,6 @@ const T_list_record_SelectOptionGroup = {
   $type: 'list',
   of: T_record_SelectOptionGroup,
 } as const satisfies IdlType;
-const T_list_float = { $type: 'list', of: T_float } as const satisfies IdlType;
 const T_union_Binding_list_float = {
   $type: 'union',
   name: 'Binding',
@@ -391,6 +400,10 @@ const T_list_list_union_TextSource = {
   of: T_list_union_TextSource,
 } as const satisfies IdlType;
 const T_enum_TrackKind = { $type: 'enum', name: 'TrackKind' } as const satisfies IdlType;
+const T_enum_WaterfallStepKind = {
+  $type: 'enum',
+  name: 'WaterfallStepKind',
+} as const satisfies IdlType;
 const T_list_union_Action = { $type: 'list', of: T_union_Action } as const satisfies IdlType;
 const T_record_InvokeArg = { $type: 'record', name: 'InvokeArg' } as const satisfies IdlType;
 const T_list_record_InvokeArg = {
@@ -532,6 +545,12 @@ export const ENUM_CASES = {
     'Treemap',
     'Sankey',
     'Choropleth',
+    'Fan',
+    'NestedFunnel',
+    'Dumbbell',
+    'Waterfall',
+    'Slope',
+    'CorrespondenceMap',
   ],
   ChartLegendPosition: ['Top', 'Right', 'Bottom', 'None', 'EndsWithSeries'],
   ChartSeriesAxis: ['Primary', 'Secondary'],
@@ -549,6 +568,7 @@ export const ENUM_CASES = {
   Emphasis: ['Quiet', 'Normal', 'Loud'],
   FileReadEncoding: ['Text', 'Base64', 'DataUrl'],
   FontVoice: ['Default', 'Display', 'Structural'],
+  FunnelBase: ['Reach', 'Conversion'],
   HashStrictness: ['StrictReplay', 'AdvisoryWarning', 'Enforced'],
   HostEffect: ['Pure', 'ReadsHost', 'WritesHost'],
   IconSize: ['Small', 'Medium', 'Large'],
@@ -589,6 +609,7 @@ export const ENUM_CASES = {
   ToneVariant: ['Default', 'Subdued', 'Brand', 'Success', 'Warning', 'Critical', 'Info'],
   TrackKind: ['Subtitles', 'Captions', 'Descriptions', 'Chapters'],
   TrendPolarity: ['HigherIsBetter', 'LowerIsBetter'],
+  WaterfallStepKind: ['Start', 'Delta', 'Subtotal', 'Total'],
 } as const satisfies Record<string, readonly string[]>;
 export type EnumName = keyof typeof ENUM_CASES;
 /** The TypeScript union of an enum's cases. */
@@ -854,6 +875,14 @@ export const KIND_FIELDS = {
       type: T_list_record_ChartRegion,
       dflt: { $type: 'list', items: [] },
     },
+    { name: 'series2', opt: 'optional', type: T_str },
+    { name: 'stages', opt: 'optional', type: T_list_str },
+    { name: 'funnelBase', opt: 'optional', type: T_enum_FunnelBase },
+    { name: 'steps', opt: 'optional', type: T_list_record_WaterfallStep },
+    { name: 'moverThreshold', opt: 'optional', type: T_float },
+    { name: 'rowField', opt: 'optional', type: T_str },
+    { name: 'columnField', opt: 'optional', type: T_str },
+    { name: 'inertia', opt: 'optional', type: T_list_float },
     { name: 'onPointClick', opt: 'optional', type: T_fn },
   ],
   CodeBlock: [
@@ -1685,6 +1714,10 @@ export const RECORD_FIELDS = {
     { name: 'minX', opt: 'required', type: T_float },
     { name: 'minY', opt: 'required', type: T_float },
     { name: 'width', opt: 'required', type: T_float },
+  ],
+  WaterfallStep: [
+    { name: 'key', opt: 'required', type: T_str },
+    { name: 'kind', opt: 'required', type: T_enum_WaterfallStepKind },
   ],
 } as const satisfies Record<string, readonly FieldRow[]>;
 export type RecordName = keyof typeof RECORD_FIELDS;

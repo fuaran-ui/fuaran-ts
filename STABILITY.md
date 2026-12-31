@@ -3928,3 +3928,23 @@ Before this repo flips public (public GitHub repository, published-to-npm packag
   order, read inside their own outline and ringed by it. **`canvasAbove` counts a long path by its points**, five to a
   mark, where every path was one: a drawing of a few very long lines goes to a canvas sooner than it did.
 - **`@fuaran-ui/renderer-server` rides its untagged slot**: it serves a map, with its table.
+
+### Unreleased — six statistical and comparison chart kinds (Phase 2656, D106)
+
+- **`@fuaran-ui/schema` rides the untagged `0.32.0`**: `ChartKind` gains `Fan`, `NestedFunnel`, `Dumbbell`, `Waterfall`,
+  `Slope` and `CorrespondenceMap`, so an exhaustive `switch` over it gains six arms. The package adds `FunnelBase`
+  (`Reach | Conversion`), `WaterfallStepKind` (`Start | Delta | Subtotal | Total`) and `WaterfallStep`, and `ChartSpec` gains the
+  optional `series2`, `stages`, `funnelBase`, `steps`, `moverThreshold`, `rowField`, `columnField` and `inertia`
+  (WIRE_FORMAT §3.6.53). `ChartMarkRows` gains `Fan`, `Funnel`, `Dumbbells`, `Waterfall`, `Slopes` and `Biplot`, and
+  `chartPromotedSpecProblem` validates each kind's spec-level invariants.
+- **`@fuaran-ui/ops` rides the untagged `0.35.3`**: the codec reads and writes all six kinds, `WaterfallStep` and the
+  eight optional `ChartSpec` members. An earlier version refuses a document that uses any of the six kinds, by the
+  token's name.
+- **`@fuaran-ui/ui` rides the untagged `0.30.3`**: `fuaran.chart` takes the eight optional members, and
+  `CHART_MARK_SHAPE` (`FUARAN218`) covers each kind's column arity, spec invariants and static-row contracts.
+- **`@fuaran-ui/charts` rides the untagged `0.18.1`**: all six kinds lower to canonical `DrawingSpec` geometry, layout
+  diagnostics, data-table models and interactive readout marks, byte-identical to the reference host on
+  `chart-lowering/promoted/`. `ChartRefusal`'s codes gain `too-many-fan-wedges`, `too-many-funnel-stages`,
+  `too-many-waterfall-steps`, `too-many-paired-entities` and `too-many-correspondence-points`.
+- **`@fuaran-ui/renderer` rides the untagged `0.33.1`** and **`@fuaran-ui/renderer-server` rides its untagged slot**:
+  `chartLowerSpecOf` threads all eight members so both renderers draw and tabulate all six kinds.

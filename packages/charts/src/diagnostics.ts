@@ -108,6 +108,11 @@ export interface ChartRefusal {
     | 'mark-shape'
     | 'too-many-flows'
     | 'too-many-flow-nodes'
+    | 'too-many-fan-wedges'
+    | 'too-many-funnel-stages'
+    | 'too-many-waterfall-steps'
+    | 'too-many-paired-entities'
+    | 'too-many-correspondence-points'
     | `bin-${ChartBinProblem}`;
   readonly limit: number;
   readonly observed: number;

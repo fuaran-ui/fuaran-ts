@@ -399,6 +399,16 @@ export interface ChartHandle extends IdlRecord<'ChartHandle'> {}
  */
 export interface ChartRegion extends IdlRecord<'ChartRegion'> {}
 
+/** Phase 2656 (D106) — whether a `NestedFunnel` draws cumulative share of stage 0 (`Reach`)
+ * or step-to-step conversion from the preceding stage (`Conversion`). */
+export type FunnelBase = EnumCase<'FunnelBase'>;
+
+/** Phase 2656 (D106) — role of a step in a `Waterfall` bridge. */
+export type WaterfallStepKind = EnumCase<'WaterfallStepKind'>;
+
+/** Phase 2656 (D106) — one step role declaration of a `Waterfall` bridge (`ChartSpec.steps`). */
+export interface WaterfallStep extends IdlRecord<'WaterfallStep'> {}
+
 /** Phase 2654 (D39) — a chart's INTERVAL channel (`ChartSpec.interval`): the
  * columns holding each datum's low and high ends, on the single series. */
 export interface ChartInterval {
@@ -3540,6 +3550,7 @@ export interface RecordTypes<TMsg> {
   readonly TransformParam: TransformParam;
   readonly TreeItem: TreeItem;
   readonly ViewBox: ViewBox;
+  readonly WaterfallStep: WaterfallStep;
 }
 
 /** This host's type for each non-generic IDL union, by the IDL's name (`Binding<T>` is read structurally). */

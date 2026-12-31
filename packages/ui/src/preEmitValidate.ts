@@ -43,6 +43,7 @@ import {
   chartEndsOnTime,
   chartHandleProblem,
   chartMarkFieldProblem,
+  chartPromotedSpecProblem,
   chartMarkRows,
   chartRegionProblem,
   defaults,
@@ -966,8 +967,12 @@ function runPreEmit<TMsg>(
     const schemaColumns = schemaNames(produced);
     const numeric = (t: ColumnType): boolean => t === 'int' || t === 'float' || t === 'bool';
     const temporalX = spec.xScale === 'Temporal' || spec.xScale === 'Instant';
-    // A bin starts at a number, whatever the chart declares its x to mean (Phase 3127).
-    const numericX = spec.kind === 'Histogram' || (spec.kind === 'Scatter' && !temporalX);
+    // A bin starts at a number, whatever the chart declares its x to mean (Phase 3127),
+    // and a correspondence map plots numeric Dimension 1 on xField (Phase 2656).
+    const numericX =
+      spec.kind === 'Histogram' ||
+      spec.kind === 'CorrespondenceMap' ||
+      (spec.kind === 'Scatter' && !temporalX);
 
     if (!schemaHas(spec.xField, produced)) {
       defects.push({ code: 'CHART_FIELD_UNGROUNDED', nodeId, field: spec.xField, schemaColumns });
@@ -1049,7 +1054,9 @@ function runPreEmit<TMsg>(
       return;
     }
     const regions = chartRegionProblem(spec);
+    const promoted = chartPromotedSpecProblem(spec);
     if (regions !== undefined) refuse(regions);
+    else if (promoted !== undefined) refuse(promoted[1]);
     else if (spec.source.kind === 'Static' && Array.isArray(spec.source.value)) {
       const read = chartMarkRows(spec, spec.source.value.filter(isObject));
       if ('problem' in read) refuse(read.problem);

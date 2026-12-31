@@ -318,7 +318,32 @@ export const loweringOf = (
     const read = admittedMarks(spec, rows, sorted);
     return 'refusal' in read
       ? refused(spec, read)
-      : lowerMarks(spec, sorted, read, (names, values) => laneFrame(spec, names, values, style));
+      : lowerMarks(
+          spec,
+          sorted,
+          read,
+          (names, values, extra) => laneFrame(spec, names, values, style, extra),
+          (lo, hi) => {
+            const d = scaleDomain(spec.yScale, lo, hi);
+            const ax = axisOver(
+              {
+                axisUnitMode: style?.axisUnitMode ?? 'Words',
+                minUnitExponent: style?.displayUnitMinExponent ?? DISPLAY_UNIT_MIN_EXPONENT,
+              },
+              spec.valueFormat,
+              false,
+              spec.yScale,
+              d,
+            );
+            return {
+              ticks: d.ticks.map((t) => [t, ax.yTickText(t)] as const),
+              niceLo: ax.niceLo,
+              niceHi: ax.niceHi,
+              place: ax.place,
+              words: ax.tipValueText,
+            };
+          },
+        );
   }
   if (fields === undefined) return lowerAdmitted(spec, rows, style, view);
   return fields.length > MAX_DERIVED_SERIES
@@ -1501,7 +1526,7 @@ const legendLayout = (
    * by construction. So the term is not circular, and it is the PLOT's width
    * rather than canvas-minus-declared-margins: the band packs from `PLOT_X0`, the
    * AUTOSIZED left margin, not from `MARGIN_LEFT`. */
-  const bandAvailableW = canvas.width - Math.max(MARGIN_RIGHT, y2Band) - PLOT_X0;
+  const bandAvailableW = canvas.width - Math.max(canvas.marginRight, y2Band) - PLOT_X0;
 
   /** A name cut to `budget`. Phase 3126 — it is the NAME that is cut: what follows
    * it says which axis or role the colour stands for, and nothing else in the
@@ -1684,8 +1709,8 @@ const plotArea = (
   const endsOutside = legendPos === 'EndsWithSeries' && right === undefined;
   const PLOT_X1 =
     legendPos === 'Right' || endsOutside
-      ? canvas.width - MARGIN_RIGHT - y2Band - legendColumnW
-      : canvas.width - Math.max(MARGIN_RIGHT, y2Band);
+      ? canvas.width - canvas.marginRight - y2Band - legendColumnW
+      : canvas.width - Math.max(canvas.marginRight, y2Band);
   const PLOT_W = PLOT_X1 - PLOT_X0;
 
   // Phase 3127 (D91) — how far across the plot the marks run. Names at the lines' ends
@@ -1842,7 +1867,7 @@ const plotArea = (
   // competing inside its ceiling: the ceiling exists to stop LABELS eating the
   // plot, and the legend is not a label.
   const marginBottom = r2(
-    legendBandH + Math.max(MARGIN_BOTTOM, Math.min(bottomCeiling, requiredBottom)),
+    legendBandH + Math.max(canvas.marginBottom, Math.min(bottomCeiling, requiredBottom)),
   );
 
   const PLOT_Y0 = r2(marginTop + legendTopRowsH);
@@ -4465,7 +4490,7 @@ const horizontalFrame = (
   const frm: Frame = { ...frmIn, PLOT_X0: plotX0 };
   const legendBox = legendLayout(spec, data, frm, false);
   const { legendColumnW, legendBandH } = legendBox;
-  const plotX1 = canvas.width - MARGIN_RIGHT - legendColumnW;
+  const plotX1 = canvas.width - canvas.marginRight - legendColumnW;
   const plotW = plotX1 - plotX0;
 
   // The BOTTOM margin holds the value tick labels and the value axis's title.
@@ -4477,7 +4502,10 @@ const horizontalFrame = (
     AXIS_TITLE_BOTTOM_OFFSET;
   const marginBottom = r2(
     legendBandH +
-      Math.max(MARGIN_BOTTOM, Math.min(MARGIN_BOTTOM_MAX_SHARE * canvas.height, requiredBottom)),
+      Math.max(
+        canvas.marginBottom,
+        Math.min(MARGIN_BOTTOM_MAX_SHARE * canvas.height, requiredBottom),
+      ),
   );
   const plotY0 = r2(frm.marginTop + legendBox.legendTopRowsH);
   const plotY1 = canvas.height - marginBottom;
@@ -4789,9 +4817,16 @@ const laneFrame = (
   names: readonly string[],
   values: readonly number[],
   style: ChartLowerStyle | undefined,
+  extra?: { readonly top?: number; readonly right?: number; readonly bottom?: number },
 ): LaneFrame => {
   const instants = spec.yScale?.kind === 'Instant';
   const horizontal = spec.orientation === 'Horizontal';
+  const canvas: Canvas = {
+    ...DEFAULT_CANVAS,
+    marginTop: DEFAULT_CANVAS.marginTop + (extra?.top ?? 0.0),
+    marginRight: DEFAULT_CANVAS.marginRight + (extra?.right ?? 0.0),
+    marginBottom: DEFAULT_CANVAS.marginBottom + (extra?.bottom ?? 0.0),
+  };
   // A `Bar` over the names with one series that has no column, and so no title of its own
   // and nothing to draw: the stages lay its axes out and draw no mark. It is given only
   // what these kinds read.
@@ -4817,7 +4852,7 @@ const laneFrame = (
   const data: SeriesData = { ...read, dataMin, dataMax };
   const vAxis = chartEndsOnTime(spec) ? datedAxis(instants, values) : valueAxis(bar, data);
   const xAxis = categoryAxis(bar, data, undefined);
-  const plain = frame(bar, data, vAxis, xAxis);
+  const plain = frame(bar, data, vAxis, xAxis, canvas);
   const titled: Frame =
     instants && spec.yTitle !== undefined ? { ...plain, yTitleSuffix: ' (UTC)' } : plain;
   const { frm, legendBox, plot, chrome } = ((): ReturnType<typeof horizontalFrame> => {
@@ -4841,6 +4876,7 @@ const laneFrame = (
     ends: [vAxis.niceLo, vAxis.niceHi],
     centreOf: plot.centreX,
     thickness: barThickness(plot.bandW * BAR_GROUP_WIDTH_FRACTION),
+    bandW: plot.bandW,
     horizontal,
     paintedOver: (marks) => [
       ...paintedChrome({ ...chrome, xLabels: named }),
@@ -4914,6 +4950,8 @@ const lowerFaceted = (
     width: cellW,
     height: cellH,
     marginTop: r2(panelTitleBaseline + TICK_LABEL_GAP),
+    marginRight: MARGIN_RIGHT,
+    marginBottom: MARGIN_BOTTOM,
     titleBaselineY: panelTitleBaseline,
     titleSize: TICK_FONT_SIZE,
     titleCentred: true,

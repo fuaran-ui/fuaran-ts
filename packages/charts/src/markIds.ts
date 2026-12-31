@@ -65,6 +65,27 @@ const marksOfRow = (spec: ChartLowerSpec, row: ChartRow): readonly string[] => {
       return [
         markOf(first, ...(spec.groupField === undefined ? [] : [text(spec.groupField)]), name),
       ];
+    case 'Fan':
+    case 'NestedFunnel':
+    case 'Dumbbell':
+    case 'Slope':
+      return [
+        markOf(first, name),
+        ...(spec.series2 !== undefined && spec.series2 !== '' ? [markOf(spec.series2, name)] : []),
+      ];
+    case 'Waterfall':
+      return [markOf(first, name)];
+    case 'CorrespondenceMap':
+      return [
+        ...(spec.rowField !== undefined && spec.rowField !== '' && text(spec.rowField) !== ''
+          ? [markOf(spec.rowField, text(spec.rowField))]
+          : []),
+        ...(spec.columnField !== undefined &&
+        spec.columnField !== '' &&
+        text(spec.columnField) !== ''
+          ? [markOf(spec.columnField, text(spec.columnField))]
+          : []),
+      ];
     default:
       return [markOf(second, name, text(first))];
   }

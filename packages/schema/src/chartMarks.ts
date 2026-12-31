@@ -152,13 +152,90 @@ export interface ChartMarkPlaces {
   readonly unmatched: number;
 }
 
-/** What the rows of one of the five kinds hold. */
+export interface ChartMarkFanSlice {
+  readonly name: string;
+  readonly primary: number | undefined;
+  readonly mirrored: number | undefined;
+  readonly withheld: boolean;
+  readonly row: number;
+}
+
+export interface ChartMarkFanSlices {
+  readonly slices: readonly ChartMarkFanSlice[];
+  readonly incomplete: number;
+}
+
+export interface ChartMarkFunnelStage {
+  readonly name: string;
+  readonly primary: number | undefined;
+  readonly reference: number | undefined;
+  readonly withheld: boolean;
+  readonly row: number;
+}
+
+export interface ChartMarkFunnelStages {
+  readonly stages: readonly ChartMarkFunnelStage[];
+  readonly unmatched: number;
+  readonly incomplete: number;
+}
+
+export interface ChartMarkPairedRow {
+  readonly name: string;
+  readonly first: number | undefined;
+  readonly second: number | undefined;
+  readonly interval: readonly [number, number] | undefined;
+  readonly withheld: boolean;
+  readonly row: number;
+}
+
+export interface ChartMarkPairedRows {
+  readonly rows: readonly ChartMarkPairedRow[];
+  readonly incomplete: number;
+}
+
+export interface ChartMarkWaterfallBar {
+  readonly name: string;
+  readonly kind: 'Start' | 'Delta' | 'Subtotal' | 'Total';
+  readonly value: number | undefined;
+  readonly from: number;
+  readonly to: number;
+  readonly withheld: boolean;
+  readonly row: number;
+}
+
+export interface ChartMarkWaterfallBars {
+  readonly bars: readonly ChartMarkWaterfallBar[];
+  readonly incomplete: number;
+}
+
+export interface ChartMarkBiplotPoint {
+  readonly label: string;
+  readonly isColumn: boolean;
+  readonly x: number | undefined;
+  readonly y: number | undefined;
+  readonly pathOrder: number | undefined;
+  readonly withheld: boolean;
+  readonly row: number;
+}
+
+export interface ChartMarkBiplotPoints {
+  readonly points: readonly ChartMarkBiplotPoint[];
+  readonly incomplete: number;
+}
+
+/** What the rows of one of the mark kinds hold. */
 export type ChartMarkRows =
   | { readonly kind: 'Boxes'; readonly held: ChartMarkLanes<ChartMarkGroup> }
   | { readonly kind: 'Spans'; readonly held: ChartMarkLanes<ChartMarkLane> }
   | { readonly kind: 'Tiles'; readonly held: ChartMarkTiles }
   | { readonly kind: 'Flows'; readonly held: ChartMarkFlows }
-  | { readonly kind: 'Regions'; readonly held: ChartMarkPlaces };
+  | { readonly kind: 'Regions'; readonly held: ChartMarkPlaces }
+  | { readonly kind: 'Fan'; readonly held: ChartMarkFanSlices }
+  | { readonly kind: 'Funnel'; readonly held: ChartMarkFunnelStages }
+  | { readonly kind: 'Dumbbells'; readonly held: ChartMarkPairedRows }
+  | { readonly kind: 'Waterfall'; readonly held: ChartMarkWaterfallBars }
+  | { readonly kind: 'Slopes'; readonly held: ChartMarkPairedRows }
+  | { readonly kind: 'Biplot'; readonly held: ChartMarkBiplotPoints };
 
 /** The members of a chart these readings use. */
 export interface ChartMarkRowMembers extends ChartMarkMembers {
@@ -544,13 +621,335 @@ const placesOf = (spec: ChartMarkRowMembers, rows: readonly ChartRow[]): Read<Ch
   };
 };
 
-/** The rows of one of the five kinds as what the kind draws, or what is wrong with them or
- * with the columns it names. */
+// ─── Phase 2656 (D106) — six statistical and comparison chart kinds ──────────
+
+/** What is wrong with the kind-specific members a promoted chart states (Phase 2656, D106),
+ * whatever its rows hold: `[memberPath, problem]` or `undefined`. */
+export const chartPromotedSpecProblem = (
+  spec: ChartMarkMembers,
+): readonly [string, string] | undefined => {
+  const blank = (s: string | undefined): boolean => s === undefined || s === '';
+  switch (spec.kind) {
+    case 'Fan':
+      return blank(spec.series2)
+        ? [
+            'series2',
+            'names no series2; a fan mirrors two share series about its vertical, so name the mirrored column in series2',
+          ]
+        : undefined;
+    case 'Dumbbell':
+      return blank(spec.series2)
+        ? [
+            'series2',
+            'names no series2; a dumbbell joins two series per category, so name the paired column in series2',
+          ]
+        : undefined;
+    case 'Slope':
+      if (blank(spec.series2))
+        return [
+          'series2',
+          'names no series2; a slope chart compares two periods per entity, so name the second period in series2',
+        ];
+      if (
+        spec.moverThreshold !== undefined &&
+        (!Number.isFinite(spec.moverThreshold) || spec.moverThreshold < 0)
+      )
+        return [
+          'moverThreshold',
+          'declares a moverThreshold that is below zero or not a finite number; state a finite threshold >= 0',
+        ];
+      return undefined;
+    case 'NestedFunnel': {
+      if (spec.series2 === '')
+        return [
+          'series2',
+          "declares an empty series2; name the reference entity's column, or drop series2",
+        ];
+      if (spec.stages === undefined) return undefined;
+      if (spec.stages.length < 2)
+        return [
+          'stages',
+          `states ${spec.stages.length} ${spec.stages.length === 1 ? 'stage' : 'stages'} in stages; a funnel needs at least 2 nested stages`,
+        ];
+      if (spec.stages.some((s) => s === ''))
+        return ['stages', 'states an empty stage name in stages; give every stage a name'];
+      const [dup] = repeated(spec.stages);
+      return dup === undefined
+        ? undefined
+        : [
+            'stages',
+            `names stage ${quoted(dup[0])} ${dup[1]} times in stages; each stage appears once`,
+          ];
+    }
+    case 'Waterfall': {
+      if (spec.steps === undefined) return undefined;
+      if (spec.steps.some((s) => s.key === ''))
+        return ['steps', 'has a step in steps with no key, which no row can name'];
+      const [dup] = repeated(spec.steps.map((s) => s.key));
+      return dup === undefined
+        ? undefined
+        : [
+            'steps',
+            `has ${dup[1]} entries in steps with the key ${quoted(dup[0])}; each step needs at most one role`,
+          ];
+    }
+    case 'CorrespondenceMap': {
+      if (blank(spec.rowField))
+        return [
+          'rowField',
+          'names no rowField; a correspondence map plots row and column entities together, so name the row-entity column in rowField',
+        ];
+      if (blank(spec.columnField))
+        return [
+          'columnField',
+          'names no columnField; a correspondence map plots row and column entities together, so name the column-entity column in columnField',
+        ];
+      if (spec.inertia === undefined) return undefined;
+      if (spec.inertia.length !== 2)
+        return [
+          'inertia',
+          `states ${spec.inertia.length} inertia ${spec.inertia.length === 1 ? 'share' : 'shares'}; state exactly 2 shares [dim1, dim2]`,
+        ];
+      if (spec.inertia.some((s) => !Number.isFinite(s) || !(s > 0 && s <= 1)))
+        return [
+          'inertia',
+          'states an inertia share outside (0, 1]; each axis explains a positive share at most 1',
+        ];
+      if (spec.inertia[0]! + spec.inertia[1]! > 1.0 + 1e-6)
+        return [
+          'inertia',
+          'states two inertia shares whose sum exceeds 1; the two axes together cannot explain more than 100% of total inertia',
+        ];
+      return undefined;
+    }
+    default:
+      return undefined;
+  }
+};
+
+const canonicalSumText = (v: number): string => {
+  const rounded =
+    Math.abs(v) < 1e-12 ? 0.0 : (v < 0 ? -1 : 1) * (Math.floor(Math.abs(v) * 1e6 + 0.5) / 1e6);
+  return chartNumberText(rounded);
+};
+
+const duplicateKeyProblem = (
+  spec: ChartMarkRowMembers,
+  rows: readonly ChartRow[],
+  what: string,
+): string | undefined => {
+  const [dup] = repeated(rows.map((r) => chartCellText(r, spec.xField)));
+  return dup === undefined ? undefined : `has ${dup[1]} rows for ${quoted(dup[0])}; ${what}`;
+};
+
+const fanSlicesOf = (
+  spec: ChartMarkRowMembers,
+  rows: readonly ChartRow[],
+): Read<ChartMarkFanSlices> => {
+  const [primaryField] = spec.yFields as readonly [string];
+  const mirroredField = spec.series2 ?? '';
+  if (mirroredField === '') return { held: { slices: [], incomplete: 0 } };
+  const dup = duplicateKeyProblem(spec, rows, 'a fan gives each category one mirrored pair');
+  if (dup !== undefined) return { problem: dup };
+  const slices: ChartMarkFanSlice[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!;
+    const name = chartCellText(row, spec.xField);
+    const withheld = chartRowWithheld(spec.withheldField, row);
+    const primary = withheld ? undefined : chartCellNumber(row, primaryField);
+    const mirrored = withheld ? undefined : chartCellNumber(row, mirroredField);
+    if (primary !== undefined && primary < 0)
+      return {
+        problem: `holds the negative share ${chartCellText(row, primaryField)} for ${quoted(name)}; a fan wedge has no meaning below zero`,
+      };
+    if (mirrored !== undefined && mirrored < 0)
+      return {
+        problem: `holds the negative share ${chartCellText(row, mirroredField)} for ${quoted(name)}; a fan wedge has no meaning below zero`,
+      };
+    slices.push({ name, primary, mirrored, withheld, row: i });
+  }
+  const incomplete = slices.filter(
+    (s) => !s.withheld && s.primary === undefined && s.mirrored === undefined,
+  ).length;
+  return { held: { slices, incomplete } };
+};
+
+const funnelStagesOf = (
+  spec: ChartMarkRowMembers,
+  rows: readonly ChartRow[],
+): Read<ChartMarkFunnelStages> => {
+  const [primaryField] = spec.yFields as readonly [string];
+  const dup = duplicateKeyProblem(spec, rows, 'a funnel gives each stage one row');
+  if (dup !== undefined) return { problem: dup };
+  const byKey = new Map<string, readonly [number, ChartRow]>();
+  rows.forEach((row, i) => byKey.set(chartCellText(row, spec.xField), [i, row]));
+  let ordered: readonly (readonly [string, readonly [number, ChartRow]])[];
+  let unmatched = 0;
+  if (spec.stages !== undefined) {
+    const missing = spec.stages.find((k) => !byKey.has(k));
+    if (missing !== undefined)
+      return { problem: `names stage ${quoted(missing)} in stages, which no row holds` };
+    ordered = spec.stages.map((k) => [k, byKey.get(k)!] as const);
+    const chosen = new Set(spec.stages);
+    unmatched = rows.filter((r) => !chosen.has(chartCellText(r, spec.xField))).length;
+  } else {
+    if (rows.length === 1)
+      return { problem: 'has 1 stage; a funnel needs at least 2 nested stages' };
+    ordered = rows.map((row, i) => [chartCellText(row, spec.xField), [i, row]] as const);
+  }
+  const refField = spec.series2 !== undefined && spec.series2 !== '' ? spec.series2 : undefined;
+  const checkLadder = (col: string): string | undefined => {
+    let prev: readonly [string, string, number] | undefined;
+    for (const [name, [, row]] of ordered) {
+      if (chartRowWithheld(spec.withheldField, row)) continue;
+      const v = chartCellNumber(row, col);
+      if (v === undefined) continue;
+      if (v < 0)
+        return `holds the negative value ${chartCellText(row, col)} at stage ${quoted(name)}; a funnel stage cannot be below zero`;
+      if (prev !== undefined && v > prev[2] + 1e-9)
+        return `is not nested: stage ${quoted(name)} (${chartCellText(row, col)}) exceeds earlier stage ${quoted(prev[0])} (${prev[1]})`;
+      prev = [name, chartCellText(row, col), v];
+    }
+    return undefined;
+  };
+  const ladderErr =
+    checkLadder(primaryField) ?? (refField === undefined ? undefined : checkLadder(refField));
+  if (ladderErr !== undefined) return { problem: ladderErr };
+  const stages: ChartMarkFunnelStage[] = ordered.map(([name, [i, row]]) => {
+    const withheld = chartRowWithheld(spec.withheldField, row);
+    return {
+      name,
+      primary: withheld ? undefined : chartCellNumber(row, primaryField),
+      reference: withheld || refField === undefined ? undefined : chartCellNumber(row, refField),
+      withheld,
+      row: i,
+    };
+  });
+  const incomplete = stages.filter((s) => !s.withheld && s.primary === undefined).length;
+  return { held: { stages, unmatched, incomplete } };
+};
+
+const pairedRowsOf = (
+  what: string,
+  spec: ChartMarkRowMembers,
+  rows: readonly ChartRow[],
+): Read<ChartMarkPairedRows> => {
+  const [firstField] = spec.yFields as readonly [string];
+  const secondField = spec.series2 ?? '';
+  if (secondField === '') return { held: { rows: [], incomplete: 0 } };
+  const dup = duplicateKeyProblem(spec, rows, what);
+  if (dup !== undefined) return { problem: dup };
+  const out: ChartMarkPairedRow[] = rows.map((row, i) => {
+    const withheld = chartRowWithheld(spec.withheldField, row);
+    const first = withheld ? undefined : chartCellNumber(row, firstField);
+    const second = withheld ? undefined : chartCellNumber(row, secondField);
+    let interval: readonly [number, number] | undefined;
+    if (!withheld && spec.interval !== undefined) {
+      const lo = chartCellNumber(row, spec.interval.low);
+      const hi = chartCellNumber(row, spec.interval.high);
+      if (lo !== undefined && hi !== undefined) interval = [Math.min(lo, hi), Math.max(lo, hi)];
+    }
+    return { name: chartCellText(row, spec.xField), first, second, interval, withheld, row: i };
+  });
+  const incomplete = out.filter(
+    (r) => !r.withheld && (r.first === undefined || r.second === undefined),
+  ).length;
+  return { held: { rows: out, incomplete } };
+};
+
+const waterfallStepsOf = (
+  spec: ChartMarkRowMembers,
+  rows: readonly ChartRow[],
+): Read<ChartMarkWaterfallBars> => {
+  const [valueField] = spec.yFields as readonly [string];
+  const dup = duplicateKeyProblem(spec, rows, 'a waterfall gives each step one bar');
+  if (dup !== undefined) return { problem: dup };
+  const roles = new Map((spec.steps ?? []).map((s) => [s.key, s.kind]));
+  let running = 0.0;
+  let tainted = false;
+  const bars: ChartMarkWaterfallBar[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!;
+    const name = chartCellText(row, spec.xField);
+    const kind = roles.get(name) ?? 'Delta';
+    const withheld = chartRowWithheld(spec.withheldField, row);
+    const value = withheld ? undefined : chartCellNumber(row, valueField);
+    if (kind === 'Start' && i > 0)
+      return {
+        problem: `places Start step ${quoted(name)} after the opening step; Start may appear only first`,
+      };
+    if (withheld || value === undefined) {
+      tainted = true;
+      bars.push({ name, kind, value: undefined, from: running, to: running, withheld, row: i });
+    } else if (kind === 'Start') {
+      running = value;
+      tainted = false;
+      bars.push({ name, kind, value, from: 0.0, to: value, withheld: false, row: i });
+    } else if (kind === 'Delta') {
+      const from = running;
+      running += value;
+      bars.push({ name, kind, value, from, to: running, withheld: false, row: i });
+    } else {
+      const tol = 1e-6 * Math.max(1.0, Math.abs(running), Math.abs(value));
+      if (!tainted && Math.abs(running - value) > tol)
+        return {
+          problem: `does not reconcile at ${quoted(name)}: the steps sum to ${canonicalSumText(running)}, not ${chartCellText(row, valueField)}`,
+        };
+      running = value;
+      tainted = false;
+      bars.push({ name, kind, value, from: 0.0, to: value, withheld: false, row: i });
+    }
+  }
+  const incomplete = bars.filter((b) => !b.withheld && b.value === undefined).length;
+  return { held: { bars, incomplete } };
+};
+
+const correspondencePointsOf = (
+  spec: ChartMarkRowMembers,
+  rows: readonly ChartRow[],
+): Read<ChartMarkBiplotPoints> => {
+  const [yField] = spec.yFields as readonly [string];
+  const rowField = spec.rowField ?? '';
+  const colField = spec.columnField ?? '';
+  if (rowField === '' || colField === '') return { held: { points: [], incomplete: 0 } };
+  const points: ChartMarkBiplotPoint[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!;
+    const withheld = chartRowWithheld(spec.withheldField, row);
+    const rName = chartCellText(row, rowField);
+    const cName = chartCellText(row, colField);
+    if (!withheld && rName !== '' && cName !== '')
+      return {
+        problem: `names both row ${quoted(rName)} and column ${quoted(cName)} on one row; give each row either a rowField label or a columnField label`,
+      };
+    const x = withheld ? undefined : chartCellNumber(row, spec.xField);
+    const y = withheld ? undefined : chartCellNumber(row, yField);
+    const pathOrder =
+      withheld || spec.pathField === undefined ? undefined : chartCellNumber(row, spec.pathField);
+    points.push({
+      label: cName !== '' ? cName : rName,
+      isColumn: cName !== '',
+      x,
+      y,
+      pathOrder,
+      withheld,
+      row: i,
+    });
+  }
+  const incomplete = points.filter(
+    (p) => !p.withheld && (p.x === undefined || p.y === undefined),
+  ).length;
+  return { held: { points, incomplete } };
+};
+
+/** The rows of one of the mark kinds as what the kind draws, or what is wrong with them or
+ * with the columns or members it names. */
 export const chartMarkRows = (
   spec: ChartMarkRowMembers,
   rows: readonly ChartRow[],
 ): ChartMarkRows | { readonly problem: string } => {
-  const problem = chartMarkFieldProblem(spec) ?? chartRegionProblem(spec);
+  const problem =
+    chartMarkFieldProblem(spec) ?? chartRegionProblem(spec) ?? chartPromotedSpecProblem(spec)?.[1];
   if (problem !== undefined) return { problem };
   const as = <K extends ChartMarkRows['kind'], T>(
     kind: K,
@@ -566,6 +965,18 @@ export const chartMarkRows = (
       return as('Tiles', tilesOf(spec, rows));
     case 'Choropleth':
       return as('Regions', placesOf(spec, rows));
+    case 'Fan':
+      return as('Fan', fanSlicesOf(spec, rows));
+    case 'NestedFunnel':
+      return as('Funnel', funnelStagesOf(spec, rows));
+    case 'Dumbbell':
+      return as('Dumbbells', pairedRowsOf('a dumbbell gives each category one pair', spec, rows));
+    case 'Waterfall':
+      return as('Waterfall', waterfallStepsOf(spec, rows));
+    case 'Slope':
+      return as('Slopes', pairedRowsOf('a slope chart gives each entity one line', spec, rows));
+    case 'CorrespondenceMap':
+      return as('Biplot', correspondencePointsOf(spec, rows));
     default:
       return as('Flows', flowsOf(spec, rows));
   }

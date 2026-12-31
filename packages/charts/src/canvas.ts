@@ -5,6 +5,8 @@ import type { DrawingHandle, DrawingSpec, Shape, TextSource } from '@fuaran-ui/s
 import {
   H,
   LABEL_OPACITY,
+  MARGIN_BOTTOM,
+  MARGIN_RIGHT,
   MARGIN_TOP,
   SUBTITLE_BASELINE_Y,
   SUBTITLE_FONT_SIZE,
@@ -23,6 +25,8 @@ export interface Canvas {
   readonly width: number;
   readonly height: number;
   readonly marginTop: number;
+  readonly marginRight: number;
+  readonly marginBottom: number;
   readonly titleBaselineY: number;
   readonly titleSize: number;
   readonly titleCentred: boolean;
@@ -32,6 +36,8 @@ export const DEFAULT_CANVAS: Canvas = {
   width: W,
   height: H,
   marginTop: MARGIN_TOP,
+  marginRight: MARGIN_RIGHT,
+  marginBottom: MARGIN_BOTTOM,
   titleBaselineY: TITLE_BASELINE_Y,
   titleSize: TITLE_FONT_SIZE,
   titleCentred: false,

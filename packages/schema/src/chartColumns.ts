@@ -56,12 +56,22 @@ export const chartZeroBased = (
   spec: ChartSeriesMembers,
   secondary: boolean,
 ): readonly [string, string] | undefined => {
-  // A box and a span stand where their ends are and measure nothing from zero (D95).
-  if (spec.kind === 'Scatter' || spec.kind === 'BoxPlot' || spec.kind === 'RangeBar')
+  // A box, a span, a dumbbell, a slope and a correspondence map stand where their ends are and measure nothing from zero.
+  if (
+    spec.kind === 'Scatter' ||
+    spec.kind === 'BoxPlot' ||
+    spec.kind === 'RangeBar' ||
+    spec.kind === 'Dumbbell' ||
+    spec.kind === 'Slope' ||
+    spec.kind === 'CorrespondenceMap'
+  )
     return undefined;
   if (spec.kind === 'Treemap') return ['', 'a tile'];
   if (spec.kind === 'Sankey') return ['', 'a flow'];
   if (spec.kind === 'Choropleth') return ['', 'a region'];
+  if (spec.kind === 'Fan') return ['', 'a fan wedge'];
+  if (spec.kind === 'NestedFunnel') return ['', 'a funnel stage'];
+  if (spec.kind === 'Waterfall') return ['', 'a waterfall step'];
   if (spec.kind === 'Pie' || spec.kind === 'Donut') return ['', 'a slice'];
   if (spec.kind === 'Heatmap') return ['', 'a cell'];
   if (spec.kind === 'Histogram') return ['', 'a bar'];
@@ -98,7 +108,7 @@ export const CHART_WINDOW_MEMBER = {
 
 /** Whether the chart's x axis is one of numbers, whatever its rows hold. */
 export const chartHasNumberAxis = (spec: { readonly kind: ChartKind }): boolean =>
-  spec.kind === 'Scatter' || spec.kind === 'Histogram';
+  spec.kind === 'Scatter' || spec.kind === 'Histogram' || spec.kind === 'CorrespondenceMap';
 
 /** Why a chart has no x axis for a window or a brush to lie along, or `undefined` where
  * it has one. */
@@ -115,18 +125,26 @@ export const chartNoWindow = (spec: {
   if (spec.kind === 'Treemap') return 'a treemap has no x axis';
   if (spec.kind === 'Sankey') return 'a flow diagram has no x axis';
   if (spec.kind === 'Choropleth') return 'a map has no x axis';
+  if (spec.kind === 'Fan') return 'a fan has no x axis';
+  if (spec.kind === 'NestedFunnel') return 'a funnel has no x axis';
+  if (spec.kind === 'Dumbbell') return "a dumbbell's categories are no stretch of an axis";
+  if (spec.kind === 'Waterfall') return "a waterfall's steps are no stretch of an axis";
+  if (spec.kind === 'Slope') return "a slope chart's entities are no stretch of an axis";
+  if (spec.kind === 'CorrespondenceMap')
+    return 'a correspondence map is a shared two-dimensional plane';
   if (spec.facetField !== undefined) return 'a faceted chart has an x axis in every panel';
   if (spec.kind === 'Bar' && spec.orientation === 'Horizontal')
     return "a horizontal chart's categories run down it";
   return undefined;
 };
 
-// ─── Boxes, spans, tiles, flows and regions (Phase 3130, D95; Phase 3131, D96) ───────────
+// ─── Boxes, spans, tiles, flows, regions and promoted statistical kinds ──────
 //
-// What a `BoxPlot`, a `RangeBar`, a `Treemap`, a `Sankey` and a `Choropleth` name: each reads
-// `yFields` by position. What their rows hold is read by `./chartMarks.ts`.
+// What a `BoxPlot`, a `RangeBar`, a `Treemap`, a `Sankey`, a `Choropleth` and Phase 2656's
+// six promoted statistical and comparison kinds name: each reads `yFields` by position.
+// What their rows hold is read by `./chartMarks.ts`.
 
-/** The members that say what one of the five reads. */
+/** The members that say what one of the mark kinds reads. */
 export interface ChartMarkMembers {
   readonly kind: ChartKind;
   readonly xField: string;
@@ -135,9 +153,21 @@ export interface ChartMarkMembers {
   readonly outlierField?: string | undefined;
   readonly groupField?: string | undefined;
   readonly regions?: readonly ChartRegion[] | undefined;
+  readonly interval?: { readonly low: string; readonly high: string } | undefined;
+  readonly pathField?: string | undefined;
+  readonly series2?: string | undefined;
+  readonly stages?: readonly string[] | undefined;
+  readonly funnelBase?: 'Reach' | 'Conversion' | undefined;
+  readonly steps?:
+    | readonly { readonly key: string; readonly kind: 'Start' | 'Delta' | 'Subtotal' | 'Total' }[]
+    | undefined;
+  readonly moverThreshold?: number | undefined;
+  readonly rowField?: string | undefined;
+  readonly columnField?: string | undefined;
+  readonly inertia?: readonly number[] | undefined;
 }
 
-/** Whether a kind is one of the five. */
+/** Whether a kind is one of the mark kinds. */
 export const chartDrawsMarks = (kind: ChartKind): boolean => MARK_COLUMNS[kind] !== undefined;
 
 /** The columns that say which mark a row is, in the order a table reads them: a withheld
@@ -147,22 +177,37 @@ export const chartMarkNames = (spec: ChartMarkMembers): readonly string[] =>
     ? [spec.groupField, spec.xField]
     : spec.kind === 'Sankey'
       ? [spec.xField, ...spec.yFields.slice(0, 1)]
-      : [spec.xField];
+      : spec.kind === 'CorrespondenceMap'
+        ? [spec.rowField, spec.columnField].filter((s): s is string => s !== undefined && s !== '')
+        : [spec.xField];
 
 /** The columns that hold what a mark is worth, in the same order. */
-export const chartMarkValues = (spec: ChartMarkMembers): readonly string[] =>
-  spec.kind === 'Sankey'
+export const chartMarkValues = (spec: ChartMarkMembers): readonly string[] => {
+  const iv = spec.interval === undefined ? [] : [spec.interval.low, spec.interval.high];
+  const s2 = spec.series2 === undefined ? [] : [spec.series2];
+  return spec.kind === 'Sankey'
     ? spec.yFields.slice(1)
     : spec.kind === 'BoxPlot' && spec.outlierField !== undefined
       ? [...spec.yFields, spec.outlierField]
-      : spec.yFields;
+      : spec.kind === 'Fan' || spec.kind === 'NestedFunnel'
+        ? [...spec.yFields, ...s2]
+        : spec.kind === 'Dumbbell' || spec.kind === 'Slope'
+          ? [...spec.yFields, ...s2, ...iv]
+          : spec.kind === 'CorrespondenceMap'
+            ? [
+                spec.xField,
+                ...spec.yFields,
+                ...(spec.pathField === undefined ? [] : [spec.pathField]),
+              ]
+            : spec.yFields;
+};
 
 /** Whether a range bar's two ends are dates or instants: its value axis is declared so, as
  * an x axis is by `xScale`. */
 export const chartEndsOnTime = (spec: Pick<ChartMarkMembers, 'kind' | 'yScale'>): boolean =>
   spec.kind === 'RangeBar' && (spec.yScale?.kind === 'Temporal' || spec.yScale?.kind === 'Instant');
 
-/** How many value columns each of the five reads, and what they are. */
+/** How many value columns each mark kind reads, and what they are. */
 const MARK_COLUMNS: Partial<Record<ChartKind, readonly [number, string]>> = {
   BoxPlot: [
     5,
@@ -175,6 +220,30 @@ const MARK_COLUMNS: Partial<Record<ChartKind, readonly [number, string]>> = {
     'a flow has an end and a size, so name the columns of its target and its value, in that order',
   ],
   Choropleth: [1, 'a region has one fill, so name the one column that holds its value'],
+  Fan: [
+    1,
+    'a fan compares two series across its vertical, so name the clockwise column in yFields and the mirrored column in series2',
+  ],
+  NestedFunnel: [
+    1,
+    'a funnel measures one primary stage series in yFields (and an optional reference outline in series2)',
+  ],
+  Dumbbell: [
+    1,
+    'a dumbbell joins two series per category, so name the primary column in yFields and the paired column in series2',
+  ],
+  Waterfall: [
+    1,
+    'a waterfall decomposes one value column step by step, so name that one column in yFields',
+  ],
+  Slope: [
+    1,
+    'a slope chart joins two periods per entity, so name the first period in yFields and the second in series2',
+  ],
+  CorrespondenceMap: [
+    1,
+    'a correspondence map plots Dimension 1 from xField and Dimension 2 from one column in yFields',
+  ],
 };
 
 /** What is wrong with the columns one of the five names, in words that follow "the
@@ -279,6 +348,12 @@ export const chartHandleProblem = (spec: ChartHandleMembers, index: number): str
   if (spec.kind === 'Treemap') return 'has nothing to move on a treemap';
   if (spec.kind === 'Sankey') return 'has nothing to move on a flow diagram';
   if (spec.kind === 'Choropleth') return 'has nothing to move on a map';
+  if (spec.kind === 'Fan') return 'has nothing to move on a fan';
+  if (spec.kind === 'NestedFunnel') return 'has nothing to move on a funnel';
+  if (spec.kind === 'Dumbbell') return 'has nothing to move on a dumbbell';
+  if (spec.kind === 'Waterfall') return 'has nothing to move on a waterfall';
+  if (spec.kind === 'Slope') return 'has nothing to move on a slope chart';
+  if (spec.kind === 'CorrespondenceMap') return 'has nothing to move on a correspondence map';
   if (spec.facetField !== undefined)
     return 'cannot move on a faceted chart, which has an axis in every panel';
 

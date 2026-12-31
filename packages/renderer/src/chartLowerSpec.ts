@@ -136,6 +136,15 @@ export const chartLowerSpecOf = <TMsg>(
     ...(spec.outlierField !== undefined ? { outlierField: spec.outlierField } : {}),
     ...(spec.groupField !== undefined ? { groupField: spec.groupField } : {}),
     ...(spec.regions.length > 0 ? { regions: spec.regions } : {}),
+    // Phase 2656 (D106) — six statistical and comparison chart kinds, carried as declared.
+    ...(spec.series2 !== undefined ? { series2: spec.series2 } : {}),
+    ...(spec.stages !== undefined ? { stages: spec.stages } : {}),
+    ...(spec.funnelBase !== undefined ? { funnelBase: spec.funnelBase } : {}),
+    ...(spec.steps !== undefined ? { steps: spec.steps } : {}),
+    ...(spec.moverThreshold !== undefined ? { moverThreshold: spec.moverThreshold } : {}),
+    ...(spec.rowField !== undefined ? { rowField: spec.rowField } : {}),
+    ...(spec.columnField !== undefined ? { columnField: spec.columnField } : {}),
+    ...(spec.inertia !== undefined ? { inertia: spec.inertia } : {}),
     // Phase 3129 — the values a reader drags, and the two keys none of them may take.
     ...(spec.handles.length > 0
       ? {

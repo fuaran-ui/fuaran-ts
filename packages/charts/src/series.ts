@@ -77,6 +77,7 @@ const appliedMembers = (spec: ChartLowerSpec): ChartLowerSpec => {
     ...kept
   } = spec;
   const spans = spec.kind === 'RangeBar';
+  const fits = spans || spec.kind === 'Dumbbell' || spec.kind === 'Slope';
   const scale = (declared: ChartYScale | undefined, secondary: boolean): ChartYScale | undefined =>
     declared === undefined ||
     declared.kind === 'IncludeZero' ||
@@ -86,11 +87,12 @@ const appliedMembers = (spec: ChartLowerSpec): ChartLowerSpec => {
     chartZeroBased(spec, secondary) !== undefined
       ? undefined
       : declared;
-  const left = scale(yScale ?? (spans ? { kind: 'FitData' } : undefined), false);
+  const left = scale(yScale ?? (fits ? { kind: 'FitData' } : undefined), false);
   const right = scale(y2Scale, true);
   const lines = chartDrawsLines(spec);
   const ends = chartOnlyLines(spec) && spec.facetField === undefined;
   const donut = spec.kind === 'Donut';
+  const fan = spec.kind === 'Fan';
   const histogram = spec.kind === 'Histogram';
   return {
     ...kept,
@@ -105,7 +107,7 @@ const appliedMembers = (spec: ChartLowerSpec): ChartLowerSpec => {
     ...(innerRadius !== undefined && donut && innerRadius > 0.0 && innerRadius < 1.0
       ? { innerRadius }
       : {}),
-    ...(centreLabel !== undefined && donut ? { centreLabel } : {}),
+    ...(centreLabel !== undefined && (donut || fan) ? { centreLabel } : {}),
     ...(binEndField !== undefined && histogram ? { binEndField } : {}),
   };
 };

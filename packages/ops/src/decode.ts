@@ -6275,6 +6275,7 @@ const dialect = (() => {
         TrackEntry: decodeTrackEntry,
         TreeItem: decodeTreeItem,
         ViewBox: decodeViewBox,
+        WaterfallStep: recordDecoder('WaterfallStep'),
       },
       unions: {
         Action: decodeAction,

@@ -210,3 +210,127 @@ describe('a map (Phase 3131)', () => {
     expect(said(map([region('N')], [], { source: query }))).toEqual([]);
   });
 });
+
+describe('the six promoted kinds (Phase 2656, D106)', () => {
+  it('are each stated by the constructor, and written, read and written alike', () => {
+    const nodes: Node<never>[] = [
+      chart('Fan', 'seg', ['a'], [{ seg: 'Core', a: 0.4, b: 0.35 }], { series2: 'b' }),
+      chart(
+        'NestedFunnel',
+        'stage',
+        ['v'],
+        [
+          { stage: 'Top', v: 100 },
+          { stage: 'Mid', v: 60 },
+        ],
+        { stages: ['Top', 'Mid'], funnelBase: 'Conversion' },
+      ),
+      chart('Dumbbell', 'item', ['a'], [{ item: 'North', a: 10, b: 14 }], { series2: 'b' }),
+      chart(
+        'Waterfall',
+        'step',
+        ['v'],
+        [
+          { step: 'Start', v: 100 },
+          { step: 'Sub', v: 100 },
+          { step: 'Gain', v: 20 },
+          { step: 'End', v: 120 },
+        ],
+        {
+          steps: [
+            { key: 'Start', kind: 'Delta' },
+            { key: 'Sub', kind: 'Subtotal' },
+            { key: 'Gain', kind: 'Delta' },
+            { key: 'End', kind: 'Total' },
+          ],
+        },
+      ),
+      chart('Slope', 'item', ['p1'], [{ item: 'North', p1: 10, p2: 18 }], {
+        series2: 'p2',
+        moverThreshold: 5,
+      }),
+      chart(
+        'CorrespondenceMap',
+        'd1',
+        ['d2'],
+        [
+          { item: 'North', d1: 0.4, d2: 0.2 },
+          { trait: 'Fast', d1: 0.35, d2: 0.18 },
+        ],
+        { rowField: 'item', columnField: 'trait', inertia: [0.62, 0.24] },
+      ),
+    ];
+    for (const node of nodes) {
+      const wire = encodeNode(node);
+      const read = decodeNode(wire);
+      expect(read.ok && encodeNode(read.value)).toBe(wire);
+      expect(preEmitValidate(node).ok).toBe(true);
+    }
+  });
+
+  it.each<readonly [string, Node<never>, string]>([
+    ['fan without series2', chart('Fan', 'seg', ['a'], []), 'series2'],
+    [
+      'funnel with fewer than 2 stages',
+      chart('NestedFunnel', 's', ['v'], [], { stages: ['One'] }),
+      'at least 2',
+    ],
+    [
+      'funnel out of nesting order',
+      chart(
+        'NestedFunnel',
+        's',
+        ['v'],
+        [
+          { s: 'A', v: 50 },
+          { s: 'B', v: 80 },
+        ],
+        { stages: ['A', 'B'] },
+      ),
+      'exceeds earlier stage',
+    ],
+    [
+      'waterfall step with no key',
+      chart('Waterfall', 's', ['v'], [], { steps: [{ key: '', kind: 'Delta' }] }),
+      'with no key',
+    ],
+    [
+      'waterfall unreconciled total',
+      chart(
+        'Waterfall',
+        's',
+        ['v'],
+        [
+          { s: 'A', v: 10 },
+          { s: 'T', v: 25 },
+        ],
+        {
+          steps: [
+            { key: 'A', kind: 'Delta' },
+            { key: 'T', kind: 'Total' },
+          ],
+        },
+      ),
+      'steps sum to 10',
+    ],
+    [
+      'correspondence inertia out of range',
+      chart('CorrespondenceMap', 'd1', ['d2'], [], {
+        rowField: 'r',
+        columnField: 'c',
+        inertia: [0.7, 0.5],
+      }),
+      'exceeds 1',
+    ],
+    [
+      'correspondence row naming both entities',
+      chart('CorrespondenceMap', 'd1', ['d2'], [{ r: 'North', c: 'Fast', d1: 0.2, d2: 0.1 }], {
+        rowField: 'r',
+        columnField: 'c',
+      }),
+      'names both',
+    ],
+  ])('FUARAN218: %s', (_, node, words) => {
+    expect(said(node)).toEqual([expect.stringContaining(words)]);
+  });
+});
