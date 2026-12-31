@@ -387,7 +387,12 @@ export {
   serialise,
   utf8Length,
 } from './readerExport.js';
-export { projectRowFieldString, projectRowFieldValue } from './rowCells.js';
+export {
+  type RowButtonState,
+  evalRowButton,
+  projectRowFieldString,
+  projectRowFieldValue,
+} from './rowCells.js';
 // Phase 1892 / Phase 2045 — the grid's row-window rule. Canonical definitions
 // live in the React-free `./treeModel` subpath so the server renderer imports
 // them without pulling the React barrel.

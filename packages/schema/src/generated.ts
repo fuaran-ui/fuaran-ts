@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = '027dc473b30d7aa7a3ad0b41f06d76d29abe60b67152badabb7f41d574fb139c';
+export const IDL_SHA256 = '2fb60fea0ac09330301dc3541a3a3fd6dc5713af7111305b95ec0db3055136ba';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -1384,6 +1384,10 @@ export const RECORD_FIELDS = {
   ButtonGroupItem: [
     { name: 'label', opt: 'required', type: T_union_TextSource },
     { name: 'onClick', opt: 'optional', type: T_fn },
+    { name: 'whenField', opt: 'optional', type: T_str },
+    { name: 'whenEquals', opt: 'optional', type: T_str },
+    { name: 'disabledField', opt: 'optional', type: T_str },
+    { name: 'labelField', opt: 'optional', type: T_str },
   ],
   ChartHandle: [
     { name: 'label', opt: 'required', type: T_union_TextSource },
@@ -1898,6 +1902,10 @@ export const UNION_CASES = {
     Button: [
       { name: 'label', opt: 'required', type: T_union_TextSource },
       { name: 'onClick', opt: 'optional', type: T_fn },
+      { name: 'whenField', opt: 'optional', type: T_str },
+      { name: 'whenEquals', opt: 'optional', type: T_str },
+      { name: 'disabledField', opt: 'optional', type: T_str },
+      { name: 'labelField', opt: 'optional', type: T_str },
     ],
     ButtonGroup: [{ name: 'buttons', opt: 'required', type: T_list_record_ButtonGroupItem }],
     Link: [

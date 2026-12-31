@@ -25,7 +25,7 @@ import type {
   TableSpec,
   VisKind,
 } from '@fuaran-ui/schema';
-import { chartNoWindow } from '@fuaran-ui/schema';
+import { chartNoWindow, normalizeButtonGroupItem } from '@fuaran-ui/schema';
 import { staticKeyColumn, staticRowRecord } from '@fuaran-ui/ops';
 import type {
   ChartExploration as ChartExplorationSteps,
@@ -46,6 +46,7 @@ import {
   tryResolve,
   withColumnHeaders,
 } from '../bindings.js';
+import { evalRowButton } from '../rowCells.js';
 import { registeredCharts } from '../chartLowering.js';
 import { chartLowerSpecOf } from '../chartLowerSpec.js';
 import {
@@ -1035,34 +1036,59 @@ const renderGridCell = <TMsg,>(
       );
     }
     case 'Button': {
+      const state = evalRowButton(
+        row,
+        () => renderText(ctx.sources, kind.label),
+        kind.whenField,
+        kind.whenEquals,
+        kind.disabledField,
+        kind.labelField,
+      );
+      if (!state.visible) return null;
       const onClick = kind.onClick;
       return (
         <button
           className="fuaran-grid-cell-button"
+          disabled={state.disabled || undefined}
           onClick={(e) => {
             e.stopPropagation();
-            runAction(ctx, onClick(row));
+            if (!state.disabled && onClick !== undefined) runAction(ctx, onClick(row));
           }}
         >
-          {renderText(ctx.sources, kind.label)}
+          {state.label}
         </button>
       );
     }
     case 'ButtonGroup':
       return (
         <span className="fuaran-grid-cell-button-group">
-          {kind.buttons.map(([label, onClick], i) => (
-            <button
-              key={i}
-              className="fuaran-grid-cell-button"
-              onClick={(e) => {
-                e.stopPropagation();
-                runAction(ctx, onClick(row));
-              }}
-            >
-              {renderText(ctx.sources, label)}
-            </button>
-          ))}
+          {kind.buttons.map((entry, i) => {
+            const item = normalizeButtonGroupItem(entry);
+            const state = evalRowButton(
+              row,
+              () => renderText(ctx.sources, item.label),
+              item.whenField,
+              item.whenEquals,
+              item.disabledField,
+              item.labelField,
+            );
+            if (!state.visible) return null;
+            return (
+              <button
+                key={i}
+                className="fuaran-grid-cell-button"
+                disabled={state.disabled || undefined}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!state.disabled && item.onClick !== undefined) {
+                    runAction(ctx, item.onClick(row));
+                  }
+                }}
+              >
+                {state.label}
+              </button>
+            );
+          })}
         </span>
       );
     case 'Link': {

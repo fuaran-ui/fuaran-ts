@@ -26,6 +26,7 @@ import {
   seededCurve,
   defaultValue,
   isDecimalCell,
+  normalizeButtonGroupItem,
   stateDefaultDeclared,
   wireRows,
 } from '@fuaran-ui/schema';
@@ -2256,22 +2257,31 @@ const cellKindErased = (k: CellKindErased<unknown>): string => {
         ['get', CLOSURE],
         ['onToggle', CLOSURE],
       ]);
-    case 'Button':
-      return caseObj('Button', [
-        ['label', textSource(k.label)],
-        ['onClick', CLOSURE],
-      ]);
+    case 'Button': {
+      const fields: Field[] = [['label', textSource(k.label)]];
+      if (k.onClick !== undefined) fields.push(['onClick', CLOSURE]);
+      if (k.whenField !== undefined) fields.push(['whenField', str(k.whenField)]);
+      if (k.whenEquals !== undefined) fields.push(['whenEquals', str(k.whenEquals)]);
+      if (k.disabledField !== undefined) fields.push(['disabledField', str(k.disabledField)]);
+      if (k.labelField !== undefined) fields.push(['labelField', str(k.labelField)]);
+      return caseObj('Button', fields);
+    }
     case 'ButtonGroup':
       return caseObj('ButtonGroup', [
         [
           'buttons',
           jArray(
-            k.buttons.map(([label]) =>
-              jObject([
-                ['label', textSource(label)],
-                ['onClick', CLOSURE],
-              ]),
-            ),
+            k.buttons.map((entry) => {
+              const item = normalizeButtonGroupItem(entry);
+              const fields: Field[] = [['label', textSource(item.label)]];
+              if (item.onClick !== undefined) fields.push(['onClick', CLOSURE]);
+              if (item.whenField !== undefined) fields.push(['whenField', str(item.whenField)]);
+              if (item.whenEquals !== undefined) fields.push(['whenEquals', str(item.whenEquals)]);
+              if (item.disabledField !== undefined)
+                fields.push(['disabledField', str(item.disabledField)]);
+              if (item.labelField !== undefined) fields.push(['labelField', str(item.labelField)]);
+              return jObject(fields);
+            }),
           ),
         ],
       ]);

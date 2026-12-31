@@ -76,6 +76,7 @@ import {
   cardVerdictMarker,
   controlValueDefaults,
   describeFromCard,
+  normalizeButtonGroupItem,
 } from '@fuaran-ui/schema';
 
 import {
@@ -155,6 +156,7 @@ import {
   deterministicCorrelationId,
   drawingSvg,
   effectiveSortDescriptor,
+  evalRowButton,
   gridHostWindows,
   gridPage,
   gridRowLabels,
@@ -3336,19 +3338,43 @@ const renderGridCellInto = (
         ]),
       );
       return;
-    case 'Button':
+    case 'Button': {
+      const state = evalRowButton(
+        row,
+        () => renderText(ctx.sources, kind.label),
+        kind.whenField,
+        kind.whenEquals,
+        kind.disabledField,
+        kind.labelField,
+      );
+      if (!state.visible) return;
       out.push(
-        '<button class="fuaran-grid-cell-button">',
-        escapeGridText(renderText(ctx.sources, kind.label)),
+        state.disabled
+          ? '<button class="fuaran-grid-cell-button" disabled="true">'
+          : '<button class="fuaran-grid-cell-button">',
+        escapeGridText(state.label),
         '</button>',
       );
       return;
+    }
     case 'ButtonGroup':
       out.push('<span class="fuaran-grid-cell-button-group">');
       for (let i = 0; i < kind.buttons.length; i++) {
+        const item = normalizeButtonGroupItem(kind.buttons[i]!);
+        const state = evalRowButton(
+          row,
+          () => renderText(ctx.sources, item.label),
+          item.whenField,
+          item.whenEquals,
+          item.disabledField,
+          item.labelField,
+        );
+        if (!state.visible) continue;
         out.push(
-          '<button class="fuaran-grid-cell-button">',
-          escapeGridText(renderText(ctx.sources, kind.buttons[i]![0])),
+          state.disabled
+            ? '<button class="fuaran-grid-cell-button" disabled="true">'
+            : '<button class="fuaran-grid-cell-button">',
+          escapeGridText(state.label),
           '</button>',
         );
       }

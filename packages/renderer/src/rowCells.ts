@@ -42,3 +42,50 @@ export const projectRowFieldString = (row: unknown, field: string): string => {
       return '';
   }
 };
+
+/** Phase 3363 (D107) — evaluated state of one row-varying action button for a single row. */
+export interface RowButtonState {
+  readonly visible: boolean;
+  readonly disabled: boolean;
+  readonly label: string;
+}
+
+/**
+ * Phase 3363 (D107) — single shared evaluation for row-varying `DataGrid` action cells
+ * (`whenField`, `whenEquals`, `disabledField`, `labelField`), parity-locked with
+ * `GridModel.evalRowButton` in `.NET`, Python, Go, and Rust.
+ */
+export const evalRowButton = (
+  row: unknown,
+  resolveFallbackLabel: () => string,
+  whenField?: string,
+  whenEquals?: string,
+  disabledField?: string,
+  labelField?: string,
+): RowButtonState => {
+  let visible = true;
+  if (whenField !== undefined) {
+    const v = projectRowFieldValue(row, whenField);
+    if (whenEquals === undefined) {
+      visible = v.kind === 'Bool' && v.value === true;
+    } else {
+      visible = v.kind !== 'Empty' && projectRowFieldString(row, whenField) === whenEquals;
+    }
+  }
+
+  let disabled = false;
+  if (disabledField !== undefined) {
+    const dv = projectRowFieldValue(row, disabledField);
+    disabled = dv.kind === 'Bool' && dv.value === true;
+  }
+
+  let label: string;
+  if (labelField !== undefined) {
+    const lv = projectRowFieldValue(row, labelField);
+    label = lv.kind === 'Text' && lv.value !== '' ? lv.value : resolveFallbackLabel();
+  } else {
+    label = resolveFallbackLabel();
+  }
+
+  return { visible, disabled, label };
+};

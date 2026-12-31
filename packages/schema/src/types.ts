@@ -3269,6 +3269,42 @@ export interface ColumnErased<TMsg> {
   readonly width: ColumnWidth;
 }
 
+/** Phase 3363 (D107) — one declarative row-varying action button on a typed `DataGrid` column. */
+export interface RowButton<TRow, TMsg> {
+  readonly label: TextSource;
+  readonly onClick?: (row: TRow) => Action<TMsg>;
+  readonly whenField?: string;
+  readonly whenEquals?: string;
+  readonly disabledField?: string;
+  readonly labelField?: string;
+}
+
+/** Phase 3363 (D107) — one row-erased button in a `CellKindErased.ButtonGroup`. */
+export interface ButtonGroupItem<TMsg> {
+  readonly label: TextSource;
+  readonly onClick?: (row: unknown) => Action<TMsg>;
+  readonly whenField?: string;
+  readonly whenEquals?: string;
+  readonly disabledField?: string;
+  readonly labelField?: string;
+}
+
+/** Backward-compatible entry of `CellKind.ButtonGroup`: either a legacy `[label, onClick]` tuple or a `RowButton` object. */
+export type ButtonGroupEntry<TRow, TMsg> =
+  | readonly [TextSource, (row: TRow) => Action<TMsg>]
+  | RowButton<TRow, TMsg>;
+
+/** Backward-compatible entry of `CellKindErased.ButtonGroup`: either a legacy `[label, onClick]` tuple or a `ButtonGroupItem` object. */
+export type ButtonGroupEntryErased<TMsg> =
+  | readonly [TextSource, (row: unknown) => Action<TMsg>]
+  | ButtonGroupItem<TMsg>;
+
+/** Normalise a `ButtonGroupEntryErased` (tuple or object) into a `ButtonGroupItem`. */
+export const normalizeButtonGroupItem = <TMsg>(
+  entry: ButtonGroupEntryErased<TMsg>,
+): ButtonGroupItem<TMsg> =>
+  Array.isArray(entry) ? { label: entry[0], onClick: entry[1] } : (entry as ButtonGroupItem<TMsg>);
+
 export type CellKind<TRow, TMsg> =
   | { readonly kind: 'Text' }
   | { readonly kind: 'Numeric' }
@@ -3282,11 +3318,15 @@ export type CellKind<TRow, TMsg> =
   | {
       readonly kind: 'Button';
       readonly label: TextSource;
-      readonly onClick: (row: TRow) => Action<TMsg>;
+      readonly onClick?: (row: TRow) => Action<TMsg>;
+      readonly whenField?: string;
+      readonly whenEquals?: string;
+      readonly disabledField?: string;
+      readonly labelField?: string;
     }
   | {
       readonly kind: 'ButtonGroup';
-      readonly buttons: readonly (readonly [TextSource, (row: TRow) => Action<TMsg>])[];
+      readonly buttons: readonly ButtonGroupEntry<TRow, TMsg>[];
     }
   | {
       readonly kind: 'Link';
@@ -3332,11 +3372,15 @@ export type CellKindErased<TMsg> =
   | {
       readonly kind: 'Button';
       readonly label: TextSource;
-      readonly onClick: (row: unknown) => Action<TMsg>;
+      readonly onClick?: (row: unknown) => Action<TMsg>;
+      readonly whenField?: string;
+      readonly whenEquals?: string;
+      readonly disabledField?: string;
+      readonly labelField?: string;
     }
   | {
       readonly kind: 'ButtonGroup';
-      readonly buttons: readonly (readonly [TextSource, (row: unknown) => Action<TMsg>])[];
+      readonly buttons: readonly ButtonGroupEntryErased<TMsg>[];
     }
   | {
       readonly kind: 'Link';
@@ -3500,11 +3544,8 @@ export interface RecordTypes<TMsg> {
   readonly Accessibility: Accessibility;
   readonly Affordance: Affordance;
   readonly AffordanceAlias: AffordanceAlias;
-  /** Spelt inline on `CellKindErased.ButtonGroup` as a `[label, onClick]` pair. */
-  readonly ButtonGroupItem: Extract<
-    CellKindErased<TMsg>,
-    { kind: 'ButtonGroup' }
-  >['buttons'][number];
+  /** Phase 3363 — one item in a `CellKindErased.ButtonGroup`. */
+  readonly ButtonGroupItem: ButtonGroupItem<TMsg>;
   readonly ChartHandle: ChartHandle;
   readonly ChartRegion: ChartRegion;
   readonly ChartInterval: ChartInterval;

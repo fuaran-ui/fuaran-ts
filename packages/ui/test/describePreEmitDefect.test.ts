@@ -199,6 +199,12 @@ const samples: {
   },
   CHART_HANDLE_INVALID: { code: 'CHART_HANDLE_INVALID', nodeId, problem: 'why' },
   CHART_MARK_SHAPE: { code: 'CHART_MARK_SHAPE', nodeId, problem: 'why' },
+  ROW_BUTTON_PREDICATE: {
+    code: 'ROW_BUTTON_PREDICATE',
+    nodeId,
+    columnLabel: 'Actions',
+    problem: 'whenEquals requires whenField to be present',
+  },
 };
 
 describe('describePreEmitDefect', () => {

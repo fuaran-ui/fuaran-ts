@@ -36,6 +36,7 @@ import {
   seededCurve,
   type CurveKnot,
   type CurveScale,
+  type ButtonGroupItem,
   defaults,
   isFuaranCustomPropertyName,
   isSafeThemeScopeValue,
@@ -8609,6 +8610,45 @@ const decodeTonedPill = (w: Walk, path: string, f: Fields): R<CellKindErased<unk
   return ok(k);
 };
 
+const decodeOptNonBlankField = (
+  w: Walk,
+  path: string,
+  f: Fields,
+  name: string,
+): R<string | undefined> =>
+  optField(w, path, f, name, (w2, p, j) => {
+    const s = requireString(w2, p, j);
+    if (!s.ok) return s;
+    if (s.value.trim().length === 0) return wrongType(p, 'a non-empty field name string');
+    return s;
+  });
+
+const decodeRowButtonPredicates = (
+  w: Walk,
+  path: string,
+  f: Fields,
+): R<{
+  readonly whenField?: string;
+  readonly whenEquals?: string;
+  readonly disabledField?: string;
+  readonly labelField?: string;
+}> => {
+  const wf = decodeOptNonBlankField(w, path, f, 'whenField');
+  const we = optField(w, path, f, 'whenEquals', requireString);
+  const df = decodeOptNonBlankField(w, path, f, 'disabledField');
+  const lf = decodeOptNonBlankField(w, path, f, 'labelField');
+  if (!wf.ok || !we.ok || !df.ok || !lf.ok) return failed(wf, we, df, lf);
+  if (we.value !== undefined && wf.value === undefined) {
+    return wrongType(`${path}.whenEquals`, 'whenField to be present alongside whenEquals');
+  }
+  return ok({
+    ...(wf.value !== undefined ? { whenField: wf.value } : {}),
+    ...(we.value !== undefined ? { whenEquals: we.value } : {}),
+    ...(df.value !== undefined ? { disabledField: df.value } : {}),
+    ...(lf.value !== undefined ? { labelField: lf.value } : {}),
+  });
+};
+
 const decodeCellKindErased = (
   w: Walk,
   path: string,
@@ -8633,19 +8673,24 @@ const decodeCellKindErased = (
       return ok({ kind: 'Checkbox', get: () => false, onToggle: () => placeholderAction });
     case 'Button': {
       const label = reqField(w, path, f, 'label', 'cell button label TextSource', decodeTextSource);
-      return label.ok
-        ? ok({ kind: 'Button', label: label.value, onClick: () => placeholderAction })
-        : label;
+      const preds = decodeRowButtonPredicates(w, path, f);
+      if (!label.ok || !preds.ok) return failed(label, preds);
+      const hasOnClick = tryField(f, 'onClick') !== undefined;
+      return ok({
+        kind: 'Button',
+        label: label.value,
+        ...(hasOnClick ? { onClick: () => placeholderAction } : {}),
+        ...preds.value,
+      });
     }
     case 'ButtonGroup': {
-      type Btn = readonly [TextSource, (row: unknown) => Action<unknown>];
       const buttons = reqField(
         w,
         path,
         f,
         'buttons',
         'button group list',
-        listOf((w2, bp, item): R<Btn> => {
+        listOf((w2, bp, item): R<ButtonGroupItem<unknown>> => {
           const bo = requireObject(w2, bp, item);
           if (!bo.ok) return bo;
           const label = reqField(
@@ -8656,7 +8701,14 @@ const decodeCellKindErased = (
             'button label TextSource',
             decodeTextSource,
           );
-          return label.ok ? ok<Btn>([label.value, () => placeholderAction]) : label;
+          const preds = decodeRowButtonPredicates(w2, bp, bo.value);
+          if (!label.ok || !preds.ok) return failed(label, preds);
+          const hasOnClick = tryField(bo.value, 'onClick') !== undefined;
+          return ok<ButtonGroupItem<unknown>>({
+            label: label.value,
+            ...(hasOnClick ? { onClick: () => placeholderAction } : {}),
+            ...preds.value,
+          });
         }),
       );
       if (!buttons.ok) return buttons;

@@ -51,6 +51,7 @@ import {
   isFuaranCustomPropertyName,
   isSafeThemeScopeValue,
   isTimestampType,
+  normalizeButtonGroupItem,
   scaleHasPlaceFor,
   scaleIsInvertible,
 } from '@fuaran-ui/schema';
@@ -553,6 +554,18 @@ export type PreEmitDefect =
       readonly code: 'CHART_MARK_SHAPE';
       readonly nodeId: string;
       readonly problem: string;
+    }
+  /**
+   * FUARAN219 (error, Phase 3363, D107) — a `DataGrid` action cell (`Button` or
+   * `ButtonGroup` item) declares an empty/whitespace row-field predicate name
+   * (`whenField`, `disabledField`, `labelField`) or declares `whenEquals` without
+   * `whenField`.
+   */
+  | {
+      readonly code: 'ROW_BUTTON_PREDICATE';
+      readonly nodeId: string;
+      readonly columnLabel: string;
+      readonly problem: string;
     };
 
 /**
@@ -615,6 +628,7 @@ export const PRE_EMIT_FUARAN_CODES = {
   DRAWING_HANDLE_SCALE_INVALID: 'FUARAN216',
   CHART_HANDLE_INVALID: 'FUARAN217',
   CHART_MARK_SHAPE: 'FUARAN218',
+  ROW_BUTTON_PREDICATE: 'FUARAN219',
 } as const satisfies { readonly [K in PreEmitDefect['code']]: `FUARAN${string}` };
 
 /** A canonical pre-emit defect code this host raises (Phase 2418). */
@@ -864,6 +878,8 @@ export function describePreEmitDefect(d: PreEmitDefect): string {
       return says('FUARAN217', `chart '${d.nodeId}' ${d.problem}`);
     case 'CHART_MARK_SHAPE':
       return says('FUARAN218', `chart '${d.nodeId}' ${d.problem}`);
+    case 'ROW_BUTTON_PREDICATE':
+      return says('FUARAN219', `grid '${d.nodeId}' column '${d.columnLabel}' ${d.problem}`);
   }
 }
 
@@ -1091,11 +1107,79 @@ function runPreEmit<TMsg>(
   };
 
   // FUARAN163 (Phase 1909): a declared field on an action column does nothing.
-  // Independent of the source — the field is dead whatever the grid reads.
+  // FUARAN219 (Phase 3363): row-varying action button predicate invariants.
+  const checkButtonPredicates = (
+    nodeId: string,
+    columnLabel: string,
+    prefix: string,
+    whenField: string | undefined,
+    whenEquals: string | undefined,
+    disabledField: string | undefined,
+    labelField: string | undefined,
+  ): void => {
+    if (whenField !== undefined && whenField.trim().length === 0) {
+      defects.push({
+        code: 'ROW_BUTTON_PREDICATE',
+        nodeId,
+        columnLabel,
+        problem: `${prefix}whenField must be a non-empty, non-whitespace field name`,
+      });
+    }
+    if (whenEquals !== undefined && whenField === undefined) {
+      defects.push({
+        code: 'ROW_BUTTON_PREDICATE',
+        nodeId,
+        columnLabel,
+        problem: `${prefix}whenEquals requires whenField to be present`,
+      });
+    }
+    if (disabledField !== undefined && disabledField.trim().length === 0) {
+      defects.push({
+        code: 'ROW_BUTTON_PREDICATE',
+        nodeId,
+        columnLabel,
+        problem: `${prefix}disabledField must be a non-empty, non-whitespace field name`,
+      });
+    }
+    if (labelField !== undefined && labelField.trim().length === 0) {
+      defects.push({
+        code: 'ROW_BUTTON_PREDICATE',
+        nodeId,
+        columnLabel,
+        problem: `${prefix}labelField must be a non-empty, non-whitespace field name`,
+      });
+    }
+  };
+
   const checkActionColumns = (nodeId: string, spec: GridSpec<TMsg>): void => {
-    for (const c of spec.columns)
+    for (const c of spec.columns) {
       if (isActionColumn(c) && c.field !== undefined)
         defects.push({ code: 'ACTION_COLUMN_FIELD', nodeId, columnLabel: c.label, field: c.field });
+      if (c.kind.kind === 'Button') {
+        checkButtonPredicates(
+          nodeId,
+          c.label,
+          '',
+          c.kind.whenField,
+          c.kind.whenEquals,
+          c.kind.disabledField,
+          c.kind.labelField,
+        );
+      } else if (c.kind.kind === 'ButtonGroup') {
+        c.kind.buttons.forEach((entry, idx) => {
+          const item = normalizeButtonGroupItem(entry);
+          checkButtonPredicates(
+            nodeId,
+            c.label,
+            `buttons[${idx}] `,
+            item.whenField,
+            item.whenEquals,
+            item.disabledField,
+            item.labelField,
+          );
+        });
+      }
+    }
   };
 
   // ── The accessibility family (FUARAN109/110/111) ───────────────────────────

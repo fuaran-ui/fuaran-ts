@@ -16,7 +16,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { decodeNode } from '@fuaran-ui/ops';
-import type { ColumnErased, Node } from '@fuaran-ui/schema';
+import { defaults, nodeId, type ColumnErased, type Node } from '@fuaran-ui/schema';
 
 import { FuaranRenderer } from '../src/index.js';
 import { dataFieldOf, sortRowsByDescriptor } from '../src/render/Visualisation.js';
@@ -88,5 +88,174 @@ describe('Phase 1909 — an action column offers no sort', () => {
     expect(sortRowsByDescriptor(columns, [1, 'asc'], rows)).toEqual(rows);
     expect(sortRowsByDescriptor(columns, [2, 'asc'], rows)).toEqual(rows);
     expect(sortRowsByDescriptor(columns, [0, 'asc'], rows)).toEqual([...rows].reverse());
+  });
+
+  it('Phase 3363: row-varying action cells render per-row visibility, disabled attribute, label override, and suppress disabled clicks', async () => {
+    const clicks: string[] = [];
+    const node: Node<string> = {
+      id: nodeId('teams'),
+      kind: {
+        kind: 'Visualisation',
+        visualisation: {
+          kind: 'Grid',
+          spec: {
+            source: {
+              kind: 'Static',
+              value: [
+                {
+                  id: '1',
+                  name: 'Alpha',
+                  status: 'active',
+                  isPending: false,
+                  canPromote: true,
+                  archiveLabel: '',
+                  promoteLabel: 'Promote now',
+                },
+                {
+                  id: '2',
+                  name: 'Beta',
+                  status: 'active',
+                  isPending: true,
+                  canPromote: false,
+                  archiveLabel: 'Archiving...',
+                  promoteLabel: '',
+                },
+                {
+                  id: '3',
+                  name: 'Gamma',
+                  status: 'archived',
+                  isPending: false,
+                  canPromote: false,
+                  archiveLabel: '',
+                  promoteLabel: '',
+                },
+                {
+                  id: '4',
+                  name: 'Delta',
+                  status: 'pending',
+                  isPending: false,
+                  canPromote: false,
+                  archiveLabel: '',
+                  promoteLabel: '',
+                },
+              ],
+            },
+            rowKey: (r: unknown) => String((r as { id: string }).id),
+            rowKeyField: 'id',
+            columns: [
+              {
+                label: 'Name',
+                field: 'name',
+                format: { kind: 'None' },
+                kind: { kind: 'Text' },
+                width: { kind: 'Auto' },
+              },
+              {
+                label: 'Actions',
+                format: { kind: 'None' },
+                kind: {
+                  kind: 'ButtonGroup',
+                  buttons: [
+                    {
+                      label: { kind: 'Literal', value: 'Archive' },
+                      onClick: (r: unknown) => {
+                        clicks.push(`archive:${(r as { id: string }).id}`);
+                        return { kind: 'Chain', actions: [] };
+                      },
+                      whenField: 'status',
+                      whenEquals: 'active',
+                      disabledField: 'isPending',
+                      labelField: 'archiveLabel',
+                    },
+                    {
+                      label: { kind: 'Literal', value: 'Restore' },
+                      onClick: (r: unknown) => {
+                        clicks.push(`restore:${(r as { id: string }).id}`);
+                        return { kind: 'Chain', actions: [] };
+                      },
+                      whenField: 'status',
+                      whenEquals: 'archived',
+                      disabledField: 'isPending',
+                    },
+                    {
+                      label: { kind: 'Literal', value: 'Delete' },
+                      onClick: (r: unknown) => {
+                        clicks.push(`delete:${(r as { id: string }).id}`);
+                        return { kind: 'Chain', actions: [] };
+                      },
+                      whenField: 'status',
+                      whenEquals: 'archived',
+                      disabledField: 'isPending',
+                    },
+                  ],
+                },
+                width: { kind: 'Auto' },
+              },
+              {
+                label: 'Promote',
+                format: { kind: 'None' },
+                kind: {
+                  kind: 'Button',
+                  label: { kind: 'Literal', value: 'Promote' },
+                  onClick: (r: unknown) => {
+                    clicks.push(`promote:${(r as { id: string }).id}`);
+                    return { kind: 'Chain', actions: [] };
+                  },
+                  whenField: 'canPromote',
+                  disabledField: 'isPending',
+                  labelField: 'promoteLabel',
+                },
+                width: { kind: 'Auto' },
+              },
+            ],
+            editable: false,
+            keepRowsTogether: false,
+            repeatHeader: false,
+            exportable: false,
+            reorderable: false,
+          },
+        },
+      },
+      state: defaults.stateBehaviour<string>(),
+      style: defaults.style,
+    };
+
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<FuaranRenderer tree={node} runtime={{}} sources={{}} />);
+    });
+
+    const rows = Array.from(container.querySelectorAll('tbody tr'));
+    expect(rows).toHaveLength(4);
+
+    // Row 0: Archive (enabled) + Promote now (enabled)
+    const r0Btns = Array.from(rows[0]!.querySelectorAll('button'));
+    expect(r0Btns.map((b) => b.textContent)).toEqual(['Archive', 'Promote now']);
+    expect(r0Btns.map((b) => b.disabled)).toEqual([false, false]);
+    await act(async () => {
+      r0Btns[0]!.click();
+      r0Btns[1]!.click();
+    });
+    expect(clicks).toEqual(['archive:1', 'promote:1']);
+
+    // Row 1: Archiving... (disabled), hidden Promote cell -> empty <td>
+    const r1Btns = Array.from(rows[1]!.querySelectorAll('button'));
+    expect(r1Btns.map((b) => b.textContent)).toEqual(['Archiving...']);
+    expect(r1Btns[0]!.disabled).toBe(true);
+    await act(async () => {
+      r1Btns[0]!.click();
+    });
+    expect(clicks).toEqual(['archive:1', 'promote:1']);
+    expect(rows[1]!.querySelectorAll('td')[2]!.innerHTML).toBe('');
+
+    // Row 2: Restore + Delete
+    const r2Btns = Array.from(rows[2]!.querySelectorAll('button'));
+    expect(r2Btns.map((b) => b.textContent)).toEqual(['Restore', 'Delete']);
+
+    // Row 3: 0 visible group items -> empty span, hidden Promote -> empty <td>
+    expect(rows[3]!.querySelector('.fuaran-grid-cell-button-group')!.innerHTML).toBe('');
+    expect(rows[3]!.querySelectorAll('td')[2]!.innerHTML).toBe('');
   });
 });

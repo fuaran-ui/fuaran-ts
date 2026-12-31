@@ -687,7 +687,12 @@ export const deterministicCorrelationId = (seed: string): string => {
 // Pure-string hosts (`@fuaran-ui/renderer-server`) reach these through this
 // React-free subpath instead of importing the React root barrel.
 
-export { projectRowFieldString, projectRowFieldValue } from './rowCells.js';
+export {
+  type RowButtonState,
+  evalRowButton,
+  projectRowFieldString,
+  projectRowFieldValue,
+} from './rowCells.js';
 export {
   type FieldDecoder,
   decodeFieldBool,

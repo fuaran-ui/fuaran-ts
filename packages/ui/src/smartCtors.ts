@@ -43,6 +43,7 @@ import type {
   BoxKey,
   BoxLayout,
   BoxRole,
+  RowButton,
   CalloutSpec,
   CellFormat,
   CellValue,
@@ -893,12 +894,44 @@ export const column = {
         };
         break;
       case 'Button':
-        erased = { kind: 'Button', label: k.label, onClick: (o) => k.onClick(o as TRow) };
+        erased = {
+          kind: 'Button',
+          label: k.label,
+          ...(k.onClick !== undefined ? { onClick: (o: unknown) => k.onClick!(o as TRow) } : {}),
+          ...(k.whenField !== undefined ? { whenField: k.whenField } : {}),
+          ...(k.whenEquals !== undefined ? { whenEquals: k.whenEquals } : {}),
+          ...(k.disabledField !== undefined ? { disabledField: k.disabledField } : {}),
+          ...(k.labelField !== undefined ? { labelField: k.labelField } : {}),
+        };
         break;
       case 'ButtonGroup':
         erased = {
           kind: 'ButtonGroup',
-          buttons: k.buttons.map(([l, f]) => [l, (o: unknown) => f(o as TRow)] as const),
+          buttons: k.buttons.map((entry) =>
+            Array.isArray(entry)
+              ? ([entry[0], (o: unknown) => entry[1](o as TRow)] as const)
+              : {
+                  label: (entry as RowButton<TRow, TMsg>).label,
+                  ...((entry as RowButton<TRow, TMsg>).onClick !== undefined
+                    ? {
+                        onClick: (o: unknown) =>
+                          (entry as RowButton<TRow, TMsg>).onClick!(o as TRow),
+                      }
+                    : {}),
+                  ...((entry as RowButton<TRow, TMsg>).whenField !== undefined
+                    ? { whenField: (entry as RowButton<TRow, TMsg>).whenField }
+                    : {}),
+                  ...((entry as RowButton<TRow, TMsg>).whenEquals !== undefined
+                    ? { whenEquals: (entry as RowButton<TRow, TMsg>).whenEquals }
+                    : {}),
+                  ...((entry as RowButton<TRow, TMsg>).disabledField !== undefined
+                    ? { disabledField: (entry as RowButton<TRow, TMsg>).disabledField }
+                    : {}),
+                  ...((entry as RowButton<TRow, TMsg>).labelField !== undefined
+                    ? { labelField: (entry as RowButton<TRow, TMsg>).labelField }
+                    : {}),
+                },
+          ),
         };
         break;
       case 'Link':
