@@ -72,6 +72,7 @@ describe('the corpus enumerates the family this gate runs', () => {
       hash: true,
       reject: true,
       accept: true,
+      'stateful-accept': true,
       'stateful-reject': true,
     };
     const unnamed = manifest()

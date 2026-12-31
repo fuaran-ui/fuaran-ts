@@ -70,16 +70,24 @@ export interface Vector {
   readonly id: string;
   readonly family: string;
   readonly profile: string;
-  readonly kind: 'round-trip' | 'hash' | 'reject' | 'accept' | 'stateful-reject';
+  readonly kind:
+    | 'round-trip'
+    | 'hash'
+    | 'reject'
+    | 'accept'
+    | 'stateful-accept'
+    | 'stateful-reject';
   readonly file: string;
   readonly sha256: string;
   readonly digest?: string;
   readonly canonicalPayload?: string;
   readonly reject?: string;
-  /** `stateful-reject` only: the fixtures that set up the executor the document is put to. */
+  /** The stateful kinds only: the fixtures that set up the executor the document is put to. */
   readonly state?: readonly string[];
   /** `stateful-reject` only: the refusal that executor answers with. */
   readonly refusal?: string;
+  /** `stateful-accept` only: the fixture pinning the key the fit is registered under. */
+  readonly key?: string;
   readonly description: string;
 }
 
