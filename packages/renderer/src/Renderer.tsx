@@ -38,6 +38,7 @@ import { customHashFloorOf } from './customHash.js';
 import type { FuaranRuntime } from './customRegistry.js';
 import type { ChartTablePolicy } from './chartTable.js';
 import type { MarkSurfacePolicy } from './drawingScene.js';
+import type { MarkdownStreamingPolicy } from './markdown.js';
 import type { ReaderExportPolicy } from './readerExport.js';
 import { denyNonLocalEgress, type EgressPolicy } from './egress.js';
 import { pageChangeHub } from './changeHub.js';
@@ -95,6 +96,12 @@ export interface FuaranRendererProps<TMsg = unknown> {
    * uses a canvas, for a host that styles or addresses the mark elements.
    */
   readonly markSurface?: MarkSurfacePolicy;
+  /**
+   * Phase 3349 — whether in-flight `Markdown` nodes stabilise incomplete
+   * trailing blocks before HTML emission (WIRE_FORMAT §14.2). Omitting it means
+   * `'Off'`, leaving non-streaming renders byte-identical to `toHtmlCited`.
+   */
+  readonly markdownStreaming?: MarkdownStreamingPolicy;
   /**
    * Phase 1021 — the host's `NodeKind.Custom` content-hash floor. A tree's own
    * declared strictness may raise it, never lower it. Under an enforcing floor
@@ -346,6 +353,7 @@ export function FuaranRenderer<TMsg>(props: FuaranRendererProps<TMsg>): ReactEle
   const chartTable = props.chartTable;
   const readerExport = props.readerExport;
   const markSurface = props.markSurface;
+  const markdownStreaming = props.markdownStreaming;
   const telemetrySink = props.telemetrySink;
   const sessionContext = props.sessionContext;
   const ctx = useMemo<RenderContext<TMsg>>(
@@ -364,6 +372,7 @@ export function FuaranRenderer<TMsg>(props: FuaranRendererProps<TMsg>): ReactEle
       ...(chartTable !== undefined ? { chartTable } : {}),
       ...(readerExport !== undefined ? { readerExport } : {}),
       ...(markSurface !== undefined ? { markSurface } : {}),
+      ...(markdownStreaming !== undefined ? { markdownStreaming } : {}),
       ...(telemetrySink !== undefined ? { telemetrySink } : {}),
       ...(sessionContext !== undefined ? { sessionContext } : {}),
     }),
@@ -378,6 +387,7 @@ export function FuaranRenderer<TMsg>(props: FuaranRendererProps<TMsg>): ReactEle
       chartTable,
       readerExport,
       markSurface,
+      markdownStreaming,
       telemetrySink,
       sessionContext,
     ],

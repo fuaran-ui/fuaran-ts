@@ -523,3 +523,15 @@ export {
 // renderers emit a real `<a href>` to the full-size asset, so a reader with no
 // JavaScript reaches the picture regardless.
 export { enhanceExpandable, closeExpanded } from './enhanceExpandable.js';
+
+// Phase 3349 — render-time streaming-tail stabilisation (WIRE_FORMAT §14.2) and
+// opt-in per-node streaming policy helpers.
+export {
+  closeMarkdownStream,
+  isMarkdownStreaming,
+  markMarkdownStreaming,
+  stabiliseStreamingTail,
+  trackStreamingOp,
+  type MarkdownStreamingPolicy,
+  type StreamingOpLike,
+} from './markdown.js';

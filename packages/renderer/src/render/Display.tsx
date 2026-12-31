@@ -67,7 +67,7 @@ import { mathMl } from '../mathMl.js';
 import { CODE_HIGHLIGHT_TIER, codeHighlight } from '../codeHighlight.js';
 import { sanitizeEmbedSrcForEgress, sanitizeUrlForEgress } from '../egress.js';
 import { sanitizeEmbedSrcDoc, sanitizeLinkAnchor } from '../sanitize.js';
-import { toHtmlCited } from '../markdown.js';
+import { isMarkdownStreaming, stabiliseStreamingTail, toHtmlCited } from '../markdown.js';
 import { deterministicCorrelationId, renderNode, resolveHeld } from './core.js';
 import { iconHook } from './iconHook.js';
 
@@ -174,6 +174,8 @@ export const renderDisplay = <TMsg,>(
       // the `Link` / `Image` arms below consult. The pure `toHtml` survives as
       // the permissive case; reaching it from here would have left a decoded
       // markdown body as the one unpoliced egress surface in the renderer.
+      // Phase 3349 — opt-in render-time streaming-tail stabilisation when this
+      // node is currently open under `ctx.markdownStreaming`.
       return (
         <div
           className="fuaran-markdown"
@@ -186,7 +188,10 @@ export const renderDisplay = <TMsg,>(
                   reference: c.reference,
                   label: c.label === undefined ? undefined : renderText(ctx.sources, c.label),
                 })),
-                renderText(ctx.sources, display.spec.text),
+                stabiliseStreamingTail(
+                  renderText(ctx.sources, display.spec.text),
+                  isMarkdownStreaming(ctx.markdownStreaming, parentNodeId),
+                ),
               ),
             ),
           }}

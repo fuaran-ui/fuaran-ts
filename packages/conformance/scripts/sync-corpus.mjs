@@ -263,7 +263,7 @@ if (authority !== null && !existsSync(join(authority, 'manifest.json'))) {
 /** Self-enumerated corpus families (§27.7) this host covers and bundles beside
  *  the root manifest's families. Checked conditionally so minimal sandboxes
  *  without the family keep working unchanged. */
-const SELF_ENUMERATED_BUNDLED = ['page-document'];
+const SELF_ENUMERATED_BUNDLED = ['markdown-streaming', 'page-document'];
 
 /** The top-level fixture directories the manifest actually references, plus
  *  any covered self-enumerated family present in `root`. */

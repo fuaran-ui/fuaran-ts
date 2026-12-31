@@ -14,13 +14,27 @@ import { join } from 'node:path';
 import { MAX_MARKDOWN_DEPTH } from '@fuaran-ui/schema';
 import { describe, expect, it } from 'vitest';
 
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { fuaran } from '@fuaran-ui/ui';
+
 import {
   allowOrigin,
   denyNonLocalEgress,
   permissiveEgress,
   type EgressPolicy,
 } from '../src/egress.js';
-import { toHtml, toHtmlCited } from '../src/markdown.js';
+import {
+  closeMarkdownStream,
+  isMarkdownStreaming,
+  markMarkdownStreaming,
+  stabiliseStreamingTail,
+  toHtml,
+  toHtmlCited,
+  toHtmlWithEgress,
+  trackStreamingOp,
+} from '../src/markdown.js';
+import { FuaranRenderer } from '../src/Renderer.js';
 
 import { wireCorpusRoot } from '../../../dev-scripts/corpus-root.mjs';
 
@@ -158,6 +172,100 @@ describe('deterministic GFM markdown renderer — §21.10 adversarial limits & O
         const openTag = item.tagName === 'a' ? '<a ' : `<${item.tagName}>`;
         expect(countOccurrences(openTag, html)).toBeLessThanOrEqual(item.maxTagCount!);
       }
+    }
+  });
+});
+
+interface StreamingFixture {
+  id: string;
+  description: string;
+  streamOpen: boolean;
+  policy: string;
+  source: string;
+  stabilised: string;
+  html: string;
+}
+
+const streamingCorpusPath = join(wireCorpusRoot(), 'markdown-streaming', 'manifest.json');
+const streamingCorpus = JSON.parse(readFileSync(streamingCorpusPath, 'utf8')) as {
+  fixtures: StreamingFixture[];
+};
+
+describe('streaming Markdown tail stabilisation — WIRE_FORMAT §14.2 corpus parity (Phase 3349)', () => {
+  it('streaming corpus is non-empty and covers open, settled, and policied fixtures', () => {
+    expect(streamingCorpus.fixtures.length).toBeGreaterThan(0);
+    expect(streamingCorpus.fixtures.filter((f) => f.streamOpen).length).toBeGreaterThan(0);
+    expect(streamingCorpus.fixtures.filter((f) => !f.streamOpen).length).toBeGreaterThan(0);
+    expect(
+      streamingCorpus.fixtures.filter((f) => f.policy !== 'permissive').length,
+    ).toBeGreaterThan(0);
+  });
+
+  it.each(streamingCorpus.fixtures.map((f) => [f.id, f] as const))(
+    '%s — TS stabiliseStreamingTail + HTML match corpus byte-for-byte',
+    (_id, f) => {
+      const actualStabilised = stabiliseStreamingTail(f.source, f.streamOpen);
+      expect(actualStabilised).toBe(f.stabilised);
+      const actualHtml = toHtmlWithEgress(policyByName(f.policy), actualStabilised);
+      expect(actualHtml).toBe(f.html);
+      if (!f.streamOpen) expect(actualStabilised).toBe(f.source);
+    },
+  );
+
+  it('tracks in-flight AppendText ops and renders only active Markdown nodes with tail stabilisation', () => {
+    const reply1 = fuaran.markdown('reply-1', 'Hello **world');
+    const reply2 = fuaran.markdown('reply-2', 'Sibling **raw');
+    const tree = fuaran.stack({ id: 'root', children: [reply1, reply2] });
+
+    const active = trackStreamingOp('Off', {
+      kind: 'Batch',
+      ops: [{ kind: 'AppendText', target: 'reply-1' }],
+    });
+    expect(isMarkdownStreaming(active, 'reply-1')).toBe(true);
+    expect(isMarkdownStreaming(active, 'reply-2')).toBe(false);
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      act(() => {
+        root.render(createElement(FuaranRenderer, { tree, markdownStreaming: active }));
+      });
+      expect(container.innerHTML).toContain('<strong>world</strong>');
+      expect(container.innerHTML).toContain('Sibling **raw');
+
+      const closed = closeMarkdownStream(active, 'reply-1');
+      expect(closed).toBe('Off');
+      act(() => {
+        root.render(createElement(FuaranRenderer, { tree, markdownStreaming: closed }));
+      });
+      expect(container.innerHTML).toContain('Hello **world');
+      expect(container.innerHTML).not.toContain('<strong>world</strong>');
+
+      const marked = markMarkdownStreaming('Off', 'reply-2');
+      expect(isMarkdownStreaming(marked, 'reply-2')).toBe(true);
+      expect(stabiliseStreamingTail('***both', true)).toBe('***both***');
+      expect(stabiliseStreamingTail('***both*', true)).toBe('***both***');
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+    }
+  });
+
+  it('runs in linear O(N) time on adversarial streaming tails', () => {
+    const inputs = [
+      '*'.repeat(20_000) + 'tail',
+      '['.repeat(20_000) + 'tail',
+      'x ' + '`'.repeat(20_000) + 'tail',
+      '**_~~a '.repeat(5_000),
+    ];
+    for (const src of inputs) {
+      const t0 = performance.now();
+      const out = stabiliseStreamingTail(src, true);
+      expect(performance.now() - t0).toBeLessThan(1500);
+      expect(out.length).toBeGreaterThan(0);
     }
   });
 });

@@ -241,6 +241,11 @@ import {
   voidEl,
 } from './html.js';
 import { readKnots } from '@fuaran-ui/schema';
+import {
+  isMarkdownStreaming,
+  stabiliseStreamingTail,
+  type MarkdownStreamingPolicy,
+} from '@fuaran-ui/renderer/markdown';
 import { toHtmlCited } from './markdown.js';
 
 const EM_DASH = '—';
@@ -332,6 +337,8 @@ interface ServerContext {
   readonly chartTable?: ChartTablePolicy;
   /** Phase 2768 — whether a declared `exportable` is honoured; absent is `'Allow'`. */
   readonly readerExport?: ReaderExportPolicy;
+  /** Phase 3349 — whether in-flight `Markdown` nodes stabilise incomplete trailing blocks; absent is `'Off'`. */
+  readonly markdownStreaming?: MarkdownStreamingPolicy;
 }
 
 /**
@@ -1128,6 +1135,8 @@ const renderDisplay = (
       // exactly as the tree's own destinations are. Byte-parity with the client
       // arm holds because both tiers call the one deterministic renderer with
       // the same policy.
+      // Phase 3349 — opt-in render-time streaming-tail stabilisation when this
+      // node is currently open under `ctx.markdownStreaming`.
       return el(
         'div',
         [['class', 'fuaran-markdown']],
@@ -1138,7 +1147,10 @@ const renderDisplay = (
             reference: c.reference,
             label: c.label === undefined ? undefined : renderText(ctx.sources, c.label),
           })),
-          renderText(ctx.sources, display.spec.text),
+          stabiliseStreamingTail(
+            renderText(ctx.sources, display.spec.text),
+            isMarkdownStreaming(ctx.markdownStreaming, nodeId),
+          ),
         ),
       );
 
@@ -3974,6 +3986,12 @@ export interface RenderToHtmlOptions {
    * inline data, whatever the document declares.
    */
   readonly readerExport?: ReaderExportPolicy;
+  /**
+   * Phase 3349 — whether in-flight `Markdown` nodes stabilise incomplete
+   * trailing blocks before HTML emission (WIRE_FORMAT §14.2). Absent means
+   * `'Off'`, leaving non-streaming renders byte-identical to `toHtmlCited`.
+   */
+  readonly markdownStreaming?: MarkdownStreamingPolicy;
 }
 
 /**
@@ -4018,6 +4036,9 @@ export const renderToHtml = <TMsg>(tree: Node<TMsg>, options: RenderToHtmlOption
     styles: new StyleCollector(),
     ...(options.chartTable !== undefined ? { chartTable: options.chartTable } : {}),
     ...(options.readerExport !== undefined ? { readerExport: options.readerExport } : {}),
+    ...(options.markdownStreaming !== undefined
+      ? { markdownStreaming: options.markdownStreaming }
+      : {}),
   };
   const chunks: string[] = [];
   renderNodeInto(ctx, node, chunks);

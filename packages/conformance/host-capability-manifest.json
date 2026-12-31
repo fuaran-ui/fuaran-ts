@@ -88,6 +88,7 @@
     "lowers-to": {
       "pending": "this host's suite does not yet run the lowers-to vectors"
     },
+    "markdown-streaming": "covered",
     "merge-conformance": "covered",
     "node-round-trip": "covered",
     "op-round-trip": "covered",

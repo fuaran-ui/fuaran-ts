@@ -24,6 +24,7 @@ import {
 } from './customRegistry.js';
 import type { ChartTablePolicy } from './chartTable.js';
 import type { MarkSurfacePolicy } from './drawingScene.js';
+import type { MarkdownStreamingPolicy } from './markdown.js';
 import type { ReaderExportPolicy } from './readerExport.js';
 import { checkDestination, describeEgressVerdict, type EgressPolicy } from './egress.js';
 
@@ -112,6 +113,12 @@ export interface RenderContext<TMsg> {
    * `'SvgOnly'` draws every chart as an `<svg>`.
    */
   readonly markSurface?: MarkSurfacePolicy;
+  /**
+   * Phase 3349 — whether in-flight `Markdown` nodes stabilise incomplete
+   * trailing blocks before HTML emission (WIRE_FORMAT §14.2). Absent means
+   * `'Off'`, rendering byte-identically to `toHtmlCited`.
+   */
+  readonly markdownStreaming?: MarkdownStreamingPolicy;
   /**
    * Phase 2920 — where a render failure is recorded: the sink the host handed
    * `<FuaranRenderer telemetrySink>`, inherited by every derived context. Each

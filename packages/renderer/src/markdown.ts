@@ -1611,6 +1611,595 @@ function renderItems(
   return out;
 }
 
+// ─── Streaming-tail stabilisation (WIRE_FORMAT §14.2, Phase 3349) ────────────
+
+/**
+ * Render-time policy controlling whether `Markdown` nodes stabilise incomplete
+ * trailing blocks while streaming (WIRE_FORMAT §14.2). Default is `'Off'`,
+ * leaving non-streaming renders byte-identical to `toHtmlCited`.
+ */
+export type MarkdownStreamingPolicy =
+  | 'Off'
+  | 'Always'
+  | { readonly activeNodes: ReadonlySet<string> };
+
+/** Whether `nodeId` is currently open for streaming-tail stabilisation. */
+export const isMarkdownStreaming = (
+  policy: MarkdownStreamingPolicy | undefined,
+  nodeId: string,
+): boolean => {
+  if (policy === undefined || policy === 'Off') return false;
+  if (policy === 'Always') return true;
+  return policy.activeNodes.has(nodeId);
+};
+
+/** Mark `nodeId` as having an open text stream (e.g. on `TreeOp.AppendText`). */
+export const markMarkdownStreaming = (
+  policy: MarkdownStreamingPolicy | undefined,
+  nodeId: string,
+): MarkdownStreamingPolicy => {
+  if (policy === 'Always') return 'Always';
+  const next = new Set<string>(policy !== undefined && policy !== 'Off' ? policy.activeNodes : []);
+  next.add(nodeId);
+  return { activeNodes: next };
+};
+
+/** Close the text stream for `nodeId` so subsequent renders settle verbatim. */
+export const closeMarkdownStream = (
+  policy: MarkdownStreamingPolicy | undefined,
+  nodeId: string,
+): MarkdownStreamingPolicy => {
+  if (policy === undefined || policy === 'Off') return 'Off';
+  if (policy === 'Always') return 'Always';
+  const next = new Set<string>(policy.activeNodes);
+  next.delete(nodeId);
+  return next.size === 0 ? 'Off' : { activeNodes: next };
+};
+
+/** Structural subset of `TreeOp` needed to activate streaming on `AppendText`. */
+export interface StreamingOpLike {
+  readonly kind: string;
+  readonly target?: string;
+  readonly ops?: readonly StreamingOpLike[];
+}
+
+/**
+ * Activate streaming-tail stabilisation for every node targeted by an in-flight
+ * `AppendText` op (including nested inside a `Batch`). Other ops leave the
+ * policy untouched.
+ */
+export const trackStreamingOp = (
+  policy: MarkdownStreamingPolicy | undefined,
+  op: StreamingOpLike,
+): MarkdownStreamingPolicy => {
+  let current: MarkdownStreamingPolicy = policy ?? 'Off';
+  if (op.kind === 'AppendText' && typeof op.target === 'string') {
+    return markMarkdownStreaming(current, op.target);
+  }
+  if (op.kind === 'Batch' && Array.isArray(op.ops)) {
+    for (const child of op.ops) current = trackStreamingOp(current, child);
+  }
+  return current;
+};
+
+interface StreamEmphEntry {
+  readonly ch: string;
+  count: number;
+  readonly origCount: number;
+  readonly canClose: boolean;
+  pos: number;
+}
+
+interface StreamBracketEntry {
+  readonly isImage: boolean;
+  readonly openPos: number;
+  readonly labelStart: number;
+}
+
+const streamLineIndent = (s: string, lineStart: number, contentEnd: number): [number, number] => {
+  let indent = 0;
+  let k = lineStart;
+  while (k < contentEnd && (s[k] === ' ' || s[k] === '\t')) {
+    indent += s[k] === '\t' ? 4 : 1;
+    k++;
+  }
+  return [indent, k];
+};
+
+const streamTrimEndWs = (s: string, start: number, endIdx: number): number => {
+  let k = endIdx;
+  while (k > start && (s[k - 1] === ' ' || s[k - 1] === '\t')) k--;
+  return k;
+};
+
+const streamTryFenceOpener = (
+  s: string,
+  firstNonWs: number,
+  trimmedEnd: number,
+): [string, number] | null => {
+  if (firstNonWs >= trimmedEnd) return null;
+  const c = s[firstNonWs]!;
+  if (c !== '`' && c !== '~') return null;
+  let j = firstNonWs;
+  while (j < trimmedEnd && s[j] === c) j++;
+  const runLen = j - firstNonWs;
+  if (runLen < 3) return null;
+  if (c === '`') {
+    for (let k = j; k < trimmedEnd; k++) {
+      if (s[k] === '`') return null;
+    }
+  }
+  return [c, runLen];
+};
+
+const streamIsFenceCloser = (
+  s: string,
+  firstNonWs: number,
+  trimmedEnd: number,
+  fenceChar: string,
+  fenceLen: number,
+): boolean => {
+  if (trimmedEnd - firstNonWs < fenceLen) return false;
+  for (let k = firstNonWs; k < trimmedEnd; k++) {
+    if (s[k] !== fenceChar) return false;
+  }
+  return true;
+};
+
+const streamIsPartialFenceCloser = (
+  s: string,
+  firstNonWs: number,
+  trimmedEnd: number,
+  fenceChar: string,
+  fenceLen: number,
+): boolean => {
+  const count = trimmedEnd - firstNonWs;
+  if (count < 1 || count >= fenceLen) return false;
+  for (let k = firstNonWs; k < trimmedEnd; k++) {
+    if (s[k] !== fenceChar) return false;
+  }
+  return true;
+};
+
+const streamIsCompleteAtxHeading = (s: string, firstNonWs: number, trimmedEnd: number): boolean => {
+  let j = firstNonWs;
+  while (j < trimmedEnd && s[j] === '#') j++;
+  const lvl = j - firstNonWs;
+  return lvl >= 1 && lvl <= 6 && (j === trimmedEnd || s[j] === ' ' || s[j] === '\t');
+};
+
+const streamIsCompleteThematicBreak = (
+  s: string,
+  firstNonWs: number,
+  trimmedEnd: number,
+): boolean => {
+  if (firstNonWs >= trimmedEnd) return false;
+  const c = s[firstNonWs]!;
+  if (c !== '-' && c !== '*' && c !== '_') return false;
+  let count = 0;
+  for (let k = firstNonWs; k < trimmedEnd; k++) {
+    const ch = s[k]!;
+    if (ch === c) count++;
+    else if (ch !== ' ' && ch !== '\t') return false;
+  }
+  return count >= 3;
+};
+
+const streamIsAmbiguousTrailingBlockOpener = (
+  s: string,
+  firstNonWs: number,
+  trimmedEnd: number,
+): boolean => {
+  const tLen = trimmedEnd - firstNonWs;
+  if (tLen <= 0) return false;
+  const first = s[firstNonWs]!;
+  if (first === '#') {
+    if (tLen > 6) return false;
+    for (let k = firstNonWs; k < trimmedEnd; k++) {
+      if (s[k] !== '#') return false;
+    }
+    return true;
+  }
+  if (tLen === 1 && (first === '-' || first === '*' || first === '+' || first === '>')) return true;
+  if (
+    tLen === 2 &&
+    ((first === '-' && s[firstNonWs + 1] === '-') || (first === '*' && s[firstNonWs + 1] === '*'))
+  ) {
+    return true;
+  }
+  if (isDigit(first)) {
+    const last = s[trimmedEnd - 1]!;
+    if (tLen >= 2 && tLen <= 10 && (last === '.' || last === ')')) {
+      for (let k = firstNonWs; k < trimmedEnd - 1; k++) {
+        if (!isDigit(s[k]!)) return false;
+      }
+      return true;
+    }
+    return false;
+  }
+  if (first === '`' || first === '~') {
+    if (tLen === 1 || (tLen === 2 && s[firstNonWs + 1] === first)) return true;
+    return streamTryFenceOpener(s, firstNonWs, trimmedEnd) !== null;
+  }
+  return false;
+};
+
+const stabiliseInlineTail = (tail: string): string => {
+  const n = tail.length;
+  let openCodeTicks = 0;
+  let codeSpanStart = 0;
+  let codeSpanContentStart = 0;
+  const emphStack: StreamEmphEntry[] = [];
+  const bracketStack: StreamBracketEntry[] = [];
+  let unclosedLink: {
+    readonly isImage: boolean;
+    readonly openPos: number;
+    readonly labelStart: number;
+    readonly closeBracketPos: number;
+  } | null = null;
+  let trailingBareOpenerStart = -1;
+  let trailingLoneBackslash = false;
+  let i = 0;
+
+  while (i < n) {
+    const c = tail[i]!;
+    if (openCodeTicks > 0) {
+      if (c === '`') {
+        let j = i;
+        while (j < n && tail[j] === '`') j++;
+        const runLen = j - i;
+        i = j;
+        if (runLen === openCodeTicks) openCodeTicks = 0;
+      } else {
+        i++;
+      }
+    } else if (c === '\\') {
+      if (i + 1 < n && isAsciiPunct(tail[i + 1]!)) {
+        i += 2;
+      } else if (i + 1 === n) {
+        trailingLoneBackslash = true;
+        i++;
+      } else {
+        i++;
+      }
+    } else if (c === '`') {
+      let j = i;
+      while (j < n && tail[j] === '`') j++;
+      openCodeTicks = j - i;
+      codeSpanStart = i;
+      codeSpanContentStart = j;
+      i = j;
+    } else if (c === '!' && i + 1 < n && tail[i + 1] === '[') {
+      bracketStack.push({ isImage: true, openPos: i, labelStart: i + 2 });
+      i += 2;
+    } else if (c === '[') {
+      bracketStack.push({ isImage: false, openPos: i, labelStart: i + 1 });
+      i++;
+    } else if (c === ']') {
+      const b = bracketStack.pop();
+      if (b !== undefined && i + 1 < n && tail[i + 1] === '(') {
+        let j = i + 2;
+        let parenDepth = 1;
+        while (j < n && parenDepth > 0) {
+          const dc = tail[j]!;
+          if (dc === '\\' && j + 1 < n && isAsciiPunct(tail[j + 1]!)) {
+            j += 2;
+          } else if (dc === '(') {
+            parenDepth++;
+            j++;
+          } else if (dc === ')') {
+            parenDepth--;
+            j++;
+          } else {
+            j++;
+          }
+        }
+        if (parenDepth === 0) {
+          while (emphStack.length > 0 && emphStack[emphStack.length - 1]!.pos >= b.openPos) {
+            emphStack.pop();
+          }
+          i = j;
+        } else {
+          unclosedLink = {
+            isImage: b.isImage,
+            openPos: b.openPos,
+            labelStart: b.labelStart,
+            closeBracketPos: i,
+          };
+          i = n;
+        }
+      } else {
+        i++;
+      }
+    } else if (c === '*' || c === '_' || c === '~') {
+      const runStart = i;
+      let j = i;
+      while (j < n && tail[j] === c) j++;
+      const runEnd = j;
+      const origRunLen = runEnd - runStart;
+      const before = runStart > 0 ? tail[runStart - 1]! : ' ';
+      const after = runEnd < n ? tail[runEnd]! : ' ';
+      const beforeWs = isWs(before);
+      const afterWs = isWs(after);
+      const beforePunct = isAsciiPunct(before);
+      const afterPunct = isAsciiPunct(after);
+      const leftFlank = !afterWs && (!afterPunct || beforeWs || beforePunct);
+      const rightFlank = !beforeWs && (!beforePunct || afterWs || afterPunct);
+      const canOpen = c === '_' ? leftFlank && (!rightFlank || beforePunct) : leftFlank;
+      const canClose = c === '_' ? rightFlank && (!leftFlank || afterPunct) : rightFlank;
+
+      if (c === '~') {
+        if (origRunLen === 2) {
+          let matched = false;
+          if (canClose) {
+            for (let k = emphStack.length - 1; k >= 0; k--) {
+              if (emphStack[k]!.ch === '~') {
+                emphStack.length = k;
+                matched = true;
+                break;
+              }
+            }
+          }
+          if (!matched) {
+            if (canOpen) {
+              emphStack.push({ ch: '~', count: 2, origCount: 2, canClose, pos: runStart });
+            } else if (runEnd === n && (beforeWs || beforePunct)) {
+              trailingBareOpenerStart = runStart;
+            }
+          }
+        } else if (origRunLen === 1 && runEnd === n) {
+          if (rightFlank) {
+            for (let k = emphStack.length - 1; k >= 0; k--) {
+              if (emphStack[k]!.ch === '~') {
+                emphStack.length = k + 1;
+                emphStack[k]!.count = 1;
+                break;
+              }
+            }
+          } else if (beforeWs || beforePunct) {
+            trailingBareOpenerStart = runStart;
+          }
+        }
+      } else {
+        let rem = origRunLen;
+        if (canClose) {
+          while (rem > 0) {
+            let found = -1;
+            for (let k = emphStack.length - 1; k >= 0; k--) {
+              const opener = emphStack[k]!;
+              if (opener.ch === c) {
+                const sumOk =
+                  opener.canClose || canOpen
+                    ? (opener.origCount + origRunLen) % 3 !== 0 ||
+                      (opener.origCount % 3 === 0 && origRunLen % 3 === 0)
+                    : true;
+                if (sumOk) {
+                  found = k;
+                  break;
+                }
+              }
+            }
+            if (found >= 0) {
+              emphStack.length = found + 1;
+              const opener = emphStack[found]!;
+              const useCount = Math.min(rem, opener.count);
+              opener.count -= useCount;
+              rem -= useCount;
+              if (opener.count === 0) emphStack.pop();
+            } else {
+              break;
+            }
+          }
+        }
+        if (rem > 0) {
+          if (canOpen) {
+            emphStack.push({ ch: c, count: rem, origCount: origRunLen, canClose, pos: runStart });
+          } else if (runEnd === n && !canClose && (beforeWs || beforePunct) && rem <= 3) {
+            trailingBareOpenerStart = runStart;
+          }
+        }
+      }
+      i = runEnd;
+    } else {
+      i++;
+    }
+  }
+
+  let baseTail: string;
+  if (unclosedLink !== null) {
+    if (unclosedLink.isImage) {
+      while (emphStack.length > 0 && emphStack[emphStack.length - 1]!.pos >= unclosedLink.openPos) {
+        emphStack.pop();
+      }
+      baseTail = tail.slice(0, unclosedLink.openPos);
+    } else {
+      for (const entry of emphStack) {
+        if (entry.pos > unclosedLink.openPos) entry.pos -= 1;
+      }
+      baseTail =
+        tail.slice(0, unclosedLink.openPos) +
+        tail.slice(unclosedLink.labelStart, unclosedLink.closeBracketPos);
+    }
+  } else {
+    baseTail = tail;
+  }
+
+  let closedCodeSpan = false;
+  if (openCodeTicks > 0) {
+    if (codeSpanContentStart === baseTail.length) {
+      baseTail = baseTail.slice(0, codeSpanStart);
+    } else {
+      const pad = baseTail.length > 0 && baseTail[baseTail.length - 1] === '`' ? ' ' : '';
+      baseTail = baseTail + pad + repeatChar('`', openCodeTicks);
+      closedCodeSpan = true;
+    }
+  } else if (trailingBareOpenerStart >= 0) {
+    baseTail = baseTail.slice(0, trailingBareOpenerStart);
+  }
+
+  if (emphStack.length === 0) return baseTail;
+  if (closedCodeSpan) {
+    let closers = '';
+    for (let k = emphStack.length - 1; k >= 0; k--) {
+      const e = emphStack[k]!;
+      closers += repeatChar(e.ch, e.count);
+    }
+    return baseTail + closers;
+  }
+
+  let wsStart = baseTail.length;
+  while (wsStart > 0 && isWs(baseTail[wsStart - 1]!)) wsStart--;
+  let cutEnd = wsStart;
+  let keepWs = true;
+
+  if (trailingLoneBackslash && cutEnd === baseTail.length && cutEnd > 0) {
+    cutEnd -= 1;
+    keepWs = false;
+  }
+
+  while (
+    emphStack.length > 0 &&
+    emphStack[emphStack.length - 1]!.pos + emphStack[emphStack.length - 1]!.origCount >= cutEnd
+  ) {
+    const popped = emphStack.pop()!;
+    cutEnd = popped.pos;
+    keepWs = false;
+    while (cutEnd > 0 && isWs(baseTail[cutEnd - 1]!)) cutEnd--;
+  }
+
+  if (emphStack.length === 0) {
+    return keepWs ? baseTail.slice(0, cutEnd) + baseTail.slice(wsStart) : baseTail.slice(0, cutEnd);
+  }
+
+  let closers = '';
+  for (let k = emphStack.length - 1; k >= 0; k--) {
+    const e = emphStack[k]!;
+    closers += repeatChar(e.ch, e.count);
+  }
+  const trailingWs = keepWs && wsStart < baseTail.length ? baseTail.slice(wsStart) : '';
+  return baseTail.slice(0, cutEnd) + closers + trailingWs;
+};
+
+/**
+ * Pure, regex-free, linear single-pass streaming-tail normaliser
+ * (WIRE_FORMAT §14.2, Phase 3349).
+ *
+ * When `streamOpen === false`, returns `markdown` verbatim (settled identity
+ * law). When `streamOpen === true`, leaves all preceding closed blocks
+ * untouched, holds back ambiguous trailing block openers on the final
+ * incomplete line, and synthesises temporary closing delimiters on the active
+ * trailing block.
+ */
+export const stabiliseStreamingTail = (markdown: string, streamOpen: boolean): string => {
+  if (!streamOpen) return markdown;
+  if (!markdown) return '';
+
+  const len = markdown.length;
+  let pos = 0;
+  let activeBlockStart = 0;
+  let inFence = false;
+  let fenceChar = ' ';
+  let fenceLen = 0;
+  let lastLineStart = 0;
+  let lastLineHasNewline = true;
+  let lastLineIndent = 0;
+  let lastLineFirstNonWs = 0;
+  let lastLineTrimmedEnd = 0;
+  let lastLineClosedFence = false;
+
+  while (pos < len) {
+    const lineStart = pos;
+    let lineEnd = pos;
+    while (lineEnd < len && markdown[lineEnd] !== '\n') lineEnd++;
+    const hasNewline = lineEnd < len;
+    const contentEnd =
+      lineEnd > lineStart && markdown[lineEnd - 1] === '\r' ? lineEnd - 1 : lineEnd;
+    const [indent, firstNonWs] = streamLineIndent(markdown, lineStart, contentEnd);
+    const trimmedEnd = streamTrimEndWs(markdown, firstNonWs, contentEnd);
+
+    lastLineStart = lineStart;
+    lastLineHasNewline = hasNewline;
+    lastLineIndent = indent;
+    lastLineFirstNonWs = firstNonWs;
+    lastLineTrimmedEnd = trimmedEnd;
+    lastLineClosedFence = false;
+
+    if (inFence) {
+      if (
+        indent < 4 &&
+        streamIsFenceCloser(markdown, firstNonWs, trimmedEnd, fenceChar, fenceLen)
+      ) {
+        inFence = false;
+        lastLineClosedFence = true;
+        activeBlockStart = hasNewline ? lineEnd + 1 : len;
+      }
+    } else if (firstNonWs === trimmedEnd) {
+      if (hasNewline) activeBlockStart = lineEnd + 1;
+    } else if (indent < 4) {
+      const opener = streamTryFenceOpener(markdown, firstNonWs, trimmedEnd);
+      if (opener !== null) {
+        if (hasNewline) {
+          inFence = true;
+          fenceChar = opener[0];
+          fenceLen = opener[1];
+          activeBlockStart = lineStart;
+        }
+      } else if (
+        hasNewline &&
+        (streamIsCompleteAtxHeading(markdown, firstNonWs, trimmedEnd) ||
+          streamIsCompleteThematicBreak(markdown, firstNonWs, trimmedEnd))
+      ) {
+        activeBlockStart = lineEnd + 1;
+      }
+    }
+    pos = hasNewline ? lineEnd + 1 : len;
+  }
+
+  if (inFence) {
+    const closingFence = repeatChar(fenceChar, fenceLen);
+    if (
+      !lastLineHasNewline &&
+      lastLineIndent < 4 &&
+      streamIsPartialFenceCloser(
+        markdown,
+        lastLineFirstNonWs,
+        lastLineTrimmedEnd,
+        fenceChar,
+        fenceLen,
+      )
+    ) {
+      return markdown.slice(0, lastLineStart) + closingFence;
+    }
+    return markdown[len - 1] === '\n' ? markdown + closingFence : markdown + '\n' + closingFence;
+  }
+
+  const holdBackLastLine =
+    !lastLineHasNewline &&
+    !lastLineClosedFence &&
+    lastLineIndent < 4 &&
+    streamIsAmbiguousTrailingBlockOpener(markdown, lastLineFirstNonWs, lastLineTrimmedEnd);
+
+  if (holdBackLastLine && lastLineStart === 0) return '';
+
+  const effectiveEnd = holdBackLastLine
+    ? lastLineStart - 1 > 0 && markdown[lastLineStart - 2] === '\r'
+      ? lastLineStart - 2
+      : lastLineStart - 1
+    : len;
+  const effective = effectiveEnd === len ? markdown : markdown.slice(0, effectiveEnd);
+  if (activeBlockStart >= effective.length) return effective;
+
+  const tail = effective.slice(activeBlockStart);
+  let firstNl = 0;
+  while (firstNl < tail.length && tail[firstNl] !== '\n') firstNl++;
+  const firstContentEnd = firstNl > 0 && tail[firstNl - 1] === '\r' ? firstNl - 1 : firstNl;
+  const [tailIndent] = streamLineIndent(tail, 0, firstContentEnd);
+  if (tailIndent >= 4) return effective;
+
+  const stabilised = stabiliseInlineTail(tail);
+  return activeBlockStart === 0 ? stabilised : effective.slice(0, activeBlockStart) + stabilised;
+};
+
 // ─── Public entry point ─────────────────────────────────────────────────────
 
 /**

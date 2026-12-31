@@ -409,3 +409,43 @@ describe('Phase 3064 — single-pass slice escaping and extraAttributes defence-
     expect(html).not.toContain('evil');
   });
 });
+
+describe('Phase 3349 — opt-in streaming Markdown tail stabilisation on server render', () => {
+  it('leaves non-streaming Markdown untouched by default and stabilises active nodes when opted in', async () => {
+    const { closeMarkdownStream, trackStreamingOp } = await import('@fuaran-ui/renderer/markdown');
+    const decoded = decodeNode(
+      JSON.stringify({
+        id: 'root',
+        kind: {
+          $type: 'Box',
+          layout: { $type: 'Auto' },
+          children: [
+            {
+              id: 'reply-1',
+              kind: { $type: 'Markdown', text: { $type: 'Literal', text: 'Hello **world' } },
+            },
+            {
+              id: 'reply-2',
+              kind: { $type: 'Markdown', text: { $type: 'Literal', text: 'Sibling **raw' } },
+            },
+          ],
+        },
+      }),
+    );
+    if (!decoded.ok) throw new Error('stack decode failed');
+
+    const defaultHtml = renderToHtml(decoded.value);
+    expect(defaultHtml).toContain('<p>Hello **world</p>');
+    expect(defaultHtml).toContain('<p>Sibling **raw</p>');
+
+    const active = trackStreamingOp('Off', { kind: 'AppendText', target: 'reply-1' });
+    const streamingHtml = renderToHtml(decoded.value, { markdownStreaming: active });
+    expect(streamingHtml).toContain('<p>Hello <strong>world</strong></p>');
+    expect(streamingHtml).toContain('<p>Sibling **raw</p>');
+
+    const settledHtml = renderToHtml(decoded.value, {
+      markdownStreaming: closeMarkdownStream(active, 'reply-1'),
+    });
+    expect(settledHtml).toBe(defaultHtml);
+  });
+});

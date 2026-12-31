@@ -139,6 +139,12 @@ Every chart the registered lowering draws now carries a "View as table" disclosu
 - **`@fuaran-ui/ui`** adds `describePreEmitDefect(defect): string`, one English sentence per finding, led by its FUARAN code. Additive: no finding's shape changes. It rides the unreleased `0.30.3`. The wording is not a stable surface; branch on `code` or `fuaranCodeOf`, never on the text.
 - `validator-coverage.json` no longer declares `messageForm: "structured"`: several findings have carried prose since Phase 3076, and the specification's message-parity check now reads these templates like every other host's.
 
+#### Unreleased — render-time incomplete-Markdown streaming tail stabilisation (Phase 3349; additive)
+
+- **`@fuaran-ui/renderer`** (`@fuaran-ui/renderer/markdown` and package root) adds `stabiliseStreamingTail(markdown, streamOpen)` (WIRE_FORMAT §14.2: pure, regex-free, linear single-pass normaliser with `stabiliseStreamingTail(s, false) === s`), `MarkdownStreamingPolicy` (`'Off' | 'Always' | { readonly activeNodes: ReadonlySet<string> }`), `isMarkdownStreaming`, `markMarkdownStreaming`, `closeMarkdownStream`, and `trackStreamingOp`, plus the optional `markdownStreaming` prop on `<FuaranRenderer>` (default `'Off'`). `toHtml`, `toHtmlWithEgress`, and `toHtmlCited` signatures and outputs are untouched.
+- **`@fuaran-ui/renderer-server`** adds the optional `markdownStreaming` option on `renderToHtml` (default `'Off'`), maintaining byte-parity with `<FuaranRenderer>`.
+- **`@fuaran-ui/conformance`** bundles `markdown-streaming/manifest.json` and declares `"markdown-streaming": "covered"` in `host-capability-manifest.json`.
+
 ### Unreleased — a declared grid edit is written as its `GridEdit` record (Phase 2750; additive)
 
 A `DataGrid` declaring the new optional wire member `editOpKey` writes each committed typed cell edit as its
