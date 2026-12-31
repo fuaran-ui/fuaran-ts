@@ -347,14 +347,19 @@ const compareGate = <TMsg,>(
   spec: FormSpec<TMsg>,
   form: HTMLFormElement,
 ): boolean => {
+  const formDisabled =
+    spec.disabled !== undefined ? tryResolve(ctx.sources, spec.disabled) === true : false;
+  if (formDisabled) return true;
   let allMet = true;
   for (const field of spec.fields) {
+    const fieldDisabled =
+      field.disabled !== undefined ? tryResolve(ctx.sources, field.disabled) === true : false;
     const cmp = field.rule?.compare;
     const el = form.querySelector<HTMLInputElement | HTMLTextAreaElement>(
       `#${CSS.escape(field.id)}`,
     );
     if (el === null || typeof el.setCustomValidity !== 'function') continue;
-    if (cmp === undefined) {
+    if (fieldDisabled || cmp === undefined) {
       el.setCustomValidity('');
       continue;
     }
@@ -383,10 +388,12 @@ const compareGate = <TMsg,>(
 };
 
 const renderForm = <TMsg,>(ctx: RenderContext<TMsg>, spec: FormSpec<TMsg>): ReactElement => {
+  const formDisabled =
+    spec.disabled !== undefined ? tryResolve(ctx.sources, spec.disabled) === true : false;
   const body = (
     <>
       {spec.fields.map((field, i) => (
-        <FormFieldView key={i} ctx={ctx} field={field} />
+        <FormFieldView key={i} ctx={ctx} field={field} formDisabled={formDisabled} />
       ))}
       <button className="fuaran-form-submit" type="submit">
         {renderText(ctx.sources, spec.submitLabel)}
@@ -400,10 +407,7 @@ const renderForm = <TMsg,>(ctx: RenderContext<TMsg>, spec: FormSpec<TMsg>): Reac
   // with the F# `Render.fs` `renderForm` (`fuaran-form-fieldset` wrapper).
   const children =
     spec.disabled !== undefined ? (
-      <fieldset
-        className="fuaran-form-fieldset"
-        {...(tryResolve(ctx.sources, spec.disabled) === true ? { disabled: true } : {})}
-      >
+      <fieldset className="fuaran-form-fieldset" {...(formDisabled ? { disabled: true } : {})}>
         {body}
       </fieldset>
     ) : (
@@ -414,6 +418,7 @@ const renderForm = <TMsg,>(ctx: RenderContext<TMsg>, spec: FormSpec<TMsg>): Reac
       className="fuaran-form"
       onSubmit={(e) => {
         e.preventDefault();
+        if (formDisabled) return;
         // Phase 864 — the compare gate runs BEFORE the commit event and before
         // the action. A form whose declared rule is unmet must not submit, and
         // "must not submit" means the action does not run and the local commit
@@ -437,18 +442,25 @@ const renderForm = <TMsg,>(ctx: RenderContext<TMsg>, spec: FormSpec<TMsg>): Reac
 function FormFieldView<TMsg>({
   ctx,
   field,
+  formDisabled = false,
 }: {
   ctx: RenderContext<TMsg>;
   field: FormField<TMsg>;
+  formDisabled?: boolean;
 }): ReactElement {
   const labelText = renderText(ctx.sources, field.label);
   const labelWithRequired = field.required ? `${labelText} *` : labelText;
+  const fieldDisabled =
+    field.disabled !== undefined ? tryResolve(ctx.sources, field.disabled) === true : false;
+  const effectiveDisabled = formDisabled || fieldDisabled;
   return (
-    <div className="fuaran-form-field">
+    <div
+      className={fieldDisabled ? 'fuaran-form-field fuaran-field-disabled' : 'fuaran-form-field'}
+    >
       <label className="fuaran-form-label" htmlFor={field.id}>
         {labelWithRequired}
       </label>
-      {renderFormControl(ctx, field)}
+      {renderFormControl(ctx, field, false, fieldDisabled, effectiveDisabled)}
       {field.help !== undefined && (
         <div className="fuaran-form-help">{renderText(ctx.sources, field.help)}</div>
       )}
@@ -511,8 +523,11 @@ const renderFormControl = <TMsg,>(
   ctx: RenderContext<TMsg>,
   field: FormField<TMsg>,
   isFilter = false,
+  fieldDisabled = false,
+  effectiveDisabled = fieldDisabled,
 ): ReactNode => {
   const k = field.kind;
+  const disabledAttr = fieldDisabled ? { disabled: true } : {};
   // Phase 426 — the control write-back default. A present handler dispatches
   // exactly as before (the closure wins); an omitted handler writes the typed
   // change back to the field's own value binding when that binding is directly
@@ -526,6 +541,7 @@ const renderFormControl = <TMsg,>(
     write: JsonValue | undefined,
     v: V,
   ): void => {
+    if (effectiveDisabled) return;
     if (onChange !== undefined) runAction(ctx, onChange(v));
     else writeBackTo(ctx, binding, write);
   };
@@ -538,6 +554,7 @@ const renderFormControl = <TMsg,>(
             ctx={ctx}
             fieldId={field.id}
             required={field.required}
+            disabled={effectiveDisabled}
             local={k.value.local as LocalBinding<unknown>}
             numeric={false}
             inputType={inputType}
@@ -558,6 +575,7 @@ const renderFormControl = <TMsg,>(
           {...(inputType === 'password' ? { autoComplete: 'off', spellCheck: false } : {})}
           {...ruleAttrs(field.rule, true)}
           {...valueProps(k.value, current)}
+          {...disabledAttr}
           onChange={(e: ChangeEvent<HTMLInputElement>) =>
             handle(onChange, k.value, e.target.value, e.target.value)
           }
@@ -571,6 +589,7 @@ const renderFormControl = <TMsg,>(
             ctx={ctx}
             fieldId={field.id}
             required={field.required}
+            disabled={effectiveDisabled}
             local={k.value.local as LocalBinding<unknown>}
             numeric
           />
@@ -586,6 +605,7 @@ const renderFormControl = <TMsg,>(
           required={field.required}
           {...ruleAttrs(field.rule, true)}
           {...valueProps(k.value, current)}
+          {...disabledAttr}
           onChange={(e: ChangeEvent<HTMLInputElement>) =>
             handle(onChange, k.value, Number(e.target.value), Number(e.target.value))
           }
@@ -604,6 +624,7 @@ const renderFormControl = <TMsg,>(
             ctx={ctx}
             fieldId={field.id}
             required={field.required}
+            disabled={effectiveDisabled}
             local={k.value.local as LocalBinding<unknown>}
             numeric
             rangeAttrs={rangeAttrs}
@@ -621,6 +642,7 @@ const renderFormControl = <TMsg,>(
           {...ruleAttrs(field.rule, true)}
           {...valueProps(k.value, current)}
           {...rangeAttrs}
+          {...disabledAttr}
           onChange={(e: ChangeEvent<HTMLInputElement>) =>
             handle(onChange, k.value, Number(e.target.value), Number(e.target.value))
           }
@@ -648,6 +670,7 @@ const renderFormControl = <TMsg,>(
           {...unitAttr}
           {...(isFilter ? {} : ruleAttrs(field.rule, true))}
           {...valueProps(k.value, clamped)}
+          {...disabledAttr}
           onChange={(e: ChangeEvent<HTMLInputElement>) =>
             handle(k.onChange, k.value, Number(e.target.value), Number(e.target.value))
           }
@@ -685,6 +708,7 @@ const renderFormControl = <TMsg,>(
             value={minV ?? ''}
             {...rangeAttrs}
             {...ruleAttrs(field.rule, true)}
+            {...disabledAttr}
             onChange={onNumberOrEmpty((v) => emit([v, heldMax]))}
           />
           <span className="fuaran-field-range-sep">–</span>
@@ -693,6 +717,7 @@ const renderFormControl = <TMsg,>(
             type="number"
             value={maxV ?? ''}
             {...rangeAttrs}
+            {...disabledAttr}
             onChange={onNumberOrEmpty((v) => emit([heldMin, v]))}
           />
         </span>
@@ -708,6 +733,7 @@ const renderFormControl = <TMsg,>(
           id={field.id}
           {...checkedProps(k.value, current)}
           {...ruleAttrs(field.rule, true)}
+          {...disabledAttr}
           onChange={(e: ChangeEvent<HTMLInputElement>) =>
             handle(onChange, k.value, e.target.checked, e.target.checked)
           }
@@ -728,6 +754,7 @@ const renderFormControl = <TMsg,>(
           aria-checked={current === true}
           id={field.id}
           {...checkedProps(k.value, current)}
+          {...disabledAttr}
           onChange={(e: ChangeEvent<HTMLInputElement>) =>
             handle(onChange, k.value, e.target.checked, e.target.checked)
           }
@@ -744,6 +771,7 @@ const renderFormControl = <TMsg,>(
           id={field.id}
           required={field.required}
           value={current}
+          {...disabledAttr}
           onChange={(e) => {
             const chosen = e.target.value === '' ? undefined : e.target.value;
             handle(onChange, k.value, chosen, chosen);
@@ -773,6 +801,7 @@ const renderFormControl = <TMsg,>(
           // declares either on this control.
           {...ruleAttrs(field.rule, false)}
           {...valueProps(k.value, current)}
+          {...disabledAttr}
           onChange={(e: ChangeEvent<HTMLTextAreaElement>) =>
             handle(onChange, k.value, e.target.value, e.target.value)
           }
@@ -788,6 +817,7 @@ const renderFormControl = <TMsg,>(
         k.value,
         (chosen) => handle(segOnChange, k.value, chosen, chosen),
         k.orientation,
+        effectiveDisabled,
       );
     }
     // Phase 1113 - the full WAI-ARIA combobox. The pattern is stateful (popup
@@ -804,6 +834,7 @@ const renderFormControl = <TMsg,>(
           fieldId={field.id}
           className="fuaran-form-field-control fuaran-combobox-input"
           required={field.required}
+          disabled={effectiveDisabled}
           allowFreeText={k.allowFreeText}
           placeholder=""
           options={listOf(ctx, k.options)}
@@ -826,6 +857,7 @@ const renderFormControl = <TMsg,>(
         <TokensControl
           fieldId={field.id}
           required={field.required}
+          disabled={effectiveDisabled}
           allowFreeText={k.allowFreeText}
           suggestions={suggestions}
           labelOf={(o) => renderText(ctx.sources, o.label)}
@@ -857,6 +889,7 @@ const renderFormControl = <TMsg,>(
           ys={k.y}
           knots={knots}
           writable={writable}
+          disabled={effectiveDisabled}
           commit={(next) => {
             const stored = next.map(([x, y]) => [x, y]);
             handle(curveOnChange, k.value, stored as unknown as JsonValue, next);
@@ -892,6 +925,7 @@ const renderFormControl = <TMsg,>(
           allowHalf={k.allowHalf}
           value={shown}
           writable={writable}
+          disabled={effectiveDisabled}
           commit={(next) => {
             handle(ratingOnChange, k.value, next, next);
           }}
@@ -916,6 +950,7 @@ const renderFormControl = <TMsg,>(
           required={field.required}
           value={current}
           {...ruleAttrs(field.rule, true)}
+          {...disabledAttr}
           onChange={(e: ChangeEvent<HTMLInputElement>) =>
             handle(colorOnChange, k.value, e.target.value, e.target.value)
           }
@@ -942,6 +977,7 @@ const renderFormControl = <TMsg,>(
           {...valueProps(k.value, current)}
           {...constraintAttrs}
           {...ruleAttrs(field.rule, true)}
+          {...disabledAttr}
           onChange={(e: ChangeEvent<HTMLInputElement>) =>
             handle(onChange, k.value, e.target.value, e.target.value)
           }
@@ -981,6 +1017,7 @@ const renderFormControl = <TMsg,>(
             required={field.required}
             value={fromV}
             {...constraintAttrs}
+            {...disabledAttr}
             onChange={(e: ChangeEvent<HTMLInputElement>) =>
               emit([e.target.value || undefined, shownTo])
             }
@@ -992,6 +1029,7 @@ const renderFormControl = <TMsg,>(
             required={field.required}
             value={toV}
             {...constraintAttrs}
+            {...disabledAttr}
             onChange={(e: ChangeEvent<HTMLInputElement>) =>
               emit([shownFrom, e.target.value || undefined])
             }
@@ -1042,6 +1080,7 @@ function ComboboxControl({
   fieldId,
   className,
   required,
+  disabled = false,
   allowFreeText,
   placeholder,
   options,
@@ -1052,6 +1091,7 @@ function ComboboxControl({
   fieldId: string;
   className: string;
   required: boolean;
+  disabled?: boolean;
   allowFreeText: boolean;
   placeholder: string;
   options: readonly SelectOption[];
@@ -1173,12 +1213,13 @@ function ComboboxControl({
       : undefined;
 
   return (
-    <span className="fuaran-combobox">
+    <span className="fuaran-combobox" {...(disabled ? { 'aria-disabled': 'true' } : {})}>
       <input
         className={className}
         type="text"
         id={fieldId}
         required={required}
+        {...(disabled ? { disabled: true } : {})}
         placeholder={placeholder}
         role="combobox"
         aria-expanded={isOpen}
@@ -1188,13 +1229,16 @@ function ComboboxControl({
         {...(activeDescendant !== undefined ? { 'aria-activedescendant': activeDescendant } : {})}
         value={query}
         onChange={(e: ChangeEvent<HTMLInputElement>) => {
+          if (disabled) return;
           setQuery(e.target.value);
           setOpen(true);
           setActiveIndex(-1);
         }}
-        onKeyDown={onKeyDown}
+        onKeyDown={(e) => {
+          if (!disabled) onKeyDown(e);
+        }}
         onBlur={() => {
-          settle();
+          if (!disabled) settle();
         }}
       />
       <ul className="fuaran-combobox-list" id={listId} role="listbox" hidden={!isOpen}>
@@ -1228,6 +1272,7 @@ function LocalInput<TMsg>({
   ctx,
   fieldId,
   required,
+  disabled = false,
   local,
   numeric,
   rangeAttrs,
@@ -1236,6 +1281,7 @@ function LocalInput<TMsg>({
   ctx: RenderContext<TMsg>;
   fieldId: string;
   required: boolean;
+  disabled?: boolean;
   local: LocalBinding<unknown>;
   numeric: boolean;
   rangeAttrs?: Record<string, number>;
@@ -1250,8 +1296,11 @@ function LocalInput<TMsg>({
   const [buffer, setBuffer] = useState<string>(format(external));
   const bufferRef = useRef(buffer);
   bufferRef.current = buffer;
+  const disabledRef = useRef(disabled);
+  disabledRef.current = disabled;
 
   const commit = (): void => {
+    if (disabledRef.current) return;
     const parsed = local.parse(bufferRef.current);
     if (!parsed.ok) return;
     // Two possible destinations, and the wire admits only one of them at a
@@ -1286,6 +1335,7 @@ function LocalInput<TMsg>({
 
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const onChange = (e: ChangeEvent<HTMLInputElement>): void => {
+    if (disabled) return;
     setBuffer(e.target.value);
     const trigger = local.flushOn;
     if (trigger.kind === 'OnDebounce') {
@@ -1301,6 +1351,7 @@ function LocalInput<TMsg>({
       inputMode={numeric ? 'numeric' : undefined}
       id={fieldId}
       required={required}
+      {...(disabled ? { disabled: true } : {})}
       {...(inputType === 'password' ? { autoComplete: 'off', spellCheck: false } : {})}
       value={buffer}
       onChange={onChange}
@@ -1326,6 +1377,7 @@ const renderSegmentedChoiceCore = <TMsg,>(
   // shared core agnostic to which channel the change drives (mirrors the F# renderer).
   handleChange: (value: string | undefined) => void,
   orientation: Orientation,
+  disabled = false,
 ): ReactElement => {
   const opts = listOf(ctx, options);
   const current = tryResolve(ctx.sources, value);
@@ -1380,7 +1432,8 @@ const renderSegmentedChoiceCore = <TMsg,>(
         id={idNamespace}
         role="radiogroup"
         aria-orientation="horizontal"
-        onKeyDown={onKeyDown}
+        {...(disabled ? { 'aria-disabled': 'true' } : {})}
+        onKeyDown={disabled ? undefined : onKeyDown}
       >
         {opts.map((o, index) => {
           const isActive = index === activeIndex;
@@ -1394,7 +1447,10 @@ const renderSegmentedChoiceCore = <TMsg,>(
               aria-checked={isActive}
               role="radio"
               tabIndex={tabIndex}
-              onClick={() => handleChange(o.value)}
+              {...(disabled ? { disabled: true } : {})}
+              onClick={() => {
+                if (!disabled) handleChange(o.value);
+              }}
             >
               {renderText(ctx.sources, o.label)}
             </button>
@@ -1406,7 +1462,11 @@ const renderSegmentedChoiceCore = <TMsg,>(
 
   // Vertical — native radio inputs grouped by shared `name`.
   return (
-    <fieldset className="fuaran-segmented-vertical" aria-orientation="vertical">
+    <fieldset
+      className="fuaran-segmented-vertical"
+      aria-orientation="vertical"
+      {...(disabled ? { 'aria-disabled': 'true' } : {})}
+    >
       <legend className="fuaran-segmented-legend">{idNamespace}</legend>
       {opts.map((o, index) => {
         const inputId = optionId(index);
@@ -1419,8 +1479,9 @@ const renderSegmentedChoiceCore = <TMsg,>(
               name={idNamespace}
               value={o.value}
               checked={isChecked}
+              {...(disabled ? { disabled: true } : {})}
               onChange={(e) => {
-                if (e.target.checked) handleChange(o.value);
+                if (!disabled && e.target.checked) handleChange(o.value);
               }}
             />
             <label htmlFor={inputId}>{renderText(ctx.sources, o.label)}</label>
@@ -1457,16 +1518,19 @@ function FilterView<TMsg>({
   // so the Phase-426 write-back routes each change to `$filters.<name>` via
   // `writeBackTo` — the Phase-423 chip mechanics, now with zero duplication.
   const labelText = renderText(ctx.sources, spec.label);
+  const chipDisabled =
+    spec.disabled !== undefined ? tryResolve(ctx.sources, spec.disabled) === true : false;
   const field: FormField<TMsg> = {
     id: `filter-${spec.name}`,
     label: spec.label,
     kind: spec.field,
     required: false,
+    ...(spec.disabled !== undefined ? { disabled: spec.disabled } : {}),
   };
   return (
-    <label className="fuaran-filter">
+    <label className={chipDisabled ? 'fuaran-filter fuaran-filter-disabled' : 'fuaran-filter'}>
       <span className="fuaran-filter-label">{labelText}</span>
-      {renderFormControl(ctx, field, true)}
+      {renderFormControl(ctx, field, true, chipDisabled, chipDisabled)}
     </label>
   );
 }
@@ -1722,6 +1786,7 @@ function CurveControl({
   ys,
   knots,
   writable,
+  disabled = false,
   commit,
 }: {
   fieldId: string;
@@ -1731,14 +1796,20 @@ function CurveControl({
   ys: CurveScale;
   knots: readonly CurveKnot[];
   writable: boolean;
+  disabled?: boolean;
   commit: (next: readonly CurveKnot[]) => void;
 }): ReactElement {
   const n = knots.length;
   const apply = (next: readonly CurveKnot[] | undefined): void => {
+    if (disabled) return;
     if (next !== undefined && JSON.stringify(next) !== JSON.stringify(knots)) commit(next);
   };
   return (
-    <span className="fuaran-curve" data-fuaran-field={fieldId}>
+    <span
+      className="fuaran-curve"
+      data-fuaran-field={fieldId}
+      {...(disabled ? { 'aria-disabled': 'true' } : {})}
+    >
       <span className="fuaran-curve-drawing">
         <svg
           className="fuaran-curve-plot"
@@ -1818,9 +1889,16 @@ function CurveControl({
                       data-fuaran-curve-axis={axis}
                       value={curveFigure(v)}
                       readOnly={!writable}
+                      {...(disabled ? { disabled: true } : {})}
                       onChange={(e: ChangeEvent<HTMLInputElement>) => {
                         const parsed = Number(e.target.value);
-                        if (!writable || e.target.value === '' || !Number.isFinite(parsed)) return;
+                        if (
+                          disabled ||
+                          !writable ||
+                          e.target.value === '' ||
+                          !Number.isFinite(parsed)
+                        )
+                          return;
                         apply(
                           moveKnot(
                             xs,
@@ -1872,6 +1950,7 @@ function CurveControl({
 function TokensControl({
   fieldId,
   required,
+  disabled = false,
   allowFreeText,
   suggestions,
   labelOf,
@@ -1880,6 +1959,7 @@ function TokensControl({
 }: {
   fieldId: string;
   required: boolean;
+  disabled?: boolean;
   allowFreeText: boolean;
   suggestions: readonly SelectOption[] | undefined;
   labelOf: (o: SelectOption) => string;
@@ -1936,7 +2016,7 @@ function TokensControl({
   };
 
   return (
-    <span className="fuaran-tokens">
+    <span className="fuaran-tokens" {...(disabled ? { 'aria-disabled': 'true' } : {})}>
       <span className="fuaran-tokens-list" role="list">
         {tokens.map((t, i) => (
           <span key={t} className="fuaran-tokens-chip" role="listitem">
@@ -1945,7 +2025,10 @@ function TokensControl({
               type="button"
               className="fuaran-tokens-chip-remove"
               aria-label={`Remove ${labelFor(t)}`}
-              onClick={() => removeAt(i)}
+              {...(disabled ? { disabled: true } : {})}
+              onClick={() => {
+                if (!disabled) removeAt(i);
+              }}
             >
               {'×'}
             </button>
@@ -1957,6 +2040,7 @@ function TokensControl({
         data-fuaran-field={fieldId}
         type="text"
         required={required && tokens.length === 0}
+        {...(disabled ? { disabled: true } : {})}
         value={entry}
         autoComplete="off"
         {...(suggestions !== undefined
@@ -2046,6 +2130,7 @@ function RatingControl({
   allowHalf,
   value,
   writable,
+  disabled = false,
   commit,
 }: {
   fieldId: string;
@@ -2053,6 +2138,7 @@ function RatingControl({
   allowHalf: boolean;
   value: number;
   writable: boolean;
+  disabled?: boolean;
   commit: (next: number) => void;
 }): ReactElement {
   const stars = ratingFills(max, value).map((fill, i) => (
@@ -2065,6 +2151,7 @@ function RatingControl({
         role="img"
         aria-label={ratingValueText(max, value)}
         data-fuaran-field={fieldId}
+        {...(disabled ? { 'aria-disabled': 'true' } : {})}
       >
         {stars}
       </span>
@@ -2077,14 +2164,16 @@ function RatingControl({
       className="fuaran-form-field-control fuaran-rating fuaran-rating-choices"
       data-fuaran-field={fieldId}
       role="slider"
-      tabIndex={0}
+      tabIndex={disabled ? -1 : 0}
       aria-valuemin={0}
       aria-valuemax={max}
       aria-valuenow={value}
       // The only ARIA member that can announce a FRACTION at all, which is why
       // it is stated rather than left to `aria-valuenow` alone.
       aria-valuetext={ratingValueText(max, value)}
+      {...(disabled ? { 'aria-disabled': 'true' } : {})}
       onKeyDown={(e: KeyboardEvent<HTMLSpanElement>) => {
+        if (disabled) return;
         // The ends are ENDS: Arrow past either stops there rather than wrapping,
         // because wrapping turns "one more star" into "none".
         const next =
@@ -2115,7 +2204,7 @@ function RatingControl({
               className="fuaran-rating-hit"
               onMouseDown={(e) => {
                 e.preventDefault();
-                commit(target);
+                if (!disabled) commit(target);
               }}
             />
           );

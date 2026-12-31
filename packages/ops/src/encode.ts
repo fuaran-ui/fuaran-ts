@@ -2086,20 +2086,26 @@ const formField = (f: FormField<unknown>): string => {
   if (f.rule !== undefined) fields.push(['rule', fieldRule(f.rule)]);
   // Phase 2517 — the field's operable surface (WIRE_FORMAT §31.1).
   if (f.affordance !== undefined) fields.push(['affordance', affordanceRecord(f.affordance)]);
+  // Phase 3364 (D108) — optional reactive disabled binding.
+  if (f.disabled !== undefined) fields.push(['disabled', binding(f.disabled, bool)]);
   return jObject(fields);
 };
 
 const formSpec = specEncoder('Form');
 
-const filterSpec = (s: FilterSpec<unknown>): string =>
+const filterSpec = (s: FilterSpec<unknown>): string => {
   // 0.2.0 filters-unification: the chip's control is an ordinary
   // FormFieldKind; a `value` equal to the auto-binding `Filter(name)` is
   // omitted (see formFieldKind).
-  jObject([
+  const fields: Field[] = [
     ['kind', formFieldKind({ kind: 'filter', name: s.name, kept: keptUnderValue.has(s) }, s.field)],
     ['label', textSource(s.label)],
     ['name', str(s.name)],
-  ]);
+  ];
+  // Phase 3364 (D108) — optional reactive disabled binding.
+  if (s.disabled !== undefined) fields.push(['disabled', binding(s.disabled, bool)]);
+  return jObject(fields);
+};
 
 const buttonSpec = specEncoder('Button');
 const toggleSpec = specEncoder('Toggle');

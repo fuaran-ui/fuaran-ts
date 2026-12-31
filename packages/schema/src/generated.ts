@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = '2fb60fea0ac09330301dc3541a3a3fd6dc5713af7111305b95ec0db3055136ba';
+export const IDL_SHA256 = '30e0c05349b53915b23611fe8a40fe09ff3399a96f397aee220d522da9b717e4';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -1528,6 +1528,7 @@ export const RECORD_FIELDS = {
     { name: 'kind', opt: 'required', type: T_union_FormFieldKind },
     { name: 'label', opt: 'required', type: T_union_TextSource },
     { name: 'name', opt: 'required', type: T_str },
+    { name: 'disabled', opt: 'optional', type: T_union_Binding_bool },
   ],
   FormField: [
     { name: 'id', opt: 'required', type: T_str },
@@ -1537,6 +1538,7 @@ export const RECORD_FIELDS = {
     { name: 'help', opt: 'optional', type: T_union_TextSource },
     { name: 'rule', opt: 'optional', type: T_record_FieldRule },
     { name: 'affordance', opt: 'optional', type: T_record_Affordance },
+    { name: 'disabled', opt: 'optional', type: T_union_Binding_bool },
   ],
   GuestChannel: [
     { name: 'direction', opt: 'required', type: T_enum_ChannelDirection },

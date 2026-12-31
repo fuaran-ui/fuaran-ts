@@ -61,3 +61,78 @@ describe('bindable disabled-state — both ends pinned per interactive spec', ()
     });
   }
 });
+
+describe('Phase 3364 (D108) — FilterSpec.disabled and FormField.disabled', () => {
+  it('renders native disabled and fuaran-filter-disabled on filters-disabled-chip', () => {
+    const html = renderFixtureWithState('filters-disabled-chip.json', 'locked', true);
+    expect(html).toContain('fuaran-filter-disabled');
+    expect(html).toContain(DISABLED_ATTR);
+  });
+
+  it('renders native disabled and fuaran-field-disabled on form-disabled-field', () => {
+    const html = renderFixtureWithState('form-disabled-field.json', 'locked', true);
+    expect(html).toContain('fuaran-field-disabled');
+    expect(html).toContain(DISABLED_ATTR);
+  });
+
+  it('toggles FilterSpec.disabled and FormField.disabled dynamically via state binding', () => {
+    const filterTree = decodeNode(
+      JSON.stringify({
+        id: 'fl-dyn',
+        kind: {
+          $type: 'Filters',
+          items: [
+            {
+              name: 'locked',
+              label: { $type: 'Literal', text: 'Locked' },
+              disabled: { $type: 'State', key: 'chipLocked', defaultValue: false },
+              kind: { $type: 'Toggle', value: { $type: 'Static', value: false } },
+            },
+          ],
+        },
+      }),
+    );
+    if (!filterTree.ok) throw new Error('filterTree decode failed');
+    const enabledFilterHtml = renderToStaticMarkup(
+      <FuaranRenderer tree={filterTree.value} sources={{ state: { chipLocked: false } }} />,
+    );
+    const disabledFilterHtml = renderToStaticMarkup(
+      <FuaranRenderer tree={filterTree.value} sources={{ state: { chipLocked: true } }} />,
+    );
+    expect(enabledFilterHtml).not.toContain('fuaran-filter-disabled');
+    expect(enabledFilterHtml).not.toContain(DISABLED_ATTR);
+    expect(disabledFilterHtml).toContain('fuaran-filter-disabled');
+    expect(disabledFilterHtml).toContain(DISABLED_ATTR);
+
+    const formTree = decodeNode(
+      JSON.stringify({
+        id: 'fm-dyn',
+        kind: {
+          $type: 'Form',
+          fields: [
+            {
+              id: 'email',
+              label: { $type: 'Literal', text: 'Email' },
+              required: true,
+              disabled: { $type: 'State', key: 'emailLocked', defaultValue: false },
+              kind: { $type: 'Text', inputType: 'Email', value: { $type: 'Static', value: '' } },
+            },
+          ],
+          onSubmit: { $type: 'Chain', ops: [] },
+          submitLabel: 'Save',
+        },
+      }),
+    );
+    if (!formTree.ok) throw new Error('formTree decode failed');
+    const enabledFormHtml = renderToStaticMarkup(
+      <FuaranRenderer tree={formTree.value} sources={{ state: { emailLocked: false } }} />,
+    );
+    const disabledFormHtml = renderToStaticMarkup(
+      <FuaranRenderer tree={formTree.value} sources={{ state: { emailLocked: true } }} />,
+    );
+    expect(enabledFormHtml).not.toContain('fuaran-field-disabled');
+    expect(enabledFormHtml).not.toContain(DISABLED_ATTR);
+    expect(disabledFormHtml).toContain('fuaran-field-disabled');
+    expect(disabledFormHtml).toContain(DISABLED_ATTR);
+  });
+});

@@ -2644,6 +2644,8 @@ export interface FormField<TMsg> {
   readonly rule?: FieldRule;
   /** Phase 2517 — the field's operable surface (WIRE_FORMAT §31.1). Absent at `undefined`. */
   readonly affordance?: Affordance;
+  /** Phase 3364 (D108) — optional reactive disabled binding. Absent at `undefined`. */
+  readonly disabled?: Binding<boolean>;
 }
 
 /**
@@ -2934,6 +2936,8 @@ export interface FilterSpec<TMsg> {
   readonly name: string;
   readonly label: TextSource;
   readonly field: FormFieldKind<TMsg>;
+  /** Phase 3364 (D108) — optional reactive disabled binding. Absent at `undefined`. */
+  readonly disabled?: Binding<boolean>;
 }
 
 export interface FileUploadSpec<TMsg> extends IdlSpec<'FileUpload', TMsg> {

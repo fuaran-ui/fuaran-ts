@@ -2248,6 +2248,8 @@ const renderForm = (
 const renderFormField = (ctx: ServerContext, field: FormField<unknown>): string => {
   const labelText = renderText(ctx.sources, field.label);
   const labelWithRequired = field.required ? `${labelText} *` : labelText;
+  const isDisabled =
+    field.disabled !== undefined ? tryResolve(ctx.sources, field.disabled) === true : false;
   const label = textEl(
     'label',
     [
@@ -2261,7 +2263,11 @@ const renderFormField = (ctx: ServerContext, field: FormField<unknown>): string 
     field.help !== undefined
       ? textEl('div', [['class', 'fuaran-form-help']], renderText(ctx.sources, field.help))
       : '';
-  return el('div', [['class', 'fuaran-form-field']], label + control + help);
+  return el(
+    'div',
+    [['class', isDisabled ? 'fuaran-form-field fuaran-field-disabled' : 'fuaran-form-field']],
+    label + control + help,
+  );
 };
 
 // Phase 864 — the static/SSR obligation from WIRE_FORMAT's rule table: project
@@ -2298,6 +2304,10 @@ const renderFormControl = (
   filterName?: string,
 ): string => {
   const k = field.kind;
+  const isDisabled =
+    field.disabled !== undefined ? tryResolve(ctx.sources, field.disabled) === true : false;
+  const disabledAttr: Attr[] = isDisabled ? [['disabled', true]] : [];
+  const ariaDisabledAttr: Attr[] = isDisabled ? [['aria-disabled', 'true']] : [];
   const identAttrs: Attr[] =
     filterName !== undefined
       ? [['data-filter-name', filterName]]
@@ -2324,6 +2334,7 @@ const renderFormControl = (
           : []),
         ...ruleAttrs(field.rule, true),
         ['value', current],
+        ...disabledAttr,
       ]);
     }
     case 'Number': {
@@ -2335,6 +2346,7 @@ const renderFormControl = (
         ['required', field.required],
         ...ruleAttrs(field.rule, true),
         ['value', String(current)],
+        ...disabledAttr,
       ]);
     }
     case 'RangedNumber': {
@@ -2350,6 +2362,7 @@ const renderFormControl = (
       if (k.constraints.min !== undefined) attrs.push(['min', k.constraints.min]);
       if (k.constraints.max !== undefined) attrs.push(['max', k.constraints.max]);
       if (k.constraints.step !== undefined) attrs.push(['step', k.constraints.step]);
+      attrs.push(...disabledAttr);
       return voidEl('input', attrs);
     }
     case 'Slider': {
@@ -2380,6 +2393,7 @@ const renderFormControl = (
         attrs.push(...ruleAttrs(field.rule, true));
       }
       attrs.push(['value', String(clamped)]);
+      attrs.push(...disabledAttr);
       return voidEl('input', attrs);
     }
     case 'Range': {
@@ -2406,6 +2420,7 @@ const renderFormControl = (
           ['value', String(minV)],
           ...boundAttrs,
           ...ruleAttrs(field.rule, true),
+          ...disabledAttr,
         ]) +
           textEl('span', [['class', 'fuaran-field-range-sep']], '–') +
           voidEl('input', [
@@ -2413,6 +2428,7 @@ const renderFormControl = (
             ['class', 'fuaran-form-input fuaran-field-range-max'],
             ['value', String(maxV)],
             ...boundAttrs,
+            ...disabledAttr,
           ]),
       );
     }
@@ -2424,6 +2440,7 @@ const renderFormControl = (
         ...identAttrs,
         ['checked', current === true],
         ...ruleAttrs(field.rule, true),
+        ...disabledAttr,
       ]);
     }
     // Phase 766 — the switch affordance. role/aria-checked must be in the
@@ -2438,6 +2455,7 @@ const renderFormControl = (
         ['aria-checked', current === true ? 'true' : 'false'],
         ...identAttrs,
         ['checked', current === true],
+        ...disabledAttr,
       ]);
     }
     case 'Choice': {
@@ -2468,7 +2486,12 @@ const renderFormControl = (
           .join('');
       return el(
         'select',
-        [['class', 'fuaran-form-select'], ...identAttrs, ['required', field.required]],
+        [
+          ['class', 'fuaran-form-select'],
+          ...identAttrs,
+          ['required', field.required],
+          ...disabledAttr,
+        ],
         optionsHtml,
       );
     }
@@ -2485,6 +2508,7 @@ const renderFormControl = (
           // `pattern` either — so the length pair only. FUARAN100 warns an
           // author who declares the others on this control.
           ...ruleAttrs(field.rule, false),
+          ...disabledAttr,
         ],
         current,
       );
@@ -2498,6 +2522,7 @@ const renderFormControl = (
         k.orientation,
         filterName !== undefined ? 'data-filter-name' : 'data-fuaran-field',
         filterName !== undefined ? 'data-filter-value' : undefined,
+        isDisabled,
       );
     // Phase 1113 — THE SSR FLOOR FOR A COMBOBOX, and it is not an approximation
     // of the client widget: a native `<input list>` bound to a `<datalist>` IS a
@@ -2530,10 +2555,11 @@ const renderFormControl = (
         ['data-fuaran-combobox-constrained', k.allowFreeText ? 'false' : 'true'],
         ['required', field.required],
         ['value', current],
+        ...disabledAttr,
       ]);
       return el(
         'span',
-        [['class', 'fuaran-combobox']],
+        [['class', 'fuaran-combobox'], ...ariaDisabledAttr],
         input + el('datalist', [['id', listId]], optionsHtml),
       );
     }
@@ -2576,6 +2602,7 @@ const renderFormControl = (
         ['data-fuaran-tokens-constrained', k.allowFreeText ? 'false' : 'true'],
         ['required', field.required],
         ['value', current],
+        ...disabledAttr,
       ]);
       const list =
         opts === undefined
@@ -2589,7 +2616,7 @@ const renderFormControl = (
                 )
                 .join(''),
             );
-      return el('span', [['class', 'fuaran-tokens']], input + list);
+      return el('span', [['class', 'fuaran-tokens'], ...ariaDisabledAttr], input + list);
     }
     // Phase 1130 — THE SSR FLOOR FOR A RATING, and it is deliberately not one
     // markup but two, chosen by what the document can honour.
@@ -2667,6 +2694,7 @@ const renderFormControl = (
             ['data-fuaran-curve-knot', String(kk)],
             ['data-fuaran-curve-axis', axis],
             ['value', curveFigure(v)],
+            ...disabledAttr,
           ]),
         );
       };
@@ -2690,7 +2718,7 @@ const renderFormControl = (
       );
       return el(
         'span',
-        [['class', 'fuaran-curve'], ...identAttrs],
+        [['class', 'fuaran-curve'], ...identAttrs, ...ariaDisabledAttr],
         el('span', [['class', 'fuaran-curve-drawing']], svg) + table,
       );
     }
@@ -2715,6 +2743,7 @@ const renderFormControl = (
             ['role', 'img'],
             ['aria-label', ratingValueText(k.max, shown)],
             ...identAttrs,
+            ...ariaDisabledAttr,
           ],
           starRow,
         );
@@ -2729,6 +2758,7 @@ const renderFormControl = (
           ['name', ratingName],
           ['value', String(target)],
           ['checked', Math.abs(target - shown) < 1e-9],
+          ...disabledAttr,
         ]);
         const caption = textEl(
           'span',
@@ -2743,6 +2773,7 @@ const renderFormControl = (
           ['class', 'fuaran-form-field-control fuaran-rating fuaran-rating-choices'],
           ...identAttrs,
           ['data-fuaran-rating-value', ratingValueText(k.max, shown)],
+          ...ariaDisabledAttr,
         ],
         starRow + choices,
       );
@@ -2764,6 +2795,7 @@ const renderFormControl = (
         ['required', field.required],
         ...ruleAttrs(field.rule, true),
         ['value', current],
+        ...disabledAttr,
       ]);
     }
     case 'DateTime': {
@@ -2781,6 +2813,7 @@ const renderFormControl = (
       if (k.constraints.max !== undefined) attrs.push(['max', k.constraints.max]);
       if (k.constraints.step !== undefined) attrs.push(['step', k.constraints.step]);
       attrs.push(...ruleAttrs(field.rule, true));
+      attrs.push(...disabledAttr);
       return voidEl('input', attrs);
     }
     case 'DateTimeRange': {
@@ -2809,6 +2842,7 @@ const renderFormControl = (
           ['required', field.required],
           ['value', fromV],
           ...boundAttrs,
+          ...disabledAttr,
         ]) +
           textEl('span', [['class', 'fuaran-field-range-sep']], '–') +
           voidEl('input', [
@@ -2817,6 +2851,7 @@ const renderFormControl = (
             ['required', field.required],
             ['value', toV],
             ...boundAttrs,
+            ...disabledAttr,
           ]),
       );
     }
@@ -2831,10 +2866,13 @@ const renderSegmentedChoiceCore = (
   orientation: Orientation,
   containerAttr: string,
   optionAttr?: string,
+  isDisabled = false,
 ): string => {
   const opts = listOf(ctx, options);
   const current = tryResolve(ctx.sources, value);
   const optionId = (index: number): string => `${idNamespace}-opt-${index}`;
+  const disabledAttr: Attr[] = isDisabled ? [['disabled', true]] : [];
+  const ariaDisabledAttr: Attr[] = isDisabled ? [['aria-disabled', 'true']] : [];
 
   if (orientation === 'Horizontal') {
     const activeIndex = current !== undefined ? opts.findIndex((o) => o.value === current) : -1;
@@ -2851,6 +2889,7 @@ const renderSegmentedChoiceCore = (
           ['tabindex', tabIndex],
         ];
         if (optionAttr !== undefined) attrs.push([optionAttr, o.value]);
+        attrs.push(...disabledAttr);
         return textEl('button', attrs, renderText(ctx.sources, o.label));
       })
       .join('');
@@ -2862,6 +2901,7 @@ const renderSegmentedChoiceCore = (
         ['role', 'radiogroup'],
         ['aria-orientation', 'horizontal'],
         [containerAttr, idNamespace],
+        ...ariaDisabledAttr,
       ],
       buttons,
     );
@@ -2877,6 +2917,7 @@ const renderSegmentedChoiceCore = (
         ['name', idNamespace],
         ['value', o.value],
         ['checked', current === o.value],
+        ...disabledAttr,
       ]);
       const label = textEl('label', [['for', inputId]], renderText(ctx.sources, o.label));
       return el('div', [['class', 'fuaran-segmented-row']], radio + label);
@@ -2888,6 +2929,7 @@ const renderSegmentedChoiceCore = (
       ['class', 'fuaran-segmented-vertical'],
       ['aria-orientation', 'vertical'],
       [containerAttr, idNamespace],
+      ...ariaDisabledAttr,
     ],
     legend + rows,
   );
@@ -2902,15 +2944,18 @@ const renderFilter = (ctx: ServerContext, spec: FilterSpec<unknown>): string => 
   // projection is static, so no write path is involved), tagged with R7's
   // `data-filter-name` (and `data-filter-value` on segmented options).
   const labelText = renderText(ctx.sources, spec.label);
+  const isDisabled =
+    spec.disabled !== undefined ? tryResolve(ctx.sources, spec.disabled) === true : false;
   const field: FormField<unknown> = {
     id: `filter-${spec.name}`,
     label: spec.label,
     kind: spec.field,
     required: false,
+    ...(spec.disabled !== undefined ? { disabled: spec.disabled } : {}),
   };
   return el(
     'label',
-    [['class', 'fuaran-filter']],
+    [['class', isDisabled ? 'fuaran-filter fuaran-filter-disabled' : 'fuaran-filter']],
     textEl('span', [['class', 'fuaran-filter-label']], labelText) +
       renderFormControl(ctx, field, spec.name),
   );

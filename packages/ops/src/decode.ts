@@ -8303,6 +8303,8 @@ const decodeFormField = (w: Walk, path: string, j: JsonAst): R<FormField<unknown
   const rule = optField(w, path, f, 'rule', decodeFieldRule);
   // Phase 2517 — a form field is a SET: its patterns name the slot (§31.2).
   const affordance = optField(w, path, f, 'affordance', decodeAffordanceSet);
+  // Phase 3364 (D108) — optional reactive disabled binding on individual form fields.
+  const disabled = optField(w, path, f, 'disabled', decodeBindingBool);
   if (
     !kind.ok ||
     !id.ok ||
@@ -8311,9 +8313,10 @@ const decodeFormField = (w: Walk, path: string, j: JsonAst): R<FormField<unknown
     !help.ok ||
     !nm.ok ||
     !rule.ok ||
-    !affordance.ok
+    !affordance.ok ||
+    !disabled.ok
   )
-    return failed(kind, id, label, required, help, nm, rule, affordance);
+    return failed(kind, id, label, required, help, nm, rule, affordance, disabled);
   return ok({
     id: id.value,
     kind: kind.value,
@@ -8322,6 +8325,7 @@ const decodeFormField = (w: Walk, path: string, j: JsonAst): R<FormField<unknown
     ...(help.value !== undefined ? { help: help.value } : {}),
     ...(rule.value !== undefined ? { rule: rule.value } : {}),
     ...(affordance.value !== undefined ? { affordance: affordance.value } : {}),
+    ...(disabled.value !== undefined ? { disabled: disabled.value } : {}),
   });
 };
 
@@ -8347,8 +8351,15 @@ const decodeFilterSpec = (w: Walk, path: string, j: JsonAst): R<FilterSpec<unkno
     name,
     (n) => (w2, p, v) => decodeFormFieldKind(w2, { kind: 'filter', name: n }, p, v),
   );
-  if (!name.ok || !label.ok || !kind.ok) return failed(name, label, kind);
-  return ok({ name: name.value, label: label.value, field: kind.value });
+  // Phase 3364 (D108) — optional reactive disabled binding on individual filter chips.
+  const disabled = optField(w, path, f, 'disabled', decodeBindingBool);
+  if (!name.ok || !label.ok || !kind.ok || !disabled.ok) return failed(name, label, kind, disabled);
+  return ok({
+    name: name.value,
+    label: label.value,
+    field: kind.value,
+    ...(disabled.value !== undefined ? { disabled: disabled.value } : {}),
+  });
 };
 
 // ─── Phase 2517 — the `affordance` member (WIRE_FORMAT §31.1, §31.2) ─────────
