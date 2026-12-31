@@ -787,6 +787,26 @@ body {
   gap: var(--fuaran-space-xs, 4px);
 }
 
+.fuaran-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fuaran-space-xs, 6px);
+  cursor: pointer;
+}
+
+.fuaran-toggle-switch,
+.fuaran-toggle-checkbox {
+  user-select: none;
+}
+
+.fuaran-toggle-input {
+  margin: 0;
+}
+
+.fuaran-toggle-label {
+  display: inline;
+}
+
 .fuaran-combobox {
   position: relative;
   display: inline-flex;

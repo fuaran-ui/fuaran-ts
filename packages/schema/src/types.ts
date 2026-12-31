@@ -97,6 +97,7 @@ export type JsonValue =
 // string-literal unions discriminated structurally by value.
 
 export type Orientation = EnumCase<'Orientation'>;
+export type ToggleAppearance = EnumCase<'ToggleAppearance'>;
 
 /** `DisplayKind.Image` presentation variant (Phase 287). Bare-string enum. */
 export type ImageVariant = EnumCase<'ImageVariant'>;
@@ -1776,7 +1777,7 @@ export type DisplayKind<TMsg = unknown> =
   | { readonly kind: 'Metric'; readonly spec: MetricSpec }
   | { readonly kind: 'Badge'; readonly spec: BadgeSpec }
   | { readonly kind: 'Sparkline'; readonly spec: SparklineSpec }
-  | { readonly kind: 'Callout'; readonly spec: CalloutSpec }
+  | { readonly kind: 'Callout'; readonly spec: CalloutSpec<TMsg> }
   | { readonly kind: 'Progress'; readonly spec: ProgressSpec }
   | { readonly kind: 'Skeleton'; readonly spec: SkeletonSpec }
   | { readonly kind: 'Icon'; readonly spec: IconSpec }
@@ -2435,7 +2436,7 @@ export type IconSize = EnumCase<'IconSize'>;
  */
 export interface IconSpec extends IdlSpec<'Icon'> {}
 
-export interface CalloutSpec extends IdlSpec<'Callout'> {}
+export interface CalloutSpec<TMsg = unknown> extends IdlSpec<'Callout', TMsg> {}
 
 export interface ProgressSpec extends IdlSpec<'Progress'> {}
 
@@ -2456,8 +2457,13 @@ export type InputKind<TMsg> =
   | { readonly kind: 'Form'; readonly spec: FormSpec<TMsg> }
   | { readonly kind: 'Filters'; readonly specs: readonly FilterSpec<TMsg>[] }
   | { readonly kind: 'Button'; readonly spec: ButtonSpec<TMsg> }
+  | { readonly kind: 'Toggle'; readonly spec: ToggleSpec<TMsg> }
   | { readonly kind: 'FileUpload'; readonly spec: FileUploadSpec<TMsg> }
   | { readonly kind: 'Select'; readonly spec: SelectSpec<TMsg> };
+
+export interface ToggleSpec<TMsg = unknown> extends Omit<IdlSpec<'Toggle', TMsg>, 'onChange'> {
+  readonly onChange?: (value: boolean) => Action<TMsg>;
+}
 
 export interface ButtonSpec<TMsg> extends IdlSpec<'Button', TMsg> {
   readonly tooltip?: TextSource;

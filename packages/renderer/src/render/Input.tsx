@@ -25,6 +25,7 @@ import type {
   Action,
   Binding,
   ButtonSpec,
+  ToggleSpec,
   FileSelection,
   FileUploadSpec,
   FilterSpec,
@@ -104,6 +105,8 @@ export const renderInput = <TMsg,>(
   switch (input.kind) {
     case 'Button':
       return renderButton(ctx, style, input.spec, semanticAttrs);
+    case 'Toggle':
+      return renderToggle(ctx, input.spec);
     case 'Select':
       return renderSelect(ctx, input.spec);
     case 'Form':
@@ -113,6 +116,35 @@ export const renderInput = <TMsg,>(
     case 'FileUpload':
       return renderFileUpload(ctx, input.spec);
   }
+};
+
+const renderToggle = <TMsg,>(ctx: RenderContext<TMsg>, spec: ToggleSpec<TMsg>): ReactElement => {
+  const current = tryResolve(ctx.sources, spec.value) === true;
+  const isDisabled =
+    spec.disabled !== undefined ? tryResolve(ctx.sources, spec.disabled) === true : false;
+  const isSwitch = (spec.appearance ?? 'Switch') === 'Switch';
+  const appearanceClass = isSwitch ? 'fuaran-toggle-switch' : 'fuaran-toggle-checkbox';
+  return (
+    <label className={`fuaran-toggle ${appearanceClass}`}>
+      <input
+        className="fuaran-toggle-input"
+        type="checkbox"
+        {...(isSwitch ? { role: 'switch', 'aria-checked': current ? 'true' : 'false' } : {})}
+        checked={current}
+        disabled={isDisabled}
+        onChange={(e) => {
+          if (isDisabled) return;
+          const next = e.currentTarget.checked;
+          if (spec.onChange !== undefined) {
+            runAction(ctx, spec.onChange(next));
+          } else {
+            writeBackTo(ctx, spec.value, next);
+          }
+        }}
+      />
+      <span className="fuaran-toggle-label">{renderText(ctx.sources, spec.label)}</span>
+    </label>
+  );
 };
 
 // ─── Button ──────────────────────────────────────────────────────────────────

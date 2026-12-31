@@ -2082,6 +2082,8 @@ const renderInput = (
   switch (input.kind) {
     case 'Button':
       return renderButton(ctx, style, input.spec, semanticAttrs);
+    case 'Toggle':
+      return renderToggle(ctx, input.spec);
     case 'Select':
       return renderSelect(ctx, input.spec);
     case 'Form':
@@ -2091,6 +2093,32 @@ const renderInput = (
     case 'FileUpload':
       return renderFileUpload(ctx, input.spec);
   }
+};
+
+const renderToggle = (
+  ctx: ServerContext,
+  spec: Extract<InputKind<unknown>, { kind: 'Toggle' }>['spec'],
+): string => {
+  const current = tryResolve(ctx.sources, spec.value) === true;
+  const isDisabled =
+    spec.disabled !== undefined ? tryResolve(ctx.sources, spec.disabled) === true : false;
+  const isSwitch = (spec.appearance ?? 'Switch') === 'Switch';
+  const appearanceClass = isSwitch ? 'fuaran-toggle-switch' : 'fuaran-toggle-checkbox';
+  const attrs: Attr[] = [
+    ['class', 'fuaran-toggle-input'],
+    ['type', 'checkbox'],
+  ];
+  if (isSwitch) {
+    attrs.push(['role', 'switch'], ['aria-checked', current ? 'true' : 'false']);
+  }
+  if (current) attrs.push(['checked', true]);
+  if (isDisabled) attrs.push(['disabled', true]);
+  const label = renderText(ctx.sources, spec.label);
+  return el(
+    'label',
+    [['class', `fuaran-toggle ${appearanceClass}`]],
+    voidEl('input', attrs) + textEl('span', [['class', 'fuaran-toggle-label']], label),
+  );
 };
 
 const renderButton = (

@@ -415,6 +415,8 @@ export const extractTextSlots = (kind: NodeKind<unknown>): TextSlotInfo[] => {
         return [textSlot('SubmitLabel', i.spec.submitLabel)];
       case 'Button':
         return [textSlot('Label', i.spec.label)];
+      case 'Toggle':
+        return [textSlot('Label', i.spec.label)];
       case 'FileUpload':
         return [textSlot('Label', i.spec.label)];
       case 'Select':

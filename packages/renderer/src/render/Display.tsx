@@ -158,7 +158,7 @@ export const renderDisplay = <TMsg,>(
   ctx: RenderContext<TMsg>,
   parentNodeId: string,
   state: StateBehaviour<TMsg>,
-  display: DisplayKind,
+  display: DisplayKind<TMsg>,
   // Phase 951 — the node's a11y projection, for the kinds whose body IS the
   // node's semantic element (here: Link and Image). `{}` everywhere else.
   semanticAttrs: Record<string, string> = {},
@@ -1017,7 +1017,7 @@ const renderMetric = <TMsg,>(
 const renderCallout = <TMsg,>(
   ctx: RenderContext<TMsg>,
   style: SemanticStyle,
-  spec: CalloutSpec,
+  spec: CalloutSpec<TMsg>,
 ): ReactElement => (
   <div className={`fuaran-callout fuaran-callout-${toneVar(style.tone)}`}>
     {spec.icon !== undefined ? iconHook('fuaran-callout-icon', spec.icon) : null}
@@ -1026,7 +1026,13 @@ const renderCallout = <TMsg,>(
     )}
     <div className="fuaran-callout-body">{renderText(ctx.sources, spec.body)}</div>
     {spec.dismissable ? (
-      <button className="fuaran-callout-dismiss" aria-label="Dismiss">
+      <button
+        className="fuaran-callout-dismiss"
+        aria-label="Dismiss"
+        {...(spec.onDismiss !== undefined
+          ? { onClick: () => runAction(ctx, spec.onDismiss!) }
+          : {})}
+      >
         ×
       </button>
     ) : null}

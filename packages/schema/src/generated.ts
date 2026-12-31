@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = '090a083188fdd0b26414f13d30e1bf9d4df67b327029becd357929616425e751';
+export const IDL_SHA256 = 'd6970a51b1427a48bcbba73e84775fd3eda4fa0ffb572999aec5252a4fc7fcdd';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -282,6 +282,10 @@ const T_record_TabHeader = { $type: 'record', name: 'TabHeader' } as const satis
 const T_list_record_TabHeader = {
   $type: 'list',
   of: T_record_TabHeader,
+} as const satisfies IdlType;
+const T_enum_ToggleAppearance = {
+  $type: 'enum',
+  name: 'ToggleAppearance',
 } as const satisfies IdlType;
 const T_record_TreeItem = { $type: 'record', name: 'TreeItem' } as const satisfies IdlType;
 const T_list_record_TreeItem = { $type: 'list', of: T_record_TreeItem } as const satisfies IdlType;
@@ -576,6 +580,7 @@ export const ENUM_CASES = {
   TextFormat: ['email', 'url', 'tel', 'password'],
   TimeGrain: ['Second', 'Minute', 'Hour', 'Day'],
   TimeStyle: ['Short', 'Medium', 'Long', 'Full'],
+  ToggleAppearance: ['Switch', 'Checkbox'],
   ToneVariant: ['Default', 'Subdued', 'Brand', 'Success', 'Warning', 'Critical', 'Info'],
   TrackKind: ['Subtitles', 'Captions', 'Descriptions', 'Chapters'],
   TrendPolarity: ['HigherIsBetter', 'LowerIsBetter'],
@@ -632,6 +637,7 @@ export const NODE_KINDS = [
   'Tabs',
   'Text',
   'Toast',
+  'Toggle',
   'Tree',
 ] as const;
 export type NodeKindName = (typeof NODE_KINDS)[number];
@@ -682,6 +688,7 @@ export const KIND_CATEGORY = {
   Tabs: 'Layout',
   Text: 'Display',
   Toast: 'Display',
+  Toggle: 'Input',
   Tree: 'Display',
 } as const satisfies Record<NodeKindName, KindCategory>;
 /** The kinds of each category, in IDL order. */
@@ -721,7 +728,7 @@ export const KINDS_BY_CATEGORY = {
     'SummaryList',
     'Tabs',
   ],
-  Input: ['Button', 'FileUpload', 'Filters', 'Form', 'Select'],
+  Input: ['Button', 'FileUpload', 'Filters', 'Form', 'Select', 'Toggle'],
   Visualisation: ['Chart', 'DataGrid', 'Map'],
   Meta: ['Custom', 'ErrorBoundary', 'FragmentDecl', 'FragmentRef', 'Mount', 'Switch'],
 } as const satisfies Record<KindCategory, readonly NodeKindName[]>;
@@ -777,6 +784,7 @@ export const KIND_FIELDS = {
     },
     { name: 'heading', opt: 'optional', type: T_union_TextSource },
     { name: 'icon', opt: 'optional', type: T_str },
+    { name: 'onDismiss', opt: 'optional', type: T_union_Action },
   ],
   Chart: [
     { name: 'kind', opt: 'required', type: T_enum_ChartKind },
@@ -1264,6 +1272,19 @@ export const KIND_FIELDS = {
     { name: 'dismissable', opt: 'omitDefault', type: T_bool, dflt: { $type: 'bool', value: true } },
     { name: 'message', opt: 'required', type: T_union_TextSource },
     { name: 'open', opt: 'required', type: T_union_Binding_bool },
+  ],
+  Toggle: [
+    { name: 'label', opt: 'required', type: T_union_TextSource },
+    { name: 'value', opt: 'required', type: T_union_Binding_bool },
+    { name: 'onChange', opt: 'optional', type: T_fn },
+    { name: 'disabled', opt: 'optional', type: T_union_Binding_bool },
+    {
+      name: 'appearance',
+      opt: 'omitDefault',
+      type: T_enum_ToggleAppearance,
+      dflt: { $type: 'enum', case: 'Switch' },
+    },
+    { name: 'affordance', opt: 'optional', type: T_record_Affordance },
   ],
   Tree: [
     { name: 'expandedStateKey', opt: 'optional', type: T_str },
@@ -2364,6 +2385,7 @@ export const CHILD_SLOTS = {
   Tabs: ['children'],
   Text: [],
   Toast: [],
+  Toggle: [],
   Tree: [],
 } as const satisfies Record<NodeKindName, readonly string[]>;
 /** Each kind's binding slots — every `Binding<…>` member, with the slot name the introspection surface reports (the member name in PascalCase), in IDL order. */
@@ -2426,6 +2448,10 @@ export const BINDING_SLOTS = {
   ],
   Text: [],
   Toast: [{ field: 'open', slot: 'Open', optional: false }],
+  Toggle: [
+    { field: 'value', slot: 'Value', optional: false },
+    { field: 'disabled', slot: 'Disabled', optional: true },
+  ],
   Tree: [],
 } as const satisfies Record<
   NodeKindName,

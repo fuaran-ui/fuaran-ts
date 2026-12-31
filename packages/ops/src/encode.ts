@@ -2099,6 +2099,7 @@ const filterSpec = (s: FilterSpec<unknown>): string =>
   ]);
 
 const buttonSpec = specEncoder('Button');
+const toggleSpec = specEncoder('Toggle');
 
 const selectSpec = specEncoder<'Select', SelectSpec<unknown>>('Select', {
   // An unselected control is a `Static` binding carrying no value (Phase 677).
@@ -2122,6 +2123,8 @@ const inputKind = (i: InputKind<unknown>): string => {
       return caseObj('Filters', [['items', jArray(i.specs.map(filterSpec))]]);
     case 'Button':
       return hoistSpec('Button', buttonSpec(i.spec));
+    case 'Toggle':
+      return hoistSpec('Toggle', toggleSpec(i.spec));
     case 'FileUpload':
       return hoistSpec('FileUpload', fileUploadSpec(i.spec));
     case 'Select':

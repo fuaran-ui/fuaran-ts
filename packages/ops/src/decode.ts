@@ -160,6 +160,7 @@ import type {
   Result,
   SelectOption,
   SelectSpec,
+  ToggleSpec,
   SrcSetEntry,
   SemanticStyle,
   IconSize,
@@ -7527,6 +7528,11 @@ const decodeFileUploadSpec = specDecoder('FileUpload', {
   onSelect: { placeholder: closurePlaceholder },
 });
 
+const decodeToggleSpec = specDecoder<'Toggle', ToggleSpec<unknown>>('Toggle', {
+  onChange: { placeholder: onChangePlaceholder },
+  affordance: { dec: decodeAffordanceSet },
+});
+
 const INPUT_KINDS: FamilyArms<'Input', InputKind<unknown>> = {
   Form: (w, path, j) =>
     andThen(decodeFormSpec(w, path, j), (spec) => ok<InputKind<unknown>>({ kind: 'Form', spec })),
@@ -7537,6 +7543,10 @@ const INPUT_KINDS: FamilyArms<'Input', InputKind<unknown>> = {
   Button: (w, path, j) =>
     andThen(decodeButtonSpec(w, path, j), (spec) =>
       ok<InputKind<unknown>>({ kind: 'Button', spec }),
+    ),
+  Toggle: (w, path, j) =>
+    andThen(decodeToggleSpec(w, path, j), (spec) =>
+      ok<InputKind<unknown>>({ kind: 'Toggle', spec }),
     ),
   FileUpload: (w, path, j) =>
     andThen(decodeFileUploadSpec(w, path, j), (spec) =>
