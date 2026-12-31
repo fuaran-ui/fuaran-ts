@@ -175,6 +175,8 @@ import type {
   StyleWeight,
   SurfaceRole,
   DefaultSort,
+  RowAction,
+  StaticRows,
   TabHeader,
   Table,
   TableCitation,
@@ -6266,6 +6268,7 @@ const dialect = (() => {
         KeyBinding: recordDecoder('KeyBinding'),
         MetricComparison: decodeMetricComparison,
         MarkdownCitation: decodeMarkdownCitation,
+        RowAction: recordDecoder('RowAction'),
         SrcSetEntry: decodeSrcSetEntry,
         StaticRows: decodeStaticRows,
         TabHeader: decodeTabHeader,
@@ -8878,13 +8881,6 @@ const decodeColumnErased = (w: Walk, path: string, j: JsonAst): R<ColumnErased<u
 
 // Phase 393 — decode the `{ headers, rows }` static-rows object of a read-only grid
 // (also the shape the legacy `Table` decode-upgrade reads). Cells are `TextSource`.
-type StaticRows = {
-  readonly citations: readonly TableCitation[];
-  readonly headers: readonly TextSource[];
-  readonly rows: readonly (readonly TextSource[])[];
-  readonly sortable?: boolean;
-  readonly defaultSort?: DefaultSort;
-};
 
 // Phase 801 — `"asc"` / `"desc"`, closed. Anything else is UNKNOWN_DU_CASE naming both
 // legal values, never a silent fallback to ascending: an unrecognised direction is an
@@ -8968,7 +8964,29 @@ const decodeTableCitations = (
     );
   });
 
-const decodeStaticRows = (w: Walk, path: string, j: JsonAst): R<StaticRows> => {
+const decodeRowAction = (w: Walk, path: string, j: JsonAst): R<RowAction<unknown>> => {
+  const fo = requireObject(w, path, j);
+  if (!fo.ok) return fo;
+  const f = fo.value;
+  const label = reqField(w, path, f, 'label', 'TextSource', decodeTextSource);
+  const action = reqField(w, path, f, 'action', 'Action', decodeAction);
+  if (!label.ok || !action.ok) return failed(label, action);
+  return ok({ action: action.value, label: label.value });
+};
+
+const decodeRowActions = (
+  w: Walk,
+  path: string,
+  j: JsonAst,
+  rows: readonly (readonly TextSource[])[],
+): R<readonly RowAction<unknown>[]> =>
+  andThen(requireArray(w, path, j), (els) => {
+    if (els.length !== rows.length)
+      return wrongType(path, 'one rowAction entry per row in staticRows.rows');
+    return traverseIndexed(els, (i, el) => decodeRowAction(w, `${path}[${i}]`, el));
+  });
+
+const decodeStaticRows = (w: Walk, path: string, j: JsonAst): R<StaticRows<unknown>> => {
   const fo = requireObject(w, path, j);
   if (!fo.ok) return fo;
   const f = fo.value;
@@ -9000,11 +9018,18 @@ const decodeStaticRows = (w: Walk, path: string, j: JsonAst): R<StaticRows> => {
     citationsJ === undefined || !rows.ok
       ? ok([])
       : decodeTableCitations(w, `${path}.citations`, citationsJ, rows.value);
-  if (!headers.ok || !rows.ok || !citations.ok || !sortable.ok || !defaultSort.ok)
-    return failed(rows, citations, headers, sortable, defaultSort);
+  // Phase 2549 (D105) — read against the rows, so a bad row list is reported first.
+  const rowActionJ = tryField(f, 'rowAction');
+  const rowAction: R<readonly RowAction<unknown>[] | undefined> =
+    rowActionJ === undefined || !rows.ok
+      ? ok(undefined)
+      : decodeRowActions(w, `${path}.rowAction`, rowActionJ, rows.value);
+  if (!headers.ok || !rows.ok || !citations.ok || !rowAction.ok || !sortable.ok || !defaultSort.ok)
+    return failed(rows, citations, rowAction, headers, sortable, defaultSort);
   return ok({
     citations: citations.value,
     headers: headers.value,
+    ...(rowAction.value !== undefined ? { rowAction: rowAction.value } : {}),
     rows: rows.value,
     ...(sortable.value !== undefined ? { sortable: sortable.value } : {}),
     ...(defaultSort.value !== undefined ? { defaultSort: defaultSort.value } : {}),

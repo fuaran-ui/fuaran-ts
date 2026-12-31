@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = 'd6970a51b1427a48bcbba73e84775fd3eda4fa0ffb572999aec5252a4fc7fcdd';
+export const IDL_SHA256 = '5718a64d2c92547b580f045697a5c8ef8cc8cc7d721535e144300c1c1b2c5961';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -380,6 +380,11 @@ const T_record_TableCitation = {
 const T_list_record_TableCitation = {
   $type: 'list',
   of: T_record_TableCitation,
+} as const satisfies IdlType;
+const T_record_RowAction = { $type: 'record', name: 'RowAction' } as const satisfies IdlType;
+const T_list_record_RowAction = {
+  $type: 'list',
+  of: T_record_RowAction,
 } as const satisfies IdlType;
 const T_list_list_union_TextSource = {
   $type: 'list',
@@ -1542,6 +1547,10 @@ export const RECORD_FIELDS = {
     { name: 'max', opt: 'required', type: T_float },
     { name: 'min', opt: 'required', type: T_float },
   ],
+  RowAction: [
+    { name: 'action', opt: 'required', type: T_union_Action },
+    { name: 'label', opt: 'required', type: T_union_TextSource },
+  ],
   SelectOption: [
     { name: 'label', opt: 'required', type: T_union_TextSource },
     { name: 'value', opt: 'required', type: T_str },
@@ -1618,6 +1627,7 @@ export const RECORD_FIELDS = {
     },
     { name: 'defaultSort', opt: 'optional', type: T_record_DefaultSort },
     { name: 'headers', opt: 'required', type: T_list_union_TextSource },
+    { name: 'rowAction', opt: 'optional', type: T_list_record_RowAction },
     { name: 'rows', opt: 'required', type: T_list_list_union_TextSource },
     { name: 'sortable', opt: 'optional', type: T_bool },
   ],

@@ -3575,15 +3575,17 @@ const renderTable = (
   // followed by its no-script export link; this is the grid's node id then.
   exportFrom: string | undefined = undefined,
 ): string => {
-  const headerCells = spec.headers
-    .map((h) => textEl('th', [['class', 'fuaran-table-header']], renderText(ctx.sources, h)))
-    .join('');
+  const headerCells =
+    spec.headers
+      .map((h) => textEl('th', [['class', 'fuaran-table-header']], renderText(ctx.sources, h)))
+      .join('') +
+    (spec.rowAction !== undefined ? textEl('th', [['class', 'fuaran-table-header']], '') : '');
   const head = el('thead', [], el('tr', [], headerCells));
   const citedAt = new Map((spec.citations ?? []).map((c) => [`${c.row}:${c.column}`, c]));
   const bodyRows = spec.rows
     .map((row, i) => {
       const texts = row.map((cell) => renderText(ctx.sources, cell));
-      const cells = texts
+      const dataCells = texts
         .map((text, j) => {
           // Phase 2592 — the reference on the cell, a label as its first child (§3.6.33).
           const citation = citedAt.get(`${i}:${j}`);
@@ -3602,6 +3604,25 @@ const renderTable = (
           );
         })
         .join('');
+      const ra = spec.rowAction?.[i];
+      const actionCell =
+        ra === undefined
+          ? ''
+          : (() => {
+              const btnAttrs: [string, string][] = [
+                ['class', 'fuaran-grid-cell-button'],
+                ['type', 'button'],
+              ];
+              if (ra.action.kind === 'CommitLocal') {
+                btnAttrs.push(['data-fuaran-commit', ra.action.nodeId]);
+              }
+              return el(
+                'td',
+                [['class', 'fuaran-table-cell']],
+                textEl('button', btnAttrs, renderText(ctx.sources, ra.label)),
+              );
+            })();
+      const cells = dataCells + actionCell;
       return selected !== undefined && texts[selected.keyAt] === selected.key
         ? el(
             'tr',

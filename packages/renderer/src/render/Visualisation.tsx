@@ -147,6 +147,9 @@ export const renderVis = <TMsg,>(
                 ? { defaultSort: vis.spec.staticRows.defaultSort }
                 : {}),
               citations: vis.spec.staticRows.citations,
+              ...(vis.spec.staticRows.rowAction !== undefined
+                ? { rowAction: vis.spec.staticRows.rowAction }
+                : {}),
             },
             // Phase 1473 — the grid's own two declarations, passed from the
             // enclosing `GridSpec` because they live there and not on
@@ -1502,6 +1505,9 @@ const renderTable = <TMsg,>(
               {renderText(ctx.sources, h)}
             </th>
           ))}
+          {spec.rowAction !== undefined ? (
+            <th key={spec.headers.length} className="fuaran-table-header" />
+          ) : null}
         </tr>
       </thead>
       <tbody>
@@ -1510,6 +1516,7 @@ const renderTable = <TMsg,>(
           const texts = row.map((cell) => renderText(ctx.sources, cell));
           const selected =
             keyAt !== undefined && selectedKey !== undefined && texts[keyAt] === selectedKey;
+          const rowAction = spec.rowAction?.[ri];
           return (
             <tr
               key={ri}
@@ -1541,6 +1548,23 @@ const renderTable = <TMsg,>(
                   </td>
                 );
               })}
+              {rowAction !== undefined ? (
+                <td key={texts.length} className="fuaran-table-cell">
+                  <button
+                    className="fuaran-grid-cell-button"
+                    type="button"
+                    {...(rowAction.action.kind === 'CommitLocal'
+                      ? { 'data-fuaran-commit': rowAction.action.nodeId }
+                      : {})}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      runAction(ctx, rowAction.action);
+                    }}
+                  >
+                    {renderText(ctx.sources, rowAction.label)}
+                  </button>
+                </td>
+              ) : null}
             </tr>
           );
         })}

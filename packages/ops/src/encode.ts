@@ -1331,6 +1331,7 @@ const encDialect = (() => {
         MetricComparison: metricComparison as Enc,
         MarkdownCitation: markdownCitation as Enc,
         RangePair: rangePair as Enc,
+        RowAction: rowAction as Enc,
         SelectOption: selectOption as Enc,
         SelectOptionGroup: selectOptionGroup as Enc,
         SrcSetEntry: srcSetEntry as Enc,
@@ -2653,8 +2654,9 @@ const selectOptionGroup = recordEncoder('SelectOptionGroup');
 const mountSpec = specEncoder('Mount', {
   inputs: { enc: nonEmptyMap(fragmentArg as Enc) },
 });
-/** A static read-only table's rows (Phase 393; sort intent Phase 801). */
+/** A static read-only table's rows (Phase 393; sort intent Phase 801; rowAction Phase 2549). */
 const tableCitation = recordEncoder('TableCitation');
+const rowAction = recordEncoder('RowAction');
 const staticRows = recordEncoder('StaticRows');
 
 const nodeKind = (k: NodeKind<unknown>): string => {

@@ -3191,11 +3191,17 @@ export interface GridSpec<TMsg> extends IdlSpec<'DataGrid', TMsg> {
   // both absent is the pre-801 wire byte-for-byte. `sortable` declares what the table
   // INVITES, not what a host guarantees; `defaultSort` is an initial presentation order,
   // distinct from the transform pipeline's data `sort`.
-  readonly staticRows?: StaticRows;
+  readonly staticRows?: StaticRows<TMsg>;
 }
 
-/** A static read-only table's rows (the `GridSpec.staticRows` mode, Phase 393; sort intent Phase 801). */
-export interface StaticRows extends IdlRecord<'StaticRows'> {}
+/** A per-row action button on a static table (Phase 2549, D105). */
+export interface RowAction<TMsg = unknown> {
+  readonly action: Action<TMsg>;
+  readonly label: TextSource;
+}
+
+/** A static read-only table's rows (the `GridSpec.staticRows` mode, Phase 393; sort intent Phase 801; rowAction Phase 2549). */
+export interface StaticRows<TMsg = unknown> extends IdlRecord<'StaticRows', TMsg> {}
 
 /**
  * A static table's declared initial order (Phase 801). `column` is a NON-NEGATIVE index
@@ -3446,6 +3452,8 @@ export interface TableSpec<TMsg> {
   readonly defaultSort?: DefaultSort;
   // Phase 2592 — the cells that cite their figures.
   readonly citations?: readonly TableCitation[];
+  // Phase 2549 (D105) — optional per-row action buttons (one entry per row).
+  readonly rowAction?: readonly RowAction<TMsg>[];
 }
 
 export interface MapSpec<TMsg> extends IdlSpec<'Map', TMsg> {
@@ -3517,12 +3525,13 @@ export interface RecordTypes<TMsg> {
   readonly TableCitation: TableCitation;
   /** Spelt as the `[low, high]` pair `FormFieldKind.Range` carries. */
   readonly RangePair: readonly [number, number];
+  readonly RowAction: RowAction<TMsg>;
   readonly SelectOption: SelectOption;
   readonly SelectOptionGroup: SelectOptionGroup;
   readonly SemanticStyle: SemanticStyle;
   readonly SrcSetEntry: SrcSetEntry;
   readonly StateBehaviour: StateBehaviour<TMsg>;
-  readonly StaticRows: StaticRows;
+  readonly StaticRows: StaticRows<TMsg>;
   /** The `PatchStyle` op's payload; this host models it beside the op, in `@fuaran-ui/ops`. */
   readonly StyleDelta: unknown;
   readonly SwitchCase: SwitchCase<TMsg>;

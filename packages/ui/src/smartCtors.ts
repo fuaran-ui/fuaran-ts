@@ -1901,6 +1901,14 @@ export interface TableOptions<TMsg> {
    */
   readonly citations?: readonly TableCitation[];
   /**
+   * Phase 2549 (D105) — optional per-row action buttons (one entry per row in `rows`),
+   * rendered as the table's trailing column. Omitted means no action column.
+   */
+  readonly rowAction?: readonly {
+    readonly label: TextInput;
+    readonly action: Action<TMsg>;
+  }[];
+  /**
    * Phase 2473 — how the cells render, read by POSITION: `columns[j]` describes every
    * row's cell `j`, and a static row reads as each column's `field` mapped to its cell's
    * text. A `TonedPill` column draws its cells as pills toned by the map, keeping each
@@ -3140,6 +3148,14 @@ export const fuaran = {
             staticRows: {
               citations: o.citations ?? [],
               headers: o.headers.map(text),
+              ...(o.rowAction !== undefined
+                ? {
+                    rowAction: o.rowAction.map((ra) => ({
+                      action: ra.action,
+                      label: text(ra.label),
+                    })),
+                  }
+                : {}),
               rows: o.rows.map((row) => row.map(text)),
             },
           },
