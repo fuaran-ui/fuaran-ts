@@ -64,6 +64,25 @@ import {
   type TransformCacheSource,
 } from './transformCache.js';
 
+const preparedLiveSources = new WeakMap<object, ReturnType<typeof liveValueToTable>>();
+
+/**
+ * Phase 3060 — prepare a live tabular source value once per distinct JS object
+ * identity (`WeakMap`), caching refusals alongside decoded `Table`s (mirroring
+ * `.NET` `PreparedSources`). Primitives and `null` cannot key a `WeakMap` and
+ * delegate straight to `liveValueToTable`.
+ */
+export const prepareLiveSource = (raw: unknown): ReturnType<typeof liveValueToTable> => {
+  if ((typeof raw === 'object' && raw !== null) || typeof raw === 'function') {
+    const cached = preparedLiveSources.get(raw);
+    if (cached !== undefined) return cached;
+    const converted = liveValueToTable(raw);
+    preparedLiveSources.set(raw, converted);
+    return converted;
+  }
+  return liveValueToTable(raw);
+};
+
 /**
  * Coerce a resolved scalar to a `Cell` for a `Transform` param env (Phase 424). Every numeric arm
  * yields `Float` (JS int/float are indistinguishable, keeping it cross-host-deterministic with the F#
@@ -529,7 +548,7 @@ const evalTransformFrame = (
       }
       inputTable = live.initial.table;
     } else if (r.kind === 'Resolved') {
-      const t = cache !== undefined ? cache.toLiveTable(r.value) : liveValueToTable(r.value);
+      const t = prepareLiveSource(r.value);
       if (!t.ok) return { ok: false, error: `Transform live source: ${t.error}` };
       inputTable = t.value;
     } else if (r.kind === 'Errored') {
@@ -1263,7 +1282,7 @@ export const resolveRowsWithFields = <T>(
     // schema — the column order its source states (§3.6.29) — rides beside them,
     // as a `Transform` result's does. Any other value resolves as before.
     if (resolution.kind === 'Resolved' && isColumnarData(resolution.value)) {
-      const table = liveValueToTable(resolution.value);
+      const table = prepareLiveSource(resolution.value);
       if (table.ok) {
         return {
           resolution: { kind: 'Resolved', value: tableToRows(table.value) as T },

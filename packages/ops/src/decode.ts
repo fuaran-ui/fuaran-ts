@@ -40,11 +40,15 @@ import {
   isFuaranCustomPropertyName,
   isSafeThemeScopeValue,
   projectSelectionField,
+  MAX_ARRAY_LENGTH,
+  MAX_DOCUMENT_BYTES,
   MAX_DRAWING_HANDLES,
   MAX_EXPR_NODES,
+  MAX_JSON_DEPTH,
   MAX_NODES,
   MAX_NODE_DEPTH,
   MAX_SKELETON_ROWS,
+  MAX_STRING_LENGTH,
   // WIRE_FORMAT §23 — the host-declared kind admission policy. The type and its
   // combinators live in `@fuaran-ui/schema` because `ops` and `ui` are peers
   // that both need them; see `kindPolicy.ts` for the placement argument.
@@ -4387,14 +4391,892 @@ const normaliseTransformSource = (j: JsonAst): JsonAst => {
   return unwrapped;
 };
 
+const LIVE_ALL_VALID = { kind: 'AllValid' } as const;
+
+class LiveNoJsonRepError extends Error {}
+
+interface LiveWalkState {
+  bytes: number;
+  unreadable: boolean;
+  readonly ancestors: object[];
+}
+
+const LIVE_HIGH_SURROGATE_FIRST = 0xd800;
+const LIVE_HIGH_SURROGATE_LAST = 0xdbff;
+const LIVE_LOW_SURROGATE_FIRST = 0xdc00;
+const LIVE_LOW_SURROGATE_LAST = 0xdfff;
+
+const unwrapLiveJsValue = (raw: unknown, key: string): unknown => {
+  let v = raw;
+  if ((typeof v === 'object' && v !== null) || typeof v === 'bigint') {
+    const toJSON = (v as { readonly toJSON?: unknown }).toJSON;
+    if (typeof toJSON === 'function') {
+      v = (toJSON as (k: string) => unknown).call(v, key);
+    }
+  }
+  if (typeof v === 'object' && v !== null) {
+    const proto = Object.getPrototypeOf(v);
+    if (proto !== Object.prototype && proto !== Array.prototype && proto !== null) {
+      if (v instanceof Number) {
+        v = Number(v);
+      } else if (v instanceof String) {
+        v = String(v);
+      } else if (v instanceof Boolean) {
+        v = v.valueOf();
+      }
+    }
+  }
+  return v;
+};
+
+const isOmittedJsonProp = (v: unknown): boolean =>
+  v === undefined || typeof v === 'function' || typeof v === 'symbol';
+
 /**
- * Phase 818 — materialise a LIVE Transform source's resolved store value as the
- * evaluation input table: row-major rows transpose through the same 815
- * normalisation the decode-time snapshot used, then decode through the
- * columnar codec (schema inference included). `ok: false` for any value that
- * cannot be read as data — callers surface that loudly, never silently
- * (the Phase-427 mismatch posture). Exported for the renderers' shared
- * `evalTransformFrame` live leg.
+ * Validate a JS string against WIRE_FORMAT §20.2 row 6 (paired UTF-16 surrogates)
+ * and §21.6 (`MAX_STRING_LENGTH` in Unicode code points), accumulating exact
+ * `JSON.stringify` UTF-8 byte count (`"..."` quotes + JSON escapes) into `state.bytes`.
+ */
+const checkLiveString = (s: string, state: LiveWalkState): void => {
+  const len = s.length;
+  let bytes = 2; // surrounding quotes
+  let codePoints = 0;
+  for (let i = 0; i < len; i += 1) {
+    const c = s.charCodeAt(i);
+    if (c >= 0x20 && c < 0x80) {
+      bytes += c === 0x22 || c === 0x5c ? 2 : 1;
+      codePoints += 1;
+    } else if (c < 0x20) {
+      bytes += c === 0x08 || c === 0x09 || c === 0x0a || c === 0x0c || c === 0x0d ? 2 : 6;
+      codePoints += 1;
+    } else if (c < 0x800) {
+      bytes += 2;
+      codePoints += 1;
+    } else if (c >= LIVE_HIGH_SURROGATE_FIRST && c <= LIVE_HIGH_SURROGATE_LAST) {
+      if (i + 1 >= len) {
+        state.unreadable = true;
+        bytes += 6;
+        codePoints += 1;
+      } else {
+        const next = s.charCodeAt(i + 1);
+        if (next >= LIVE_LOW_SURROGATE_FIRST && next <= LIVE_LOW_SURROGATE_LAST) {
+          i += 1;
+          bytes += 4;
+          codePoints += 1;
+        } else {
+          state.unreadable = true;
+          bytes += 6;
+          codePoints += 1;
+        }
+      }
+    } else if (c >= LIVE_LOW_SURROGATE_FIRST && c <= LIVE_LOW_SURROGATE_LAST) {
+      state.unreadable = true;
+      bytes += 6;
+      codePoints += 1;
+    } else {
+      bytes += 3;
+      codePoints += 1;
+    }
+  }
+  if (codePoints > MAX_STRING_LENGTH) {
+    state.unreadable = true;
+  }
+  state.bytes += bytes;
+};
+
+const addLiveNumberBytes = (n: number, state: LiveWalkState): void => {
+  if (!Number.isFinite(n)) {
+    state.bytes += 4; // "null"
+    return;
+  }
+  if (Number.isInteger(n)) {
+    if (n >= 0) {
+      if (n < 10) {
+        state.bytes += 1;
+        return;
+      }
+      if (n < 100) {
+        state.bytes += 2;
+        return;
+      }
+      if (n < 1000) {
+        state.bytes += 3;
+        return;
+      }
+      if (n < 10000) {
+        state.bytes += 4;
+        return;
+      }
+      if (n < 100000) {
+        state.bytes += 5;
+        return;
+      }
+    } else if (n > -10000) {
+      state.bytes += n > -10 ? 2 : n > -100 ? 3 : n > -1000 ? 4 : 5;
+      return;
+    }
+  }
+  state.bytes += String(n).length;
+};
+
+/**
+ * Validate an arbitrary nested JS value (already unwrapped at its slot) for
+ * `JSON.stringify` serialisability (`BigInt`, circularity, throwing getters/`toJSON`)
+ * and `parse()` limits (`MAX_JSON_DEPTH`, `MAX_ARRAY_LENGTH`, `MAX_STRING_LENGTH`,
+ * paired surrogates, `MAX_DOCUMENT_BYTES`) with zero AST allocation.
+ */
+const validateLiveValue = (val: unknown, depth: number, state: LiveWalkState): void => {
+  if (val === null || isOmittedJsonProp(val)) {
+    state.bytes += 4; // "null" (when reached as an array item or null literal)
+    return;
+  }
+  const t = typeof val;
+  if (t === 'boolean') {
+    state.bytes += (val as boolean) ? 4 : 5;
+    return;
+  }
+  if (t === 'number') {
+    addLiveNumberBytes(val as number, state);
+    return;
+  }
+  if (t === 'string') {
+    checkLiveString(val as string, state);
+    return;
+  }
+  if (t === 'bigint') {
+    throw new LiveNoJsonRepError();
+  }
+  if (t === 'object') {
+    const obj = val as object;
+    if (state.ancestors.includes(obj)) {
+      throw new LiveNoJsonRepError();
+    }
+    if (Array.isArray(obj)) {
+      const len = obj.length;
+      if (len === 0) {
+        if (depth >= MAX_JSON_DEPTH) state.unreadable = true;
+        state.bytes += 2;
+        return;
+      }
+      if (depth >= MAX_JSON_DEPTH || len > MAX_ARRAY_LENGTH) {
+        state.unreadable = true;
+      }
+      state.bytes += 2 + (len - 1);
+      state.ancestors.push(obj);
+      for (let i = 0; i < len; i += 1) {
+        const item = unwrapLiveJsValue(obj[i], String(i));
+        validateLiveValue(isOmittedJsonProp(item) ? null : item, depth + 1, state);
+      }
+      state.ancestors.pop();
+      return;
+    }
+    const keys = Object.keys(obj);
+    state.ancestors.push(obj);
+    let count = 0;
+    for (let i = 0; i < keys.length; i += 1) {
+      const k = keys[i]!;
+      const prop = unwrapLiveJsValue((obj as Record<string, unknown>)[k], k);
+      if (isOmittedJsonProp(prop)) continue;
+      if (count === 0 && depth >= MAX_JSON_DEPTH) {
+        state.unreadable = true;
+      }
+      count += 1;
+      if (count > MAX_ARRAY_LENGTH) {
+        state.unreadable = true;
+      }
+      checkLiveString(k, state);
+      state.bytes += 1; // ':'
+      validateLiveValue(prop, depth + 1, state);
+    }
+    state.ancestors.pop();
+    if (count === 0) {
+      if (depth >= MAX_JSON_DEPTH) state.unreadable = true;
+      state.bytes += 2;
+    } else {
+      state.bytes += 2 + (count - 1);
+    }
+  }
+};
+
+/** Convert a JS value directly to `JsonAst` (without `JSON.stringify` or `parse`) while enforcing identical limits. */
+const jsValueToJsonAst = (val: unknown, depth: number, state: LiveWalkState): JsonAst => {
+  if (val === null || isOmittedJsonProp(val)) {
+    state.bytes += 4;
+    return { kind: 'JNull' };
+  }
+  const t = typeof val;
+  if (t === 'boolean') {
+    const b = val as boolean;
+    state.bytes += b ? 4 : 5;
+    return { kind: 'JBool', value: b };
+  }
+  if (t === 'number') {
+    const n = val as number;
+    addLiveNumberBytes(n, state);
+    if (!Number.isFinite(n)) return { kind: 'JNull' };
+    return { kind: 'JNumber', value: n === 0 ? 0 : n };
+  }
+  if (t === 'string') {
+    const s = val as string;
+    checkLiveString(s, state);
+    return { kind: 'JString', value: s };
+  }
+  if (t === 'bigint') {
+    throw new LiveNoJsonRepError();
+  }
+  const obj = val as object;
+  if (state.ancestors.includes(obj)) {
+    throw new LiveNoJsonRepError();
+  }
+  if (Array.isArray(obj)) {
+    const len = obj.length;
+    if (len === 0) {
+      if (depth >= MAX_JSON_DEPTH) state.unreadable = true;
+      state.bytes += 2;
+      return { kind: 'JArray', items: [] };
+    }
+    if (depth >= MAX_JSON_DEPTH || len > MAX_ARRAY_LENGTH) {
+      state.unreadable = true;
+    }
+    state.bytes += 2 + (len - 1);
+    state.ancestors.push(obj);
+    const items = new Array<JsonAst>(len);
+    for (let i = 0; i < len; i += 1) {
+      const item = unwrapLiveJsValue(obj[i], String(i));
+      items[i] = jsValueToJsonAst(isOmittedJsonProp(item) ? null : item, depth + 1, state);
+    }
+    state.ancestors.pop();
+    return { kind: 'JArray', items };
+  }
+  const keys = Object.keys(obj);
+  state.ancestors.push(obj);
+  const fields = new Map<string, JsonAst>();
+  let count = 0;
+  for (let i = 0; i < keys.length; i += 1) {
+    const k = keys[i]!;
+    const prop = unwrapLiveJsValue((obj as Record<string, unknown>)[k], k);
+    if (isOmittedJsonProp(prop)) continue;
+    if (count === 0 && depth >= MAX_JSON_DEPTH) {
+      state.unreadable = true;
+    }
+    count += 1;
+    if (count > MAX_ARRAY_LENGTH) {
+      state.unreadable = true;
+    }
+    checkLiveString(k, state);
+    state.bytes += 1;
+    fields.set(k, jsValueToJsonAst(prop, depth + 1, state));
+  }
+  state.ancestors.pop();
+  if (count === 0) {
+    if (depth >= MAX_JSON_DEPTH) state.unreadable = true;
+    state.bytes += 2;
+  } else {
+    state.bytes += 2 + (count - 1);
+  }
+  return { kind: 'JObject', fields };
+};
+
+// Column builder modes: 0 = int, 1 = float, 2 = bool, 3 = string, 4 = mixed/other
+interface LiveRowColBuilder {
+  readonly name: string;
+  mode: 0 | 1 | 2 | 3 | 4;
+  ints: Int32Array | undefined;
+  floats: Float64Array | undefined;
+  bools: Uint8Array | undefined;
+  strs: string[] | undefined;
+  readonly tags: string[];
+}
+
+const pushLiveTag = (tags: string[], tag: string): void => {
+  if (!tags.includes(tag)) tags.push(tag);
+};
+
+const classifyLiveCellTag = (v: unknown): 'int' | 'float' | 'bool' | 'string' | 'other' => {
+  if (typeof v === 'number') {
+    if (!Number.isFinite(v)) return 'other';
+    return isInt32Slot(v) ? 'int' : 'float';
+  }
+  if (typeof v === 'boolean') return 'bool';
+  if (typeof v === 'string') return 'string';
+  return 'other';
+};
+
+const createLiveRowColBuilder = (
+  name: string,
+  rowCount: number,
+  v0: unknown,
+): LiveRowColBuilder => {
+  const tag = classifyLiveCellTag(v0);
+  switch (tag) {
+    case 'int': {
+      const ints = new Int32Array(rowCount);
+      ints[0] = v0 as number;
+      return {
+        name,
+        mode: 0,
+        ints,
+        floats: undefined,
+        bools: undefined,
+        strs: undefined,
+        tags: ['int'],
+      };
+    }
+    case 'float': {
+      const floats = new Float64Array(rowCount);
+      const n = v0 as number;
+      floats[0] = n === 0 ? 0 : n;
+      return {
+        name,
+        mode: 1,
+        ints: undefined,
+        floats,
+        bools: undefined,
+        strs: undefined,
+        tags: ['float'],
+      };
+    }
+    case 'bool': {
+      const bools = new Uint8Array(rowCount);
+      bools[0] = (v0 as boolean) ? 1 : 0;
+      return {
+        name,
+        mode: 2,
+        ints: undefined,
+        floats: undefined,
+        bools,
+        strs: undefined,
+        tags: ['bool'],
+      };
+    }
+    case 'string': {
+      const strs = new Array<string>(rowCount);
+      strs[0] = v0 as string;
+      return {
+        name,
+        mode: 3,
+        ints: undefined,
+        floats: undefined,
+        bools: undefined,
+        strs,
+        tags: ['string'],
+      };
+    }
+    case 'other':
+      return {
+        name,
+        mode: 4,
+        ints: undefined,
+        floats: undefined,
+        bools: undefined,
+        strs: undefined,
+        tags: ['other'],
+      };
+  }
+};
+
+const writeLiveRowCell = (
+  b: LiveRowColBuilder,
+  rowIdx: number,
+  rowCount: number,
+  v: unknown,
+): void => {
+  switch (b.mode) {
+    case 0: {
+      if (typeof v === 'number' && Number.isFinite(v)) {
+        if (isInt32Slot(v)) {
+          b.ints![rowIdx] = v;
+          return;
+        }
+        // Widen Int32Array -> Float64Array in place
+        const floats = new Float64Array(rowCount);
+        floats.set(b.ints!.subarray(0, rowIdx));
+        floats[rowIdx] = v === 0 ? 0 : v;
+        b.floats = floats;
+        b.ints = undefined;
+        b.mode = 1;
+        pushLiveTag(b.tags, 'float');
+        return;
+      }
+      b.ints = undefined;
+      b.mode = 4;
+      pushLiveTag(b.tags, classifyLiveCellTag(v));
+      return;
+    }
+    case 1: {
+      if (typeof v === 'number' && Number.isFinite(v)) {
+        b.floats![rowIdx] = v === 0 ? 0 : v;
+        pushLiveTag(b.tags, isInt32Slot(v) ? 'int' : 'float');
+        return;
+      }
+      b.floats = undefined;
+      b.mode = 4;
+      pushLiveTag(b.tags, classifyLiveCellTag(v));
+      return;
+    }
+    case 2: {
+      if (typeof v === 'boolean') {
+        b.bools![rowIdx] = v ? 1 : 0;
+        return;
+      }
+      b.bools = undefined;
+      b.mode = 4;
+      pushLiveTag(b.tags, classifyLiveCellTag(v));
+      return;
+    }
+    case 3: {
+      if (typeof v === 'string') {
+        b.strs![rowIdx] = v;
+        return;
+      }
+      b.strs = undefined;
+      b.mode = 4;
+      pushLiveTag(b.tags, classifyLiveCellTag(v));
+      return;
+    }
+    case 4:
+      pushLiveTag(b.tags, classifyLiveCellTag(v));
+      return;
+  }
+};
+
+/**
+ * Direct O(R·C) row-major JS array -> typed `Table` builder, enforcing the exact
+ * same validation, limit, and type-inference refusal rules as `JSON.stringify` +
+ * `parse` + `normaliseTransformSource` + `decodeDataSource` without serialising
+ * or allocating intermediate `JsonAst` nodes.
+ */
+const buildTableFromRowMajorArray = (
+  rows: readonly unknown[],
+  firstObj: object,
+  baseDepth: number,
+  state: LiveWalkState,
+):
+  | { readonly ok: true; readonly value: Table }
+  | { readonly ok: false; readonly error: string } => {
+  const rowCount = rows.length;
+  if (baseDepth >= MAX_JSON_DEPTH || rowCount > MAX_ARRAY_LENGTH) {
+    state.unreadable = true;
+  }
+  state.bytes += 2 + (rowCount - 1);
+  state.ancestors.push(rows);
+
+  // Inspect row 0 (`firstObj`), already unwrapped and confirmed non-null non-array object.
+  if (state.ancestors.includes(firstObj)) {
+    throw new LiveNoJsonRepError();
+  }
+  state.ancestors.push(firstObj);
+  const firstRawKeys = Object.keys(firstObj);
+  const firstEntries: Array<[string, unknown]> = [];
+  for (let i = 0; i < firstRawKeys.length; i += 1) {
+    const k = firstRawKeys[i]!;
+    const prop = unwrapLiveJsValue((firstObj as Record<string, unknown>)[k], k);
+    if (isOmittedJsonProp(prop)) continue;
+    if (firstEntries.length === 0 && baseDepth + 1 >= MAX_JSON_DEPTH) {
+      state.unreadable = true;
+    }
+    firstEntries.push([k, prop]);
+    if (firstEntries.length > MAX_ARRAY_LENGTH) {
+      state.unreadable = true;
+    }
+    checkLiveString(k, state);
+    state.bytes += 1;
+    validateLiveValue(prop, baseDepth + 2, state);
+  }
+  state.ancestors.pop();
+  if (firstEntries.length === 0) {
+    if (baseDepth + 1 >= MAX_JSON_DEPTH) state.unreadable = true;
+    state.bytes += 2;
+  } else {
+    state.bytes += 2 + (firstEntries.length - 1);
+  }
+
+  // Ordinal column order (matching `normaliseTransformSource` and `decodeDataSource`).
+  firstEntries.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  const colCount = firstEntries.length;
+  const colIndex = new Map<string, number>();
+  const builders = new Array<LiveRowColBuilder>(colCount);
+  for (let c = 0; c < colCount; c += 1) {
+    const [name, v0] = firstEntries[c]!;
+    colIndex.set(name, c);
+    builders[c] = createLiveRowColBuilder(name, rowCount, v0);
+  }
+  const seenInRow = new Int32Array(colCount).fill(-1);
+
+  for (let r = 1; r < rowCount; r += 1) {
+    const rawRow = unwrapLiveJsValue(rows[r], String(r));
+    const rowVal = isOmittedJsonProp(rawRow) ? null : rawRow;
+    if (typeof rowVal === 'object' && rowVal !== null && !Array.isArray(rowVal)) {
+      if (state.ancestors.includes(rowVal)) {
+        throw new LiveNoJsonRepError();
+      }
+      state.ancestors.push(rowVal);
+      const rKeys = Object.keys(rowVal);
+      let memberCount = 0;
+      let matchedCols = 0;
+      for (let ki = 0; ki < rKeys.length; ki += 1) {
+        const rk = rKeys[ki]!;
+        const rv = unwrapLiveJsValue((rowVal as Record<string, unknown>)[rk], rk);
+        if (isOmittedJsonProp(rv)) continue;
+        if (memberCount === 0 && baseDepth + 1 >= MAX_JSON_DEPTH) {
+          state.unreadable = true;
+        }
+        memberCount += 1;
+        if (memberCount > MAX_ARRAY_LENGTH) {
+          state.unreadable = true;
+        }
+        checkLiveString(rk, state);
+        state.bytes += 1;
+        validateLiveValue(rv, baseDepth + 2, state);
+        const colIdx = colIndex.get(rk);
+        if (colIdx !== undefined) {
+          seenInRow[colIdx] = r;
+          matchedCols += 1;
+          writeLiveRowCell(builders[colIdx]!, r, rowCount, rv);
+        }
+      }
+      state.ancestors.pop();
+      if (memberCount === 0) {
+        if (baseDepth + 1 >= MAX_JSON_DEPTH) state.unreadable = true;
+        state.bytes += 2;
+      } else {
+        state.bytes += 2 + (memberCount - 1);
+      }
+      if (matchedCols < colCount) {
+        for (let c = 0; c < colCount; c += 1) {
+          if (seenInRow[c] !== r) {
+            writeLiveRowCell(builders[c]!, r, rowCount, null);
+          }
+        }
+      }
+    } else {
+      validateLiveValue(rowVal, baseDepth + 1, state);
+      for (let c = 0; c < colCount; c += 1) {
+        writeLiveRowCell(builders[c]!, r, rowCount, null);
+      }
+    }
+  }
+
+  state.ancestors.pop();
+
+  if (state.bytes > MAX_DOCUMENT_BYTES || state.unreadable) {
+    return { ok: false, error: 'Transform live source resolved to unreadable data' };
+  }
+
+  const schema = new Array<SchemaEntry>(colCount);
+  const columns = new Array<DataColumn>(colCount);
+  for (let c = 0; c < colCount; c += 1) {
+    const b = builders[c]!;
+    switch (b.mode) {
+      case 0:
+        schema[c] = { name: b.name, type: 'int' };
+        columns[c] = {
+          name: b.name,
+          type: 'int',
+          data: { kind: 'Ints', values: b.ints!, validity: LIVE_ALL_VALID },
+        };
+        break;
+      case 1:
+        schema[c] = { name: b.name, type: 'float' };
+        columns[c] = {
+          name: b.name,
+          type: 'float',
+          data: { kind: 'Floats', values: b.floats!, validity: LIVE_ALL_VALID },
+        };
+        break;
+      case 2:
+        schema[c] = { name: b.name, type: 'bool' };
+        columns[c] = {
+          name: b.name,
+          type: 'bool',
+          data: { kind: 'Bools', values: b.bools!, validity: LIVE_ALL_VALID },
+        };
+        break;
+      case 3:
+        schema[c] = { name: b.name, type: 'string' };
+        columns[c] = {
+          name: b.name,
+          type: 'string',
+          data: { kind: 'Strs', values: b.strs!, validity: LIVE_ALL_VALID },
+        };
+        break;
+      case 4:
+        return {
+          ok: false,
+          error: `malformed: ${b.name}: cannot infer a single column type from mixed cell kinds (${b.tags.join(', ')}) — declare it in an explicit "schema" array`,
+        };
+    }
+  }
+  return { ok: true, value: { schema, columns } };
+};
+
+/**
+ * Fast direct columnar JS object (`{ columns: ..., schema?: ... }`) -> `Table`
+ * builder without per-cell `JsonAst` wrapper allocations. Returns `undefined`
+ * on any malformed shape so the caller falls back to `decodeDataSource` for
+ * single-source-of-truth didactic error strings.
+ */
+const tryBuildTableFromColumnarObject = (
+  obj: Record<string, unknown>,
+  includedProps: ReadonlyMap<string, unknown>,
+  baseDepth: number,
+): Table | undefined => {
+  if (includedProps.has('ref')) return undefined;
+  const colsProp = includedProps.get('columns');
+  if (typeof colsProp !== 'object' || colsProp === null || Array.isArray(colsProp)) {
+    return undefined;
+  }
+  const colsObj = colsProp as Record<string, unknown>;
+  const colEntries = new Map<
+    string,
+    { values: readonly unknown[]; validity?: readonly unknown[] }
+  >();
+  for (const ck of Object.keys(colsObj)) {
+    const rawCol = unwrapLiveJsValue(colsObj[ck], ck);
+    if (isOmittedJsonProp(rawCol)) continue;
+    if (Array.isArray(rawCol)) {
+      colEntries.set(ck, { values: rawCol });
+    } else if (typeof rawCol === 'object' && rawCol !== null) {
+      const colRec = rawCol as Record<string, unknown>;
+      const rawVals = Object.hasOwn(colRec, 'values')
+        ? unwrapLiveJsValue(colRec['values'], 'values')
+        : undefined;
+      if (!Array.isArray(rawVals)) return undefined;
+      const rawValMask = Object.hasOwn(colRec, 'validity')
+        ? unwrapLiveJsValue(colRec['validity'], 'validity')
+        : undefined;
+      if (isOmittedJsonProp(rawValMask)) {
+        colEntries.set(ck, { values: rawVals });
+      } else if (Array.isArray(rawValMask)) {
+        colEntries.set(ck, { values: rawVals, validity: rawValMask });
+      } else {
+        return undefined;
+      }
+    } else {
+      return undefined;
+    }
+  }
+
+  let resolvedSchema: SchemaEntry[];
+  const schemaProp = includedProps.get('schema');
+  if (schemaProp !== undefined) {
+    const schemaState: LiveWalkState = { bytes: 0, unreadable: false, ancestors: [obj] };
+    const schemaAst = jsValueToJsonAst(schemaProp, baseDepth + 1, schemaState);
+    if (schemaState.unreadable) return undefined;
+    const decodedSchema = decodeColSchema(schemaAst);
+    if (!decodedSchema.ok) return undefined;
+    resolvedSchema = decodedSchema.value;
+  } else {
+    const names = [...colEntries.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    resolvedSchema = [];
+    for (const name of names) {
+      const values = colEntries.get(name)!.values;
+      if (values.length === 0) return undefined;
+      let sawInt = false;
+      let sawFloat = false;
+      let sawBool = false;
+      let sawStr = false;
+      for (let i = 0; i < values.length; i += 1) {
+        const rawCell = unwrapLiveJsValue(values[i], String(i));
+        const cell = isOmittedJsonProp(rawCell) ? null : rawCell;
+        const tag = classifyLiveCellTag(cell);
+        if (tag === 'int') sawInt = true;
+        else if (tag === 'float') sawFloat = true;
+        else if (tag === 'bool') sawBool = true;
+        else if (tag === 'string') sawStr = true;
+        else return undefined;
+      }
+      const kindCount = (sawInt || sawFloat ? 1 : 0) + (sawBool ? 1 : 0) + (sawStr ? 1 : 0);
+      if (kindCount !== 1) return undefined;
+      const inferred: ColumnType = sawFloat
+        ? 'float'
+        : sawInt
+          ? 'int'
+          : sawBool
+            ? 'bool'
+            : 'string';
+      resolvedSchema.push({ name, type: inferred });
+    }
+  }
+
+  const columns = new Array<DataColumn>(resolvedSchema.length);
+  for (let sIdx = 0; sIdx < resolvedSchema.length; sIdx += 1) {
+    const entry = resolvedSchema[sIdx]!;
+    const colPart = colEntries.get(entry.name);
+    if (colPart === undefined) return undefined;
+    const { values, validity: rawValidity } = colPart;
+    const n = values.length;
+    let present: Uint8Array | undefined;
+    let validity: ColumnData['validity'] = LIVE_ALL_VALID;
+    if (rawValidity !== undefined) {
+      if (rawValidity.length !== n) return undefined;
+      present = new Uint8Array(n);
+      for (let i = 0; i < n; i += 1) {
+        const p = unwrapLiveJsValue(rawValidity[i], String(i));
+        if (typeof p !== 'boolean') return undefined;
+        present[i] = p ? 1 : 0;
+      }
+      validity = validityOfMask(present);
+    }
+
+    const ty = entry.type;
+    switch (ty) {
+      case 'int': {
+        const out = new Int32Array(n);
+        for (let i = 0; i < n; i += 1) {
+          if (present !== undefined && present[i] === 0) continue;
+          const x = unwrapLiveJsValue(values[i], String(i));
+          if (typeof x !== 'number' || !isInt32Slot(x)) return undefined;
+          out[i] = x;
+        }
+        columns[sIdx] = {
+          name: entry.name,
+          type: ty,
+          data: { kind: 'Ints', values: out, validity },
+        };
+        break;
+      }
+      case 'float': {
+        const out = new Float64Array(n);
+        for (let i = 0; i < n; i += 1) {
+          if (present !== undefined && present[i] === 0) continue;
+          const x = unwrapLiveJsValue(values[i], String(i));
+          if (typeof x !== 'number' || !Number.isFinite(x)) return undefined;
+          out[i] = x === 0 ? 0 : x;
+        }
+        columns[sIdx] = {
+          name: entry.name,
+          type: ty,
+          data: { kind: 'Floats', values: out, validity },
+        };
+        break;
+      }
+      case 'bool': {
+        const out = new Uint8Array(n);
+        for (let i = 0; i < n; i += 1) {
+          if (present !== undefined && present[i] === 0) continue;
+          const x = unwrapLiveJsValue(values[i], String(i));
+          if (typeof x !== 'boolean') return undefined;
+          out[i] = x ? 1 : 0;
+        }
+        columns[sIdx] = {
+          name: entry.name,
+          type: ty,
+          data: { kind: 'Bools', values: out, validity },
+        };
+        break;
+      }
+      case 'string': {
+        const out = new Array<string>(n).fill('');
+        for (let i = 0; i < n; i += 1) {
+          if (present !== undefined && present[i] === 0) continue;
+          const x = unwrapLiveJsValue(values[i], String(i));
+          if (typeof x !== 'string') return undefined;
+          out[i] = x;
+        }
+        columns[sIdx] = {
+          name: entry.name,
+          type: ty,
+          data: { kind: 'Strs', values: out, validity },
+        };
+        break;
+      }
+      case 'date': {
+        const out = new Int32Array(n);
+        for (let i = 0; i < n; i += 1) {
+          if (present !== undefined && present[i] === 0) continue;
+          const x = unwrapLiveJsValue(values[i], String(i));
+          if (typeof x !== 'string') return undefined;
+          const d = dateDays(x);
+          if (d === undefined) return undefined;
+          out[i] = d;
+        }
+        columns[sIdx] = {
+          name: entry.name,
+          type: ty,
+          data: { kind: 'Dates', values: out, validity },
+        };
+        break;
+      }
+      case 'decimal': {
+        const out = new Array<string>(n).fill('0');
+        for (let i = 0; i < n; i += 1) {
+          if (present !== undefined && present[i] === 0) continue;
+          const x = unwrapLiveJsValue(values[i], String(i));
+          if (typeof x === 'string') {
+            const c = decimalCanonical(x);
+            if (c === undefined) return undefined;
+            out[i] = c;
+          } else if (
+            typeof x === 'number' &&
+            Number.isFinite(x) &&
+            Number.isInteger(x) &&
+            Math.abs(x) <= DECIMAL_INT53_MAX
+          ) {
+            out[i] = BigInt(x).toString();
+          } else {
+            return undefined;
+          }
+        }
+        columns[sIdx] = {
+          name: entry.name,
+          type: ty,
+          data: { kind: 'Decimals', values: out, validity },
+        };
+        break;
+      }
+      case 'timestamp':
+      case 'timestamp_ms':
+      case 'timestamp_us':
+      case 'timestamp_ns': {
+        const digits = TIMESTAMP_UNIT_DIGITS[ty] ?? 0;
+        const seconds = new Float64Array(n);
+        const fraction = new Int32Array(n);
+        let anyFraction = false;
+        for (let i = 0; i < n; i += 1) {
+          if (present !== undefined && present[i] === 0) continue;
+          const x = unwrapLiveJsValue(values[i], String(i));
+          let cellAst: JsonAst;
+          if (typeof x === 'string') {
+            cellAst = { kind: 'JString', value: x };
+          } else if (typeof x === 'number' && Number.isFinite(x)) {
+            cellAst = { kind: 'JNumber', value: x === 0 ? 0 : x };
+          } else {
+            return undefined;
+          }
+          const p = decodeInstant(entry.name, ty, digits, cellAst, cerr('mismatch'));
+          if (!p.ok) return undefined;
+          seconds[i] = p.value.second;
+          fraction[i] = p.value.fraction;
+          if (p.value.fraction !== 0) anyFraction = true;
+        }
+        columns[sIdx] = {
+          name: entry.name,
+          type: ty,
+          data: {
+            kind: 'Timestamps',
+            seconds,
+            fraction: anyFraction ? fraction : undefined,
+            validity,
+          },
+        };
+        break;
+      }
+      default:
+        return undefined;
+    }
+  }
+
+  return { schema: resolvedSchema, columns };
+};
+
+/**
+ * Phase 818 / Phase 3060 — materialise a LIVE Transform source's resolved store
+ * value directly as the evaluation input `Table` in O(R·C) with zero
+ * `JSON.stringify` / `parse()` round-trip, enforcing the exact same validation,
+ * limit, and refusal rules as the wire columnar codec. `ok: false` for any value
+ * that cannot be read as data — callers surface that loudly, never silently
+ * (the Phase-427 mismatch posture).
  */
 export const liveValueToTable = (
   v: unknown,
@@ -4402,31 +5284,129 @@ export const liveValueToTable = (
   | { readonly ok: true; readonly value: Table }
   | { readonly ok: false; readonly error: string } => {
   if (v === undefined) return { ok: false, error: 'Transform live source resolved to no value' };
-  let text: string;
   try {
-    text = JSON.stringify(v);
+    const top = unwrapLiveJsValue(v, '');
+    if (isOmittedJsonProp(top)) {
+      return { ok: false, error: 'Transform live source resolved to no value' };
+    }
+    if (typeof top === 'bigint') {
+      return {
+        ok: false,
+        error: 'Transform live source resolved to a value with no JSON representation',
+      };
+    }
+
+    // Fast path 1: direct row-major JS array `[{ col: val, ... }, ...]`.
+    if (Array.isArray(top) && top.length > 0) {
+      const rawFirst = unwrapLiveJsValue(top[0], '0');
+      const firstElem = isOmittedJsonProp(rawFirst) ? null : rawFirst;
+      if (typeof firstElem === 'object' && firstElem !== null && !Array.isArray(firstElem)) {
+        const state: LiveWalkState = { bytes: 0, unreadable: false, ancestors: [] };
+        return buildTableFromRowMajorArray(top, firstElem, 0, state);
+      }
+    }
+
+    // Fast path 2: object root — either a `{ $type: 'State' | 'Static' | 'Bound' }`
+    // binding wrapper around a row-major array / columnar object, or a direct
+    // columnar `{ columns: ..., schema?: ... }` object.
+    if (typeof top === 'object' && top !== null && !Array.isArray(top)) {
+      const rootRec = top as Record<string, unknown>;
+      const rootKeys = Object.keys(rootRec);
+      const rootProps = new Map<string, unknown>();
+      for (let i = 0; i < rootKeys.length; i += 1) {
+        const k = rootKeys[i]!;
+        const prop = unwrapLiveJsValue(rootRec[k], k);
+        if (!isOmittedJsonProp(prop)) {
+          rootProps.set(k, prop);
+        }
+      }
+
+      let targetVal: unknown = top;
+      let targetProps: Map<string, unknown> | undefined = rootProps;
+      let targetDepth = 0;
+      const tag = rootProps.get('$type');
+      if (tag === 'State' || tag === 'Static' || tag === 'Bound') {
+        const hasDv = rootProps.has('defaultValue');
+        const hasVal = rootProps.has('value');
+        if (hasDv || hasVal) {
+          const inner = hasDv ? rootProps.get('defaultValue') : rootProps.get('value');
+          // Validate the wrapper's other fields first so BigInt/circular/limit precedence holds.
+          const wrapperState: LiveWalkState = { bytes: 2, unreadable: false, ancestors: [top] };
+          if (rootProps.size > MAX_ARRAY_LENGTH) wrapperState.unreadable = true;
+          let idx = 0;
+          const unwrappedKey = hasDv ? 'defaultValue' : 'value';
+          for (const [k, prop] of rootProps) {
+            if (idx > 0) wrapperState.bytes += 1;
+            idx += 1;
+            checkLiveString(k, wrapperState);
+            wrapperState.bytes += 1;
+            if (k !== unwrappedKey) {
+              validateLiveValue(prop, 1, wrapperState);
+            }
+          }
+          if (Array.isArray(inner) && inner.length > 0) {
+            const rawFirst = unwrapLiveJsValue(inner[0], '0');
+            const firstElem = isOmittedJsonProp(rawFirst) ? null : rawFirst;
+            if (typeof firstElem === 'object' && firstElem !== null && !Array.isArray(firstElem)) {
+              return buildTableFromRowMajorArray(inner, firstElem, 1, wrapperState);
+            }
+          }
+          if (typeof inner === 'object' && inner !== null && !Array.isArray(inner)) {
+            if (inner === top) throw new LiveNoJsonRepError();
+            targetVal = inner;
+            targetDepth = 1;
+            const innerRec = inner as Record<string, unknown>;
+            targetProps = new Map<string, unknown>();
+            for (const ik of Object.keys(innerRec)) {
+              const ip = unwrapLiveJsValue(innerRec[ik], ik);
+              if (!isOmittedJsonProp(ip)) targetProps.set(ik, ip);
+            }
+          } else {
+            targetProps = undefined;
+          }
+        }
+      }
+
+      if (targetProps !== undefined && targetProps.has('columns') && !targetProps.has('ref')) {
+        // Validate the entire root object once for circularity, BigInt, surrogates, and limits.
+        const valState: LiveWalkState = { bytes: 0, unreadable: false, ancestors: [] };
+        validateLiveValue(top, 0, valState);
+        if (valState.bytes > MAX_DOCUMENT_BYTES || valState.unreadable) {
+          return { ok: false, error: 'Transform live source resolved to unreadable data' };
+        }
+        const built = tryBuildTableFromColumnarObject(
+          targetVal as Record<string, unknown>,
+          targetProps,
+          targetDepth,
+        );
+        if (built !== undefined) {
+          return { ok: true, value: built };
+        }
+      }
+    }
+
+    // Fallback for all other inputs (`ref` sources, empty arrays, scalar/malformed
+    // refusals): build `JsonAst` directly from the JS value without `JSON.stringify` or `parse`.
+    const astState: LiveWalkState = { bytes: 0, unreadable: false, ancestors: [] };
+    const ast = jsValueToJsonAst(top, 0, astState);
+    if (astState.bytes > MAX_DOCUMENT_BYTES || astState.unreadable) {
+      return { ok: false, error: 'Transform live source resolved to unreadable data' };
+    }
+    const src = decodeDataSource(normaliseTransformSource(ast));
+    if (!src.ok) return { ok: false, error: src.error };
+    if (src.value.kind !== 'Embedded') {
+      return {
+        ok: false,
+        error: `Transform live source resolved to a 'ref' source ('${src.value.name}'), which is not host-resolved`,
+      };
+    }
+    return { ok: true, value: src.value.table };
   } catch {
     return {
       ok: false,
       error: 'Transform live source resolved to a value with no JSON representation',
     };
   }
-  if (text === undefined) {
-    return { ok: false, error: 'Transform live source resolved to no value' };
-  }
-  const parsed = parse(text);
-  if (!parsed.ok) {
-    return { ok: false, error: 'Transform live source resolved to unreadable data' };
-  }
-  const src = decodeDataSource(normaliseTransformSource(parsed.value));
-  if (!src.ok) return { ok: false, error: src.error };
-  if (src.value.kind !== 'Embedded') {
-    return {
-      ok: false,
-      error: `Transform live source resolved to a 'ref' source ('${src.value.name}'), which is not host-resolved`,
-    };
-  }
-  return { ok: true, value: src.value.table };
 };
 
 const decodeBindingArgs = (
