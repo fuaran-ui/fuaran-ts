@@ -176,6 +176,26 @@ const authorityFile = join(corpusRoot, 'page-document', 'page-document-vectors.j
 const vectorsFile = existsSync(authorityFile) ? authorityFile : bundledFile;
 const vectors = JSON.parse(readFileSync(vectorsFile, 'utf8')) as PageDocumentVectors;
 
+// WIRE_FORMAT.md §32.8 / §32.10: `kind: "pipeline"` on a `projection` request
+// (Phase 3368) is pending Phase 3015 on TypeScript; top-level `kind: "pipeline"`
+// requests (`pipeline-page`) and chart-grounded projections (`sum`, `distinct`,
+// `difference`) remain active and covered.
+const hasPendingPipelineProjection = (rawJson: string): boolean => {
+  try {
+    const parsed = JSON.parse(rawJson) as { requests?: Record<string, unknown> };
+    if (!parsed || typeof parsed !== 'object' || !parsed.requests) return false;
+    for (const req of Object.values(parsed.requests)) {
+      if (!req || typeof req !== 'object') continue;
+      const r = req as { kind?: unknown; payload?: unknown };
+      if (r.kind !== 'projection' || !r.payload || typeof r.payload !== 'object') continue;
+      if ((r.payload as { kind?: unknown }).kind === 'pipeline') return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+};
+
 const projectRuleDefect = (d: PageRuleDefect): Record<string, string> => {
   switch (d.code) {
     case 'FUARAN166':
@@ -207,7 +227,7 @@ describe('page-document/ corpus family (WIRE_FORMAT.md §32)', () => {
 
   describe('accept — byte-identical round-trip, demanded projection, hashes & preimage', () => {
     for (const v of vectors.accept) {
-      it(v.id, () => {
+      it.skipIf(hasPendingPipelineProjection(v.canonical))(v.id, () => {
         const decoded = decodePageDocument(v.canonical);
         if (!decoded.ok) {
           throw new Error(`${v.id}: refused: ${JSON.stringify(decoded.error)}`);
@@ -232,7 +252,7 @@ describe('page-document/ corpus family (WIRE_FORMAT.md §32)', () => {
 
   describe('reject — Malformed code/path and Unbound binding defects', () => {
     for (const v of vectors.reject) {
-      it(v.id, () => {
+      it.skipIf(hasPendingPipelineProjection(v.input))(v.id, () => {
         const decoded = decodePageDocument(v.input);
         expect(decoded.ok).toBe(false);
         if (decoded.ok) return;
@@ -253,7 +273,7 @@ describe('page-document/ corpus family (WIRE_FORMAT.md §32)', () => {
 
   describe('rules — page rules (FUARAN166–167) and projection rules (FUARAN181–183)', () => {
     for (const v of vectors.rules) {
-      it(v.id, () => {
+      it.skipIf(hasPendingPipelineProjection(v.input))(v.id, () => {
         const decoded = decodePageDocument(v.input);
         if (!decoded.ok) {
           throw new Error(`${v.id}: unexpected decode refusal: ${JSON.stringify(decoded.error)}`);
@@ -266,7 +286,7 @@ describe('page-document/ corpus family (WIRE_FORMAT.md §32)', () => {
 
   describe('validate — full page-document validator mode (§32.6)', () => {
     for (const v of vectors.validate) {
-      it(v.id, () => {
+      it.skipIf(hasPendingPipelineProjection(v.input))(v.id, () => {
         const decoded = decodePageDocument(v.input);
         if (!decoded.ok) {
           throw new Error(`${v.id}: unexpected decode refusal: ${JSON.stringify(decoded.error)}`);
@@ -280,7 +300,7 @@ describe('page-document/ corpus family (WIRE_FORMAT.md §32)', () => {
 
   describe('project — derived projections over resolved rows (§32.10)', () => {
     for (const v of vectors.project) {
-      it(v.id, () => {
+      it.skipIf(hasPendingPipelineProjection(v.document))(v.id, () => {
         const decoded = decodePageDocument(v.document);
         if (!decoded.ok) {
           throw new Error(`${v.id}: unexpected decode refusal: ${JSON.stringify(decoded.error)}`);

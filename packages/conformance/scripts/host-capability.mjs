@@ -71,7 +71,11 @@ export const HOST_CORPUS_FAMILIES = {
   operability: pending(
     'the codec round-trips and refuses the affordance member (WIRE_FORMAT 31.1, 31.2) and its suite runs the family wire section; the derivation and the matcher (31.3-31.5) are not yet ported',
   ),
-  'page-document': 'covered', // packages/conformance/test/page-document-corpus.test.ts
+  // Phase 2553 / 3014 / 3368 — §32.1-32.9 and chart-grounded projections run in
+  // test/page-document-corpus.test.ts; pipeline projections (§32.10) are pending Phase 3015.
+  'page-document': pending(
+    'the codec, demanded projection, hashes, signing preimage, page rules (FUARAN166-167), page-aware op apply, and chart-grounded projections (sum, distinct, difference, Phase 3014) run in packages/conformance/test/page-document-corpus.test.ts; pipeline projections (WIRE_FORMAT 32.10, Phase 3368) are pending Phase 3015',
+  ),
   'page-layers': notApplicable(
     'this host renders no stored page, so it folds no page layers (WIRE_FORMAT section 36)',
   ),
