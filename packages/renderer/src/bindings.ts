@@ -257,6 +257,421 @@ export type Resolution<T> =
 
 const defaultI18nResolver = (key: string): string => `[i18n:${key}]`;
 
+/** Callback signature of a `Binding.I18n` resolver. */
+export type I18nResolver = (key: string, args?: Readonly<Record<string, unknown>>) => string;
+
+// ─── Pure i18n template formatting & pseudo-localisation (Phase 3351) ────────
+// Mirrors `Fuaran.UI.Renderer.BindingResolver` byte-for-byte across .NET, Fable,
+// and TypeScript. Zero external dependencies, no regex backtracking, pure ASCII
+// number parsing for deterministic plural selection.
+
+const isAsciiWs = (ch: string): boolean => ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n';
+
+const findMatchingBrace = (s: string, openIdx: number): number => {
+  let depth = 0;
+  for (let i = openIdx; i < s.length; i++) {
+    const c = s[i];
+    if (c === '{') {
+      depth++;
+    } else if (c === '}') {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+};
+
+const tryParseAsciiNumber = (raw: string): number | undefined => {
+  let start = 0;
+  let end = raw.length;
+  while (start < end && isAsciiWs(raw[start]!)) start++;
+  while (end > start && isAsciiWs(raw[end - 1]!)) end--;
+  if (start >= end) return undefined;
+
+  let i = start;
+  if (raw[i] === '+' || raw[i] === '-') i++;
+  const intStart = i;
+  while (i < end && raw[i]! >= '0' && raw[i]! <= '9') i++;
+  if (i === intStart) return undefined;
+
+  if (i < end) {
+    if (raw[i] !== '.') return undefined;
+    i++;
+    const fracStart = i;
+    while (i < end && raw[i]! >= '0' && raw[i]! <= '9') i++;
+    if (i === fracStart || i !== end) return undefined;
+  }
+
+  const n = Number(raw.slice(start, end));
+  if (!Number.isFinite(n)) return undefined;
+  return n === 0 ? 0 : n;
+};
+
+const formatNumberInvariant = (n: number): string => {
+  if (!Number.isFinite(n)) return '';
+  return String(n === 0 ? 0 : n);
+};
+
+const i18nArgObjToString = (v: unknown): string => {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'string') return v;
+  if (typeof v === 'boolean') return v ? 'true' : 'false';
+  if (typeof v === 'number') return formatNumberInvariant(v);
+  if (typeof v === 'bigint') return String(v);
+  return JSON.stringify(v);
+};
+
+const tryExtractPluralNumber = (v: unknown): number | undefined => {
+  if (v === null || v === undefined) return undefined;
+  if (typeof v === 'number') return Number.isFinite(v) ? (v === 0 ? 0 : v) : undefined;
+  if (typeof v === 'bigint') {
+    const n = Number(v);
+    return Number.isFinite(n) ? (n === 0 ? 0 : n) : undefined;
+  }
+  if (typeof v === 'string') return tryParseAsciiNumber(v);
+  return undefined;
+};
+
+interface StructuredI18nBlock {
+  readonly argName: string;
+  readonly kind: 'plural' | 'select';
+  readonly branches: ReadonlyArray<readonly [string, string]>;
+}
+
+const tryParseStructuredBlock = (inner: string): StructuredI18nBlock | undefined => {
+  let comma1 = -1;
+  let comma2 = -1;
+  let depth = 0;
+  for (let i = 0; i < inner.length && comma2 < 0; i++) {
+    const c = inner[i];
+    if (c === '{') depth++;
+    else if (c === '}') depth--;
+    else if (c === ',' && depth === 0) {
+      if (comma1 < 0) comma1 = i;
+      else comma2 = i;
+    }
+  }
+  if (comma1 < 0 || comma2 < 0) return undefined;
+
+  const argName = inner.slice(0, comma1).trim();
+  const kind = inner.slice(comma1 + 1, comma2).trim();
+  if (argName.length === 0 || (kind !== 'plural' && kind !== 'select')) return undefined;
+
+  const rest = inner.slice(comma2 + 1);
+  const branches: Array<readonly [string, string]> = [];
+  let p = 0;
+  while (p < rest.length) {
+    while (p < rest.length && isAsciiWs(rest[p]!)) p++;
+    if (p >= rest.length) break;
+
+    const selStart = p;
+    while (p < rest.length && !isAsciiWs(rest[p]!) && rest[p] !== '{' && rest[p] !== '}') p++;
+    const selector = rest.slice(selStart, p);
+
+    while (p < rest.length && isAsciiWs(rest[p]!)) p++;
+    if (selector.length === 0 || p >= rest.length || rest[p] !== '{') return undefined;
+
+    const closeIdx = findMatchingBrace(rest, p);
+    if (closeIdx < 0) return undefined;
+    branches.push([selector, rest.slice(p + 1, closeIdx)]);
+    p = closeIdx + 1;
+  }
+
+  if (branches.length === 0) return undefined;
+  return { argName, kind, branches };
+};
+
+const selectPluralBranch = (
+  n: number | undefined,
+  branches: ReadonlyArray<readonly [string, string]>,
+): string => {
+  if (n !== undefined) {
+    for (const [sel, body] of branches) {
+      if (sel.length > 1 && sel[0] === '=') {
+        const exact = tryParseAsciiNumber(sel.slice(1));
+        if (exact !== undefined && exact === n) return body;
+      }
+    }
+  }
+
+  let candidates: readonly string[];
+  if (n !== undefined) {
+    const absN = Math.abs(n);
+    if (Math.floor(absN) === absN) {
+      if (absN === 0) candidates = ['zero', 'other'];
+      else if (absN === 1) candidates = ['one', 'other'];
+      else if (absN === 2) candidates = ['two', 'few', 'other'];
+      else if (absN >= 3 && absN <= 4) candidates = ['few', 'other'];
+      else candidates = ['many', 'other'];
+    } else {
+      candidates = ['other'];
+    }
+  } else {
+    candidates = ['other'];
+  }
+
+  for (const kw of candidates) {
+    for (const [sel, body] of branches) {
+      if (sel === kw) return body;
+    }
+  }
+  return branches.length > 0 ? branches[branches.length - 1]![1] : '';
+};
+
+const selectChoiceBranch = (
+  sel: string,
+  branches: ReadonlyArray<readonly [string, string]>,
+): string => {
+  for (const [k, body] of branches) {
+    if (k === sel) return body;
+  }
+  for (const [k, body] of branches) {
+    if (k === 'other') return body;
+  }
+  return branches.length > 0 ? branches[branches.length - 1]![1] : '';
+};
+
+const hasOwnArg = (args: Readonly<Record<string, unknown>> | undefined, key: string): boolean =>
+  args !== undefined && Object.prototype.hasOwnProperty.call(args, key);
+
+const formatI18nTemplateInner = (
+  template: string,
+  args: Readonly<Record<string, unknown>> | undefined,
+  pluralNumber: string | undefined,
+): string => {
+  let out = '';
+  let i = 0;
+  while (i < template.length) {
+    const c = template[i]!;
+    if (c === '#') {
+      out += pluralNumber !== undefined ? pluralNumber : '#';
+      i++;
+    } else if (c === '{') {
+      const closeIdx = findMatchingBrace(template, i);
+      if (closeIdx < 0) {
+        out += '{';
+        i++;
+      } else {
+        const inner = template.slice(i + 1, closeIdx);
+        const structured = tryParseStructuredBlock(inner);
+        if (structured !== undefined) {
+          const present = hasOwnArg(args, structured.argName);
+          const raw = present ? args![structured.argName] : undefined;
+          if (structured.kind === 'plural') {
+            const n = present ? tryExtractPluralNumber(raw) : undefined;
+            const numStr =
+              n !== undefined ? formatNumberInvariant(n) : present ? i18nArgObjToString(raw) : '';
+            const chosen = selectPluralBranch(n, structured.branches);
+            out += formatI18nTemplateInner(chosen, args, numStr);
+          } else {
+            const sel = present ? i18nArgObjToString(raw) : '';
+            const chosen = selectChoiceBranch(sel, structured.branches);
+            out += formatI18nTemplateInner(chosen, args, pluralNumber);
+          }
+        } else if (inner.indexOf(',') < 0 && hasOwnArg(args, inner)) {
+          out += i18nArgObjToString(args![inner]);
+        } else {
+          out += `{${inner}}`;
+        }
+        i = closeIdx + 1;
+      }
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+};
+
+/**
+ * Format an i18n template string with flat `{argName}` placeholders, lightweight
+ * ICU-subset `{arg, plural, =0 {...} zero {...} one {...} two {...} few {...} many {...} other {...}}`
+ * (with `#` number substitution), and `{arg, select, case {...} other {...}}`
+ * blocks. Byte-identical to `Fuaran.UI.Renderer.BindingResolver.formatI18nTemplate`.
+ */
+export const formatI18nTemplate = (
+  template: string,
+  args?: Readonly<Record<string, unknown>>,
+): string => formatI18nTemplateInner(template, args, undefined);
+
+const ACCENT_MAP: Readonly<Record<string, string>> = {
+  A: '\u00C5',
+  B: '\u00DF',
+  C: '\u00C7',
+  D: '\u00D0',
+  E: '\u00C9',
+  F: '\u0191',
+  G: '\u011C',
+  H: '\u0124',
+  I: '\u00CE',
+  J: '\u0134',
+  K: '\u0136',
+  L: '\u013B',
+  M: '\u1E40',
+  N: '\u00D1',
+  O: '\u00D6',
+  P: '\u00DE',
+  Q: '\u01EA',
+  R: '\u0154',
+  S: '\u0160',
+  T: '\u0162',
+  U: '\u00DB',
+  V: '\u1E7C',
+  W: '\u0174',
+  X: '\u1E8C',
+  Y: '\u00DD',
+  Z: '\u017D',
+  a: '\u00E5',
+  b: '\u0180',
+  c: '\u00E7',
+  d: '\u00F0',
+  e: '\u00E9',
+  f: '\u0192',
+  g: '\u011D',
+  h: '\u0125',
+  i: '\u00EE',
+  j: '\u0135',
+  k: '\u0137',
+  l: '\u013C',
+  m: '\u1E41',
+  n: '\u00F1',
+  o: '\u00F6',
+  p: '\u00FE',
+  q: '\u01EB',
+  r: '\u0155',
+  s: '\u0161',
+  t: '\u0163',
+  u: '\u00FB',
+  v: '\u1E7D',
+  w: '\u0175',
+  x: '\u1E8D',
+  y: '\u00FD',
+  z: '\u017E',
+};
+
+const accentChar = (c: string): string =>
+  Object.prototype.hasOwnProperty.call(ACCENT_MAP, c) ? ACCENT_MAP[c]! : c;
+
+const makeExpansionFiller = (padLen: number): string => {
+  let out = '';
+  for (let k = 0; k < padLen; k++) {
+    out += k > 0 && k < padLen - 1 && k % 5 === 0 ? ' ' : '~';
+  }
+  return out;
+};
+
+const pseudoLocalizeInner = (inPlural: boolean, s: string): readonly [string, number] => {
+  let out = '';
+  let litLen = 0;
+  let i = 0;
+  while (i < s.length) {
+    const c = s[i]!;
+    if (c === '{') {
+      const closeIdx = findMatchingBrace(s, i);
+      if (closeIdx < 0) {
+        out += '{';
+        litLen++;
+        i++;
+      } else {
+        const inner = s.slice(i + 1, closeIdx);
+        const structured = tryParseStructuredBlock(inner);
+        if (structured !== undefined) {
+          out += `{${structured.argName}, ${structured.kind},`;
+          let maxBranchLen = 0;
+          const childInPlural = structured.kind === 'plural';
+          for (const [sel, body] of structured.branches) {
+            const [bText, bLen] = pseudoLocalizeInner(childInPlural, body);
+            if (bLen > maxBranchLen) maxBranchLen = bLen;
+            out += ` ${sel} {${bText}}`;
+          }
+          out += '}';
+          litLen += maxBranchLen;
+        } else {
+          out += `{${inner}}`;
+        }
+        i = closeIdx + 1;
+      }
+    } else if (inPlural && c === '#') {
+      out += '#';
+      litLen++;
+      i++;
+    } else {
+      out += accentChar(c);
+      litLen++;
+      i++;
+    }
+  }
+  return [out, litLen];
+};
+
+/**
+ * Pseudo-localise a template string with accented Latin characters, ~35% length
+ * expansion, and `[... !]` truncation/clipping markers while preserving `{arg}`,
+ * `#`, and `{arg, plural/select, ...}` placeholder syntax intact.
+ */
+export const pseudoLocalize = (text: string): string => {
+  const [accented, litLen] = pseudoLocalizeInner(false, text);
+  if (litLen === 0) return `[${accented} !]`;
+  const padLen = Math.max(1, Math.floor((litLen * 35 + 99) / 100));
+  return `[${accented} ${makeExpansionFiller(padLen)} !]`;
+};
+
+/**
+ * Pseudo-RTL localise a template string by wrapping the expanded pseudo-localised
+ * segment in Unicode bidirectional RTL isolate markers (`U+2067` RLI ... `U+2069` PDI).
+ */
+export const pseudoLocalizeRtl = (text: string): string => `\u2067${pseudoLocalize(text)}\u2069`;
+
+const lookupCatalogTemplate = (
+  catalog: Readonly<Record<string, string>>,
+  key: string,
+): string | undefined => {
+  const t: unknown = catalog[key];
+  return typeof t === 'string' ? t : undefined;
+};
+
+/**
+ * Build a catalog-backed `I18nResolver` supporting flat `{argName}`,
+ * `{arg, plural, ...}`, and `{arg, select, ...}` templates. Missing keys fall
+ * through to `[i18n:<key>]`.
+ */
+export const makeI18nResolver =
+  (catalog: Readonly<Record<string, string>>): I18nResolver =>
+  (key, args) => {
+    const template = lookupCatalogTemplate(catalog, key);
+    return template === undefined ? `[i18n:${key}]` : formatI18nTemplate(template, args);
+  };
+
+/**
+ * Build a pseudo-localisation `I18nResolver` over a catalog. Accents literal
+ * text, applies ~35% length expansion, and wraps each segment in `[... !]`
+ * markers while preserving `{arg}` and plural/select placeholders intact before
+ * argument substitution. Missing keys fall through to `[i18n:<key>]`.
+ */
+export const pseudoI18nResolver =
+  (catalog: Readonly<Record<string, string>>): I18nResolver =>
+  (key, args) => {
+    const template = lookupCatalogTemplate(catalog, key);
+    return template === undefined
+      ? `[i18n:${key}]`
+      : formatI18nTemplate(pseudoLocalize(template), args);
+  };
+
+/**
+ * Build a pseudo-RTL `I18nResolver` over a catalog. Wraps each pseudo-localised
+ * expanded segment in Unicode RTL directional isolates (`U+2067` RLI ... `U+2069`
+ * PDI) while preserving placeholders intact. Missing keys fall through to
+ * `[i18n:<key>]`.
+ */
+export const pseudoRtlI18nResolver =
+  (catalog: Readonly<Record<string, string>>): I18nResolver =>
+  (key, args) => {
+    const template = lookupCatalogTemplate(catalog, key);
+    return template === undefined
+      ? `[i18n:${key}]`
+      : formatI18nTemplate(pseudoLocalizeRtl(template), args);
+  };
+
 /** Resolve a typed `Binding<T>` against the supplied sources. */
 export const resolve = <T>(sources: BindingSources, binding: Binding<T>): Resolution<T> =>
   resolveAt(sources, binding, 1);
@@ -387,7 +802,25 @@ const resolveAt = <T>(
       return resolveAt<T>(sources, binding.local.initialFrom, depth + 1);
     case 'I18n': {
       const resolver = sources.i18nResolver ?? defaultI18nResolver;
-      const resolved = resolver(binding.key);
+      let resolvedArgs: Record<string, unknown> | undefined;
+      if (binding.args !== undefined) {
+        const bag = nullProtoRecord<unknown>();
+        for (const [k, argBinding] of Object.entries(binding.args)) {
+          const argRes = resolveAt<unknown>(sources, argBinding as Binding<unknown>, depth + 1);
+          if (argRes.kind === 'Resolved') {
+            bag[k] = argRes.value;
+          } else if (
+            argRes.kind === 'Errored' &&
+            argRes.message.startsWith('Binding nesting depth')
+          ) {
+            return argRes as Resolution<T>;
+          } else {
+            bag[k] = '';
+          }
+        }
+        resolvedArgs = bag;
+      }
+      const resolved = resolver(binding.key, resolvedArgs);
       if (resolved === `[i18n:${binding.key}]`) return { kind: 'I18nUnresolved', key: binding.key };
       return { kind: 'Resolved', value: resolved as T };
     }
@@ -1654,11 +2087,13 @@ export const renderText = (sources: BindingSources, text: TextSource): string =>
     case 'I18n': {
       const template = i18nTemplate(sources, text.key);
       if (template === undefined) return `[i18n:${text.key}]`;
-      let acc = template;
-      for (const [k, v] of Object.entries(text.args)) {
-        acc = acc.split(`{${k}}`).join(i18nArgText(sources, v));
+      const entries = Object.entries(text.args);
+      if (entries.length === 0) return formatI18nTemplate(template);
+      const resolvedArgs = nullProtoRecord<unknown>();
+      for (const [k, v] of entries) {
+        resolvedArgs[k] = i18nArgText(sources, v);
       }
-      return acc;
+      return formatI18nTemplate(template, resolvedArgs);
     }
   }
 };

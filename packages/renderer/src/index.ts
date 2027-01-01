@@ -156,11 +156,18 @@ export {
 
 export {
   type BindingSources,
+  type I18nResolver,
   type Resolution,
   emptySources,
   resolve,
   tryResolve,
   renderText,
+  formatI18nTemplate,
+  makeI18nResolver,
+  pseudoLocalize,
+  pseudoLocalizeRtl,
+  pseudoI18nResolver,
+  pseudoRtlI18nResolver,
   formatNumber,
   renderCellValue,
   tryResolveFieldValue,

@@ -139,6 +139,11 @@ Every chart the registered lowering draws now carries a "View as table" disclosu
 - **`@fuaran-ui/ui`** adds `describePreEmitDefect(defect): string`, one English sentence per finding, led by its FUARAN code. Additive: no finding's shape changes. It rides the unreleased `0.30.3`. The wording is not a stable surface; branch on `code` or `fuaranCodeOf`, never on the text.
 - `validator-coverage.json` no longer declares `messageForm: "structured"`: several findings have carried prose since Phase 3076, and the specification's message-parity check now reads these templates like every other host's.
 
+#### Unreleased — Fable-parity `pseudoI18nResolver`, `pseudoRtlI18nResolver`, and plural/select i18n formatting (Phase 3351; additive)
+
+- **`@fuaran-ui/renderer`** (`@fuaran-ui/renderer/bindings` and package root) adds `I18nResolver`, `formatI18nTemplate`, `makeI18nResolver`, `pseudoLocalize`, `pseudoLocalizeRtl`, `pseudoI18nResolver`, and `pseudoRtlI18nResolver` with byte-for-byte parity against `.NET` / Fable `Fuaran.UI.Renderer.BindingResolver`.
+- `resolve` (`Binding.I18n`) now resolves `binding.args` through the binding pipeline before invoking `sources.i18nResolver(binding.key, resolvedArgs)`, and `renderText` (`TextSource.I18n`) evaluates lightweight ICU-subset `{arg, plural, ...}` (with `#` number substitution) and `{arg, select, ...}` templates while keeping flat `{argName}` templates 100% backward-compatible.
+
 #### Unreleased — render-time incomplete-Markdown streaming tail stabilisation (Phase 3349; additive)
 
 - **`@fuaran-ui/renderer`** (`@fuaran-ui/renderer/markdown` and package root) adds `stabiliseStreamingTail(markdown, streamOpen)` (WIRE_FORMAT §14.2: pure, regex-free, linear single-pass normaliser with `stabiliseStreamingTail(s, false) === s`), `MarkdownStreamingPolicy` (`'Off' | 'Always' | { readonly activeNodes: ReadonlySet<string> }`), `isMarkdownStreaming`, `markMarkdownStreaming`, `closeMarkdownStream`, and `trackStreamingOp`, plus the optional `markdownStreaming` prop on `<FuaranRenderer>` (default `'Off'`). `toHtml`, `toHtmlWithEgress`, and `toHtmlCited` signatures and outputs are untouched.
