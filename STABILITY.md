@@ -3995,3 +3995,21 @@ Before this repo flips public (public GitHub repository, published-to-npm packag
   (`aria-haspopup="menu"`, `aria-expanded`, `aria-controls`, `role="menu"`, `role="menuitem"`, roving
   `ArrowDown`/`ArrowUp`/`Home`/`End`, `Escape` focus return, outside-pointer dismissal, and `canDispatch` + disabled
   guards) on the client and a deterministic `<details class="fuaran-button-menu">` disclosure in SSR.
+
+### Unreleased — interactive resizable and collapsible `SplitPanel` (Phase 3342, D119)
+
+- **`@fuaran-ui/schema` rides the untagged `0.32.0`**: `SplitPanelSpec` gains optional `weightStateKey?: string`,
+  `collapsedStateKey?: string`, `minWeight?: number`, and `maxWeight?: number` (`WIRE_FORMAT.md` §3.6.55, `D119`).
+  Every static `SplitPanel` omitting `weightStateKey` and `collapsedStateKey` keeps its exact wire bytes and rendered
+  HTML.
+- **`@fuaran-ui/ops` rides the untagged `0.35.3`**: `encodeNode`, `decodeNode`, and `apply` (`UpdateProp`) round-trip
+  all four optional fields, refusing blank or `host.`-prefixed state keys, non-finite or out-of-range (`< 0.05` or
+  `> 0.95`) bounds, and `minWeight > maxWeight`.
+- **`@fuaran-ui/ui` rides the untagged `0.30.3`**: `fuaran.splitPanel` accepts `weightStateKey`, `collapsedStateKey`,
+  `minWeight`, and `maxWeight`; `preEmitValidate` gains `SPLIT_PANEL_FIELD_INVALID` (`FUARAN228`).
+- **`@fuaran-ui/renderer` rides the untagged `0.33.1`** and **`@fuaran-ui/renderer-server` rides its untagged slot**:
+  interactive `SplitPanel` renders `fuaran-split-interactive` (plus `fuaran-split-collapsed` and `data-collapsed="true"`
+  when collapsed), WAI-ARIA `role="separator"` (`aria-orientation="vertical"`, deterministic half-up integer
+  `aria-valuemin`/`aria-valuemax`/`aria-valuenow`, `tabindex="0"`), optional `.fuaran-split-collapse-toggle` button,
+  Strict-CSP pane flex rules (zero raw inline `style`), and pointer-capture drag + keyboard arrow/`Home`/`End`/collapse
+  state writes routed through default-deny `canDispatch`.

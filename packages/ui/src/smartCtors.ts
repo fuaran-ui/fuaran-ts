@@ -1420,6 +1420,10 @@ export interface MasonryLayoutOptions<TMsg> extends PrintBreakOptions {
 export interface SplitPanelOptions<TMsg> {
   readonly id: NodeId | string;
   readonly weight?: number;
+  readonly weightStateKey?: string;
+  readonly collapsedStateKey?: string;
+  readonly minWeight?: number;
+  readonly maxWeight?: number;
   readonly children?: readonly Node<TMsg>[];
 }
 
@@ -2339,7 +2343,17 @@ export const fuaran = {
   splitPanel<TMsg>(o: SplitPanelOptions<TMsg>): Node<TMsg> {
     return buildNode(o.id, {
       kind: 'Layout',
-      layout: { kind: 'SplitPanel', spec: { weight: o.weight ?? 0.5, children: o.children ?? [] } },
+      layout: {
+        kind: 'SplitPanel',
+        spec: {
+          weight: o.weight ?? 0.5,
+          children: o.children ?? [],
+          ...(o.weightStateKey !== undefined ? { weightStateKey: o.weightStateKey } : {}),
+          ...(o.collapsedStateKey !== undefined ? { collapsedStateKey: o.collapsedStateKey } : {}),
+          ...(o.minWeight !== undefined ? { minWeight: o.minWeight } : {}),
+          ...(o.maxWeight !== undefined ? { maxWeight: o.maxWeight } : {}),
+        },
+      },
     });
   },
   tabs<TMsg>(o: TabsOptions<TMsg>): Node<TMsg> {

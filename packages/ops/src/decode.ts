@@ -9399,7 +9399,47 @@ const decodeBoxLegacy = specDecoder('Box', {
   themeScope: { dec: decodeThemeScopeMap },
 });
 
-const decodeSplitPanelSpec = specDecoder('SplitPanel');
+const decodeSplitPanelStateKey =
+  (fieldName: string) =>
+  (w: Walk, p: string, j: JsonAst): R<string> => {
+    const s = requireString(w, p, j);
+    if (!s.ok) return s;
+    if (s.value.trim().length === 0) return wrongType(p, `non-empty ${fieldName} string`);
+    if (s.value.startsWith('host.')) {
+      return wrongType(
+        p,
+        "user-space State key (the 'host.' prefix is reserved for host-owned state)",
+      );
+    }
+    return s;
+  };
+
+const decodeSplitPanelBound = (w: Walk, p: string, j: JsonAst): R<number> => {
+  const n = requireFloat(w, p, j);
+  if (!n.ok) return n;
+  if (!Number.isFinite(n.value) || n.value < 0.05 || n.value > 0.95) {
+    return wrongType(p, 'a finite number in [0.05, 0.95]');
+  }
+  return n;
+};
+
+const decodeSplitPanelSpec = specDecoder(
+  'SplitPanel',
+  {
+    weightStateKey: { dec: decodeSplitPanelStateKey('weightStateKey') },
+    collapsedStateKey: { dec: decodeSplitPanelStateKey('collapsedStateKey') },
+    minWeight: { dec: decodeSplitPanelBound },
+    maxWeight: { dec: decodeSplitPanelBound },
+  },
+  (spec, _w, path) => {
+    const effMin = spec.minWeight ?? 0.05;
+    const effMax = spec.maxWeight ?? 0.95;
+    if (effMin > effMax) {
+      return wrongType(`${path}.maxWeight`, 'a bound >= minWeight');
+    }
+    return ok(spec);
+  },
+);
 
 const decodeTabHeader = (w: Walk, path: string, j: JsonAst): R<TabHeader> => {
   const fo = requireObject(w, path, j);

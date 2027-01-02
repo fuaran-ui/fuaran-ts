@@ -114,6 +114,40 @@ body {
   min-width: 0;
 }
 
+.fuaran-split-interactive {
+  align-items: stretch;
+  gap: 0;
+}
+
+.fuaran-split-collapsed {
+  gap: 0;
+}
+
+.fuaran-split-pane-collapsed {
+  overflow: hidden;
+  min-inline-size: 0;
+  inline-size: 0;
+  padding: 0;
+  border-width: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.fuaran-split-divider {
+  flex: 0 0 auto;
+  inline-size: var(--fuaran-split-divider-width, 6px);
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  position: relative;
+}
+
+.fuaran-split-collapse-toggle {
+  flex: 0 0 auto;
+  align-self: center;
+  cursor: pointer;
+}
+
 .fuaran-tabs-bar {
   display: flex;
 }

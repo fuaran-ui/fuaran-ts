@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = 'e4d34ec6c57006d0a49b585a19d9e2db65ee3e02cfc22d44b29d0a9b6a2201f5';
+export const IDL_SHA256 = 'ae90174ae8a343b2259719f2a8bd9a1ba42cae811973d26e70acee826f72a519';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -1267,6 +1267,10 @@ export const KIND_FIELDS = {
   SplitPanel: [
     { name: 'children', opt: 'required', type: T_list_node },
     { name: 'weight', opt: 'required', type: T_float },
+    { name: 'weightStateKey', opt: 'optional', type: T_str },
+    { name: 'collapsedStateKey', opt: 'optional', type: T_str },
+    { name: 'minWeight', opt: 'optional', type: T_float },
+    { name: 'maxWeight', opt: 'optional', type: T_float },
   ],
   Stepper: [
     {

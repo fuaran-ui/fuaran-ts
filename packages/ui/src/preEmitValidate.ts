@@ -25,6 +25,7 @@ import type {
   FormFieldKind,
   InputKind,
   Node,
+  SplitPanelSpec,
   TextSource,
 } from '@fuaran-ui/schema';
 import type {
@@ -587,6 +588,17 @@ export type PreEmitDefect =
       readonly code: 'BUTTON_MENU_INVALID';
       readonly nodeId: string;
       readonly problem: string;
+    }
+  /**
+   * FUARAN228 (error, Phase 3342, D119) — a `SplitPanel` declares an invalid
+   * interactive field (`weightStateKey`, `collapsedStateKey`, `minWeight`, or
+   * `maxWeight`).
+   */
+  | {
+      readonly code: 'SPLIT_PANEL_FIELD_INVALID';
+      readonly nodeId: string;
+      readonly field: 'weightStateKey' | 'collapsedStateKey' | 'minWeight' | 'maxWeight';
+      readonly problem: string;
     };
 
 /**
@@ -652,6 +664,7 @@ export const PRE_EMIT_FUARAN_CODES = {
   ROW_BUTTON_PREDICATE: 'FUARAN219',
   TREE_GRID_FIELD_INVALID: 'FUARAN226',
   BUTTON_MENU_INVALID: 'FUARAN227',
+  SPLIT_PANEL_FIELD_INVALID: 'FUARAN228',
 } as const satisfies { readonly [K in PreEmitDefect['code']]: `FUARAN${string}` };
 
 /** A canonical pre-emit defect code this host raises (Phase 2418). */
@@ -912,6 +925,11 @@ export function describePreEmitDefect(d: PreEmitDefect): string {
       return says(
         'FUARAN227',
         `button '${d.nodeId}' declares invalid action menu: ${d.problem} (Phase 3341, D118)`,
+      );
+    case 'SPLIT_PANEL_FIELD_INVALID':
+      return says(
+        'FUARAN228',
+        `splitPanel '${d.nodeId}' declares invalid ${d.field}: ${d.problem} (Phase 3342, D119)`,
       );
   }
 }
@@ -1181,6 +1199,74 @@ function runPreEmit<TMsg>(
           nodeId,
           field: 'expandedStateKey',
           problem: `expandedStateKey ('${spec.expandedStateKey}') must not start with the reserved 'host.' prefix`,
+        });
+      }
+    }
+  };
+
+  // FUARAN228 (Phase 3342, D119): interactive SplitPanel invariants.
+  const checkSplitPanel = (nodeId: string, spec: SplitPanelSpec<TMsg>): void => {
+    const checkKey = (
+      field: 'weightStateKey' | 'collapsedStateKey',
+      key: string | undefined,
+    ): void => {
+      if (key === undefined) return;
+      if (key.trim().length === 0) {
+        defects.push({
+          code: 'SPLIT_PANEL_FIELD_INVALID',
+          nodeId,
+          field,
+          problem: `${field} must be a non-empty state key`,
+        });
+      } else if (key.startsWith('host.')) {
+        defects.push({
+          code: 'SPLIT_PANEL_FIELD_INVALID',
+          nodeId,
+          field,
+          problem: `${field} ('${key}') must not start with the reserved 'host.' prefix`,
+        });
+      }
+    };
+    checkKey('weightStateKey', spec.weightStateKey);
+    checkKey('collapsedStateKey', spec.collapsedStateKey);
+
+    let minOk = true;
+    if (
+      spec.minWeight !== undefined &&
+      (!Number.isFinite(spec.minWeight) || spec.minWeight < 0.05 || spec.minWeight > 0.95)
+    ) {
+      defects.push({
+        code: 'SPLIT_PANEL_FIELD_INVALID',
+        nodeId,
+        field: 'minWeight',
+        problem: 'minWeight must be a finite number in [0.05, 0.95]',
+      });
+      minOk = false;
+    }
+
+    let maxOk = true;
+    if (
+      spec.maxWeight !== undefined &&
+      (!Number.isFinite(spec.maxWeight) || spec.maxWeight < 0.05 || spec.maxWeight > 0.95)
+    ) {
+      defects.push({
+        code: 'SPLIT_PANEL_FIELD_INVALID',
+        nodeId,
+        field: 'maxWeight',
+        problem: 'maxWeight must be a finite number in [0.05, 0.95]',
+      });
+      maxOk = false;
+    }
+
+    if (minOk && maxOk) {
+      const effMin = spec.minWeight ?? 0.05;
+      const effMax = spec.maxWeight ?? 0.95;
+      if (effMin > effMax) {
+        defects.push({
+          code: 'SPLIT_PANEL_FIELD_INVALID',
+          nodeId,
+          field: 'maxWeight',
+          problem: `minWeight (${effMin}) must not exceed maxWeight (${effMax})`,
         });
       }
     }
@@ -2147,6 +2233,9 @@ function runPreEmit<TMsg>(
             break;
           }
           case 'SplitPanel':
+            checkSplitPanel(n.id, layout.spec);
+            layout.spec.children.forEach(walk);
+            break;
           case 'Stepper':
           case 'SummaryList':
           case 'ScrollArea':

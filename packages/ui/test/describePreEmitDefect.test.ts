@@ -216,6 +216,12 @@ const samples: {
     nodeId,
     problem: 'button must declare either onClick or at least one menu item',
   },
+  SPLIT_PANEL_FIELD_INVALID: {
+    code: 'SPLIT_PANEL_FIELD_INVALID',
+    nodeId,
+    field: 'weightStateKey',
+    problem: "weightStateKey ('host.split') must not start with the reserved 'host.' prefix",
+  },
 };
 
 describe('describePreEmitDefect', () => {

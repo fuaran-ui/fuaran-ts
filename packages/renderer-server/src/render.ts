@@ -775,15 +775,85 @@ const renderLayoutInto = (
     }
 
     case 'SplitPanel': {
-      const weightLeft = Math.max(0, Math.min(1, layout.spec.weight));
-      const weightRight = 1 - weightLeft;
+      const spec = layout.spec;
+      const isInteractive =
+        spec.weightStateKey !== undefined || spec.collapsedStateKey !== undefined;
       // Preserve pre-3064 CSP style-collector registration order: children walk
       // before `split-left` and `split-right` register into `ctx.styles`.
       const leftBuf: string[] = [];
       const rightBuf: string[] = [];
-      for (let i = 0; i < layout.spec.children.length; i++) {
-        renderNodeInto(ctx, layout.spec.children[i]!, i === 0 ? leftBuf : rightBuf);
+      for (let i = 0; i < spec.children.length; i++) {
+        renderNodeInto(ctx, spec.children[i]!, i === 0 ? leftBuf : rightBuf);
       }
+      if (!isInteractive) {
+        const weightLeft = Math.max(0, Math.min(1, spec.weight));
+        const weightRight = 1 - weightLeft;
+        const leftCsp = cspStyle(
+          ctx,
+          parentNodeId,
+          'split-left',
+          cspDeclarations.splitPane(weightLeft),
+          `flex:${weightLeft.toFixed(6)} 1 0`,
+        );
+        const rightCsp = cspStyle(
+          ctx,
+          parentNodeId,
+          'split-right',
+          cspDeclarations.splitPane(weightRight),
+          `flex:${weightRight.toFixed(6)} 1 0`,
+        );
+        out.push('<div class="fuaran-layout-split-panel">');
+        pushOpenStatic(out, 'div', [
+          ['class', `fuaran-split-pane fuaran-split-pane-left${leftCsp.classSuffix}`],
+          ...leftCsp.styleAttrs,
+        ]);
+        for (let i = 0; i < leftBuf.length; i++) out.push(leftBuf[i]!);
+        pushClose(out, 'div');
+        pushOpenStatic(out, 'div', [
+          ['class', `fuaran-split-pane fuaran-split-pane-right${rightCsp.classSuffix}`],
+          ...rightCsp.styleAttrs,
+        ]);
+        for (let i = 0; i < rightBuf.length; i++) out.push(rightBuf[i]!);
+        pushClose(out, 'div');
+        out.push('</div>');
+        return;
+      }
+
+      const rawMin =
+        spec.minWeight !== undefined &&
+        Number.isFinite(spec.minWeight) &&
+        spec.minWeight >= 0.05 &&
+        spec.minWeight <= 0.95
+          ? spec.minWeight
+          : 0.05;
+      const rawMax =
+        spec.maxWeight !== undefined &&
+        Number.isFinite(spec.maxWeight) &&
+        spec.maxWeight >= 0.05 &&
+        spec.maxWeight <= 0.95
+          ? spec.maxWeight
+          : 0.95;
+      const minW = rawMin <= rawMax ? rawMin : 0.05;
+      const maxW = rawMin <= rawMax ? rawMax : 0.95;
+      const stateWeightRaw =
+        spec.weightStateKey !== undefined ? readState(ctx.sources, spec.weightStateKey) : undefined;
+      const fallbackWeight = Number.isFinite(spec.weight) ? spec.weight : 0.5;
+      const rawWeight =
+        typeof stateWeightRaw === 'number' && Number.isFinite(stateWeightRaw)
+          ? stateWeightRaw
+          : fallbackWeight;
+      const effWeight = Math.max(minW, Math.min(maxW, rawWeight));
+      const stateCollapsedRaw =
+        spec.collapsedStateKey !== undefined
+          ? readState(ctx.sources, spec.collapsedStateKey)
+          : undefined;
+      const collapsed = typeof stateCollapsedRaw === 'boolean' ? stateCollapsedRaw : false;
+      const weightLeft = collapsed ? 0 : effWeight;
+      const weightRight = collapsed ? 1 : 1 - effWeight;
+      const pctMin = Math.floor(minW * 100 + 0.5);
+      const pctMax = Math.floor(maxW * 100 + 0.5);
+      const pctNow = collapsed ? 0 : Math.floor(effWeight * 100 + 0.5);
+
       const leftCsp = cspStyle(
         ctx,
         parentNodeId,
@@ -798,13 +868,47 @@ const renderLayoutInto = (
         cspDeclarations.splitPane(weightRight),
         `flex:${weightRight.toFixed(6)} 1 0`,
       );
-      out.push('<div class="fuaran-layout-split-panel">');
+
       pushOpenStatic(out, 'div', [
-        ['class', `fuaran-split-pane fuaran-split-pane-left${leftCsp.classSuffix}`],
+        [
+          'class',
+          collapsed
+            ? 'fuaran-layout-split-panel fuaran-split-interactive fuaran-split-collapsed'
+            : 'fuaran-layout-split-panel fuaran-split-interactive',
+        ],
+        ...(collapsed ? ([['data-collapsed', 'true']] as const) : []),
+      ]);
+      pushOpenStatic(out, 'div', [
+        [
+          'class',
+          `${collapsed ? 'fuaran-split-pane fuaran-split-pane-left fuaran-split-pane-collapsed' : 'fuaran-split-pane fuaran-split-pane-left'}${leftCsp.classSuffix}`,
+        ],
         ...leftCsp.styleAttrs,
+        ...(collapsed ? ([['aria-hidden', 'true']] as const) : []),
       ]);
       for (let i = 0; i < leftBuf.length; i++) out.push(leftBuf[i]!);
       pushClose(out, 'div');
+      pushOpenStatic(out, 'div', [
+        ['class', 'fuaran-split-divider'],
+        ['role', 'separator'],
+        ['aria-orientation', 'vertical'],
+        ['aria-valuemin', String(pctMin)],
+        ['aria-valuemax', String(pctMax)],
+        ['aria-valuenow', String(pctNow)],
+        ['aria-label', 'Resize panes'],
+        ['tabindex', '0'],
+      ]);
+      pushClose(out, 'div');
+      if (spec.collapsedStateKey !== undefined) {
+        pushOpenStatic(out, 'button', [
+          ['class', 'fuaran-split-collapse-toggle'],
+          ['type', 'button'],
+          ['aria-expanded', collapsed ? 'false' : 'true'],
+          ['aria-label', collapsed ? 'Expand pane' : 'Collapse pane'],
+        ]);
+        out.push(collapsed ? '\u25B8' : '\u25C2');
+        pushClose(out, 'button');
+      }
       pushOpenStatic(out, 'div', [
         ['class', `fuaran-split-pane fuaran-split-pane-right${rightCsp.classSuffix}`],
         ...rightCsp.styleAttrs,

@@ -6,12 +6,12 @@
 //  reference CSS keys off them).
 // ============================================================================
 
-import type { CSSProperties, KeyboardEvent, ReactElement, ReactNode } from 'react';
+import type { CSSProperties, KeyboardEvent, PointerEvent, ReactElement, ReactNode } from 'react';
 import { useEffect, useRef } from 'react';
 
-import type { LayoutKind, Node, TabHeader } from '@fuaran-ui/schema';
+import type { LayoutKind, Node, SplitPanelSpec, TabHeader } from '@fuaran-ui/schema';
 
-import { renderText, tryResolve, tryResolveFieldValue } from '../bindings.js';
+import { readState, renderText, tryResolve, tryResolveFieldValue } from '../bindings.js';
 import { boxRoleTagAndClass, gridFact, masonryFact, printBreakClasses } from '../classNames.js';
 import type { RenderContext } from '../context.js';
 import { runAction, writeBackTo } from '../context.js';
@@ -202,6 +202,200 @@ const isEditableEventTarget = (target: EventTarget | null): boolean => {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 };
 
+const splitPct = (w: number): number => Math.floor(w * 100 + 0.5);
+
+const clampSplitWeight = (minW: number, maxW: number, value: number): number =>
+  Number.isFinite(value) ? Math.max(minW, Math.min(maxW, value)) : minW;
+
+const InteractiveSplitPanel = <TMsg,>({
+  ctx,
+  spec,
+  left,
+  right,
+}: {
+  readonly ctx: RenderContext<TMsg>;
+  readonly spec: SplitPanelSpec<TMsg>;
+  readonly left: readonly ReactElement[];
+  readonly right: readonly ReactElement[];
+}): ReactElement => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const draggingRef = useRef<boolean>(false);
+
+  const rawMin =
+    spec.minWeight !== undefined &&
+    Number.isFinite(spec.minWeight) &&
+    spec.minWeight >= 0.05 &&
+    spec.minWeight <= 0.95
+      ? spec.minWeight
+      : 0.05;
+  const rawMax =
+    spec.maxWeight !== undefined &&
+    Number.isFinite(spec.maxWeight) &&
+    spec.maxWeight >= 0.05 &&
+    spec.maxWeight <= 0.95
+      ? spec.maxWeight
+      : 0.95;
+  const minW = rawMin <= rawMax ? rawMin : 0.05;
+  const maxW = rawMin <= rawMax ? rawMax : 0.95;
+
+  const stateWeightRaw =
+    spec.weightStateKey !== undefined ? readState(ctx.sources, spec.weightStateKey) : undefined;
+  const fallbackWeight = Number.isFinite(spec.weight) ? spec.weight : 0.5;
+  const rawWeight =
+    typeof stateWeightRaw === 'number' && Number.isFinite(stateWeightRaw)
+      ? stateWeightRaw
+      : fallbackWeight;
+  const effWeight = clampSplitWeight(minW, maxW, rawWeight);
+
+  const stateCollapsedRaw =
+    spec.collapsedStateKey !== undefined
+      ? readState(ctx.sources, spec.collapsedStateKey)
+      : undefined;
+  const collapsed = typeof stateCollapsedRaw === 'boolean' ? stateCollapsedRaw : false;
+
+  const leftWeight = collapsed ? 0 : effWeight;
+  const rightWeight = collapsed ? 1 : 1 - effWeight;
+  const pctMin = splitPct(minW);
+  const pctMax = splitPct(maxW);
+  const pctNow = collapsed ? 0 : splitPct(effWeight);
+
+  const dispatchWeight = (nextW: number): void => {
+    const key = spec.weightStateKey;
+    if (key === undefined || key.startsWith('host.')) return;
+    runAction(ctx, { kind: 'SetState', key, value: clampSplitWeight(minW, maxW, nextW) });
+  };
+
+  const dispatchToggleCollapse = (): void => {
+    const key = spec.collapsedStateKey;
+    if (key === undefined || key.startsWith('host.')) return;
+    runAction(ctx, { kind: 'SetState', key, value: !collapsed });
+  };
+
+  const applyPointer = (clientX: number): void => {
+    if (spec.weightStateKey === undefined) return;
+    const el = containerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (!Number.isFinite(rect.width) || rect.width <= 0) return;
+    const raw = (clientX - rect.left) / rect.width;
+    const rounded = Math.round(clampSplitWeight(minW, maxW, raw) * 10000) / 10000;
+    dispatchWeight(rounded);
+  };
+
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>): void => {
+    if (spec.weightStateKey === undefined) return;
+    e.preventDefault();
+    draggingRef.current = true;
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      // jsdom or synthetic pointer events may not implement capture
+    }
+    applyPointer(e.clientX);
+  };
+
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>): void => {
+    if (!draggingRef.current || spec.weightStateKey === undefined) return;
+    e.preventDefault();
+    applyPointer(e.clientX);
+  };
+
+  const onPointerUp = (e: PointerEvent<HTMLDivElement>): void => {
+    if (!draggingRef.current) return;
+    draggingRef.current = false;
+    try {
+      e.currentTarget.releasePointerCapture?.(e.pointerId);
+    } catch {
+      // ignore
+    }
+  };
+
+  const onSeparatorKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+    if (spec.weightStateKey !== undefined) {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        dispatchWeight(Math.round((effWeight - 0.05) * 10000) / 10000);
+        return;
+      }
+      if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        dispatchWeight(Math.round((effWeight + 0.05) * 10000) / 10000);
+        return;
+      }
+      if (e.key === 'Home') {
+        e.preventDefault();
+        dispatchWeight(minW);
+        return;
+      }
+      if (e.key === 'End') {
+        e.preventDefault();
+        dispatchWeight(maxW);
+        return;
+      }
+    }
+    if (spec.collapsedStateKey !== undefined && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      dispatchToggleCollapse();
+    }
+  };
+
+  return (
+    <div
+      ref={containerRef}
+      className={
+        collapsed
+          ? 'fuaran-layout-split-panel fuaran-split-interactive fuaran-split-collapsed'
+          : 'fuaran-layout-split-panel fuaran-split-interactive'
+      }
+      {...(collapsed ? { 'data-collapsed': 'true' } : {})}
+    >
+      <div
+        className={
+          collapsed
+            ? 'fuaran-split-pane fuaran-split-pane-left fuaran-split-pane-collapsed'
+            : 'fuaran-split-pane fuaran-split-pane-left'
+        }
+        style={{ flex: `${leftWeight.toFixed(6)} 1 0` }}
+        {...(collapsed ? { 'aria-hidden': 'true' } : {})}
+      >
+        {left}
+      </div>
+      <div
+        className="fuaran-split-divider"
+        role="separator"
+        aria-orientation="vertical"
+        aria-valuemin={pctMin}
+        aria-valuemax={pctMax}
+        aria-valuenow={pctNow}
+        aria-label="Resize panes"
+        tabIndex={0}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        onKeyDown={onSeparatorKeyDown}
+      />
+      {spec.collapsedStateKey !== undefined && (
+        <button
+          className="fuaran-split-collapse-toggle"
+          type="button"
+          aria-expanded={collapsed ? 'false' : 'true'}
+          aria-label={collapsed ? 'Expand pane' : 'Collapse pane'}
+          onClick={() => dispatchToggleCollapse()}
+        >
+          {collapsed ? '\u25B8' : '\u25C2'}
+        </button>
+      )}
+      <div
+        className="fuaran-split-pane fuaran-split-pane-right"
+        style={{ flex: `${rightWeight.toFixed(6)} 1 0` }}
+      >
+        {right}
+      </div>
+    </div>
+  );
+};
+
 export const renderLayout = <TMsg,>(
   ctx: RenderContext<TMsg>,
   parentNodeId: string,
@@ -314,11 +508,14 @@ export const renderLayout = <TMsg,>(
     }
 
     case 'SplitPanel': {
-      const weightLeft = Math.max(0, Math.min(1, layout.spec.weight));
-      const weightRight = 1 - weightLeft;
       const rendered = renderChildren(ctx, layout.spec.children);
       const left = rendered.length > 0 ? rendered.slice(0, 1) : [];
       const right = rendered.length > 1 ? rendered.slice(1) : [];
+      if (layout.spec.weightStateKey !== undefined || layout.spec.collapsedStateKey !== undefined) {
+        return <InteractiveSplitPanel ctx={ctx} spec={layout.spec} left={left} right={right} />;
+      }
+      const weightLeft = Math.max(0, Math.min(1, layout.spec.weight));
+      const weightRight = 1 - weightLeft;
       return (
         <div className="fuaran-layout-split-panel">
           <div

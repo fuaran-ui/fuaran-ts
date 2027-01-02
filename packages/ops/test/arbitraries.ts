@@ -1104,10 +1104,25 @@ function layoutKindArb(depth: number): fc.Arbitrary<LayoutKind<unknown>> {
           }) as LayoutKind<unknown>,
       ),
     fc
-      .tuple(finiteFloatArb, kids)
+      .tuple(
+        finiteFloatArb,
+        kids,
+        fc.option(fc.constant('split.weight'), { nil: undefined }),
+        fc.option(fc.constant('split.collapsed'), { nil: undefined }),
+        fc.boolean(),
+      )
       .map(
-        ([weight, children]) =>
-          ({ kind: 'SplitPanel', spec: { weight, children } }) as LayoutKind<unknown>,
+        ([weight, children, weightStateKey, collapsedStateKey, withBounds]) =>
+          ({
+            kind: 'SplitPanel',
+            spec: {
+              weight,
+              children,
+              ...(weightStateKey !== undefined ? { weightStateKey } : {}),
+              ...(collapsedStateKey !== undefined ? { collapsedStateKey } : {}),
+              ...(withBounds ? { minWeight: 0.2, maxWeight: 0.8 } : {}),
+            },
+          }) as LayoutKind<unknown>,
       ),
     fc.tuple(orientationArb, kids, bindingIntArb).map(
       ([orientation, children, activeIndex]) =>

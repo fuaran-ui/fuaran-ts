@@ -518,6 +518,83 @@ const updateField = (
             return patch(coerce.float(value), (x) =>
               lay({ kind: 'SplitPanel', spec: { ...s, weight: x } }),
             );
+          case 'WeightStateKey': {
+            const r = coerce.stringOption(value);
+            if (!r.ok) return typeMismatch(r.error);
+            const x = r.value;
+            if (x !== undefined) {
+              if (x.trim().length === 0) {
+                return typeMismatch("SplitPanel 'weightStateKey' must be a non-empty string");
+              }
+              if (x.startsWith('host.')) {
+                return typeMismatch("SplitPanel 'weightStateKey' must not start with 'host.'");
+              }
+            }
+            const nextSpec = { ...s };
+            if (x === undefined) delete (nextSpec as { weightStateKey?: string }).weightStateKey;
+            else (nextSpec as { weightStateKey?: string }).weightStateKey = x;
+            return updated(lay({ kind: 'SplitPanel', spec: nextSpec }));
+          }
+          case 'CollapsedStateKey': {
+            const r = coerce.stringOption(value);
+            if (!r.ok) return typeMismatch(r.error);
+            const x = r.value;
+            if (x !== undefined) {
+              if (x.trim().length === 0) {
+                return typeMismatch("SplitPanel 'collapsedStateKey' must be a non-empty string");
+              }
+              if (x.startsWith('host.')) {
+                return typeMismatch("SplitPanel 'collapsedStateKey' must not start with 'host.'");
+              }
+            }
+            const nextSpec = { ...s };
+            if (x === undefined)
+              delete (nextSpec as { collapsedStateKey?: string }).collapsedStateKey;
+            else (nextSpec as { collapsedStateKey?: string }).collapsedStateKey = x;
+            return updated(lay({ kind: 'SplitPanel', spec: nextSpec }));
+          }
+          case 'MinWeight': {
+            let x: number | undefined;
+            if (value !== null) {
+              const r = coerce.float(value);
+              if (!r.ok) return typeMismatch(r.error);
+              x = r.value;
+              if (!Number.isFinite(x) || x < 0.05 || x > 0.95) {
+                return typeMismatch(
+                  "SplitPanel 'minWeight' must be a finite number in [0.05, 0.95]",
+                );
+              }
+              const effMax = s.maxWeight ?? 0.95;
+              if (x > effMax) {
+                return typeMismatch("SplitPanel 'minWeight' must not exceed 'maxWeight'");
+              }
+            }
+            const nextSpec = { ...s };
+            if (x === undefined) delete (nextSpec as { minWeight?: number }).minWeight;
+            else (nextSpec as { minWeight?: number }).minWeight = x;
+            return updated(lay({ kind: 'SplitPanel', spec: nextSpec }));
+          }
+          case 'MaxWeight': {
+            let x: number | undefined;
+            if (value !== null) {
+              const r = coerce.float(value);
+              if (!r.ok) return typeMismatch(r.error);
+              x = r.value;
+              if (!Number.isFinite(x) || x < 0.05 || x > 0.95) {
+                return typeMismatch(
+                  "SplitPanel 'maxWeight' must be a finite number in [0.05, 0.95]",
+                );
+              }
+              const effMin = s.minWeight ?? 0.05;
+              if (effMin > x) {
+                return typeMismatch("SplitPanel 'maxWeight' must not be less than 'minWeight'");
+              }
+            }
+            const nextSpec = { ...s };
+            if (x === undefined) delete (nextSpec as { maxWeight?: number }).maxWeight;
+            else (nextSpec as { maxWeight?: number }).maxWeight = x;
+            return updated(lay({ kind: 'SplitPanel', spec: nextSpec }));
+          }
           case 'Children':
             return { tag: 'notSupported' };
           default:
