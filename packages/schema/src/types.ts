@@ -2475,7 +2475,21 @@ export interface ToggleSpec<TMsg = unknown> extends Omit<IdlSpec<'Toggle', TMsg>
   readonly onChange?: (value: boolean) => Action<TMsg>;
 }
 
-export interface ButtonSpec<TMsg> extends IdlSpec<'Button', TMsg> {
+/**
+ * Phase 3341 (D118) — one secondary action item in `ButtonSpec.menu`
+ * (WIRE_FORMAT §3.6.54, bounded by `MAX_BUTTON_MENU_ITEMS = 32` per §21.13).
+ * `disabled` omits on the wire at `false` and `tone` omits at `'Default'`;
+ * this host spells both defaults as optional so callers omit them when at default.
+ */
+export interface ButtonMenuItem<TMsg = unknown> extends Omit<
+  IdlRecord<'ButtonMenuItem', TMsg>,
+  'disabled' | 'tone'
+> {
+  readonly disabled?: boolean;
+  readonly tone?: ToneVariant;
+}
+
+export interface ButtonSpec<TMsg> extends Omit<IdlSpec<'Button', TMsg>, 'menu'> {
   readonly tooltip?: TextSource;
   /**
    * Optional bound disabled-state. Absent (the default) means the button is
@@ -2487,6 +2501,14 @@ export interface ButtonSpec<TMsg> extends IdlSpec<'Button', TMsg> {
    * / `TabsSpec.activeTag`).
    */
   readonly disabled?: Binding<boolean>;
+  /**
+   * Phase 3341 (D118) — optional bounded secondary action items (WIRE_FORMAT §3.6.54,
+   * at most `MAX_BUTTON_MENU_ITEMS = 32` per §21.13). The IDL declares the member
+   * omit-at-default (`[]`); this host spells the default as ABSENT, so every
+   * `ButtonSpec` written before the member existed still type-checks. Absent and
+   * `[]` are one fact and encode identically (the member is omitted).
+   */
+  readonly menu?: readonly ButtonMenuItem<TMsg>[];
 }
 
 export interface SelectSpec<TMsg> extends Omit<
@@ -3555,6 +3577,8 @@ export interface RecordTypes<TMsg> {
   readonly AffordanceAlias: AffordanceAlias;
   /** Phase 3363 — one item in a `CellKindErased.ButtonGroup`. */
   readonly ButtonGroupItem: ButtonGroupItem<TMsg>;
+  /** Phase 3341 (D118) — one secondary action item in `ButtonSpec.menu`. */
+  readonly ButtonMenuItem: ButtonMenuItem<TMsg>;
   readonly ChartHandle: ChartHandle;
   readonly ChartRegion: ChartRegion;
   readonly ChartInterval: ChartInterval;
@@ -3644,6 +3668,7 @@ export interface FieldOverlay {
   readonly 'Chart.source': Binding<readonly unknown[]>;
   readonly 'Accessibility.role': AriaRole;
   readonly 'Button.icon': IconSource;
+  readonly 'ButtonMenuItem.icon': IconSource;
   readonly 'Callout.icon': IconSource;
   readonly 'Fact.icon': IconSource;
   readonly 'Metric.icon': IconSource;

@@ -29,6 +29,7 @@ import type {
   Action,
   BadgeSpec,
   Binding,
+  ButtonMenuItem,
   ButtonSpec,
   CalloutSpec,
   CardSpec,
@@ -262,6 +263,13 @@ const progress: ProgressSpec = withDefaults('Progress', { fraction: staticBindin
 
 // ─── Input defaults ────────────────────────────────────────────────────────
 
+const buttonMenuItem = <TMsg>(): ButtonMenuItem<TMsg> => ({
+  label: emptyLiteral,
+  action: noActions<TMsg>(),
+  disabled: false,
+  tone: 'Default',
+});
+
 const button = <TMsg>(): ButtonSpec<TMsg> => ({
   label: emptyLiteral,
   onClick: noActions<TMsg>(),
@@ -462,6 +470,7 @@ export const defaults = {
   icon,
   callout,
   progress,
+  buttonMenuItem,
   button,
   select,
   form,

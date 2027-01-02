@@ -2117,6 +2117,11 @@ const renderToggle = (
   );
 };
 
+const menuItemToneClass = (tone: ToneVariant | undefined): string =>
+  tone === undefined || tone === 'Default'
+    ? 'fuaran-button-menu-item'
+    : `fuaran-button-menu-item fuaran-button-menu-item-${tone.toLowerCase()}`;
+
 const renderButton = (
   ctx: ServerContext,
   style: SemanticStyle,
@@ -2131,18 +2136,125 @@ const renderButton = (
   const tooltip = spec.tooltip !== undefined ? renderText(ctx.sources, spec.tooltip) : undefined;
   const isDisabled =
     spec.disabled !== undefined ? tryResolve(ctx.sources, spec.disabled) === true : false;
-  const attrs: Attr[] = [['class', className]];
-  if (tooltip !== undefined) attrs.push(['title', tooltip]);
-  if (spec.onClick.kind === 'CommitLocal') attrs.push(['data-fuaran-commit', spec.onClick.nodeId]);
-  // Phase 951 — before `disabled`, matching the F# server renderer's order.
-  attrs.push(...semanticAttrs);
-  if (isDisabled) attrs.push(['disabled', true]);
   const label = renderText(ctx.sources, spec.label);
-  // Icon-bearing buttons lead with the uniform icon hook; icon-less buttons
-  // keep the plain text shape (markup unchanged for existing trees).
-  return spec.icon !== undefined
-    ? el('button', attrs, iconHook('fuaran-button-icon', spec.icon) + escapeText(label))
-    : textEl('button', attrs, label);
+  const menu = spec.menu ?? [];
+
+  if (menu.length === 0) {
+    const attrs: Attr[] = [['class', className]];
+    if (tooltip !== undefined) attrs.push(['title', tooltip]);
+    if (spec.onClick !== undefined && spec.onClick.kind === 'CommitLocal') {
+      attrs.push(['data-fuaran-commit', spec.onClick.nodeId]);
+    }
+    // Phase 951 — before `disabled`, matching the F# server renderer's order.
+    attrs.push(...semanticAttrs);
+    if (isDisabled) attrs.push(['disabled', true]);
+    // Icon-bearing buttons lead with the uniform icon hook; icon-less buttons
+    // keep the plain text shape (markup unchanged for existing trees).
+    return spec.icon !== undefined
+      ? el('button', attrs, iconHook('fuaran-button-icon', spec.icon) + escapeText(label))
+      : textEl('button', attrs, label);
+  }
+
+  // Phase 3341 (D118; WIRE_FORMAT §3.6.54) — deterministic zero-JS `<details>`
+  // disclosure floor matching F# `ElementPlan.InputPlan.button` byte-for-byte.
+  const chevronHtml = textEl(
+    'span',
+    [
+      ['class', 'fuaran-button-menu-chevron'],
+      ['aria-hidden', 'true'],
+    ],
+    '\u25BE',
+  );
+  const itemsHtml = menu
+    .map((item, index) => {
+      const itemLabel = renderText(ctx.sources, item.label);
+      const itemDisabled = isDisabled || item.disabled === true;
+      const itemAttrs: Attr[] = [
+        ['class', menuItemToneClass(item.tone)],
+        ['type', 'button'],
+        ['role', 'menuitem'],
+        ['data-menu-index', String(index)],
+      ];
+      if (item.action.kind === 'CommitLocal') {
+        itemAttrs.push(['data-fuaran-commit', item.action.nodeId]);
+      }
+      if (itemDisabled) {
+        itemAttrs.push(['aria-disabled', 'true'], ['disabled', true]);
+      }
+      return item.icon !== undefined
+        ? el('button', itemAttrs, iconHook('fuaran-button-icon', item.icon) + escapeText(itemLabel))
+        : textEl('button', itemAttrs, itemLabel);
+    })
+    .join('');
+  const menuListHtml = el(
+    'div',
+    [
+      ['class', 'fuaran-button-menu-list'],
+      ['role', 'menu'],
+    ],
+    itemsHtml,
+  );
+
+  if (spec.onClick === undefined) {
+    const detailsAttrs: Attr[] = [
+      [
+        'class',
+        isDisabled ? 'fuaran-button-menu fuaran-button-menu-disabled' : 'fuaran-button-menu',
+      ],
+    ];
+    if (isDisabled) detailsAttrs.push(['aria-disabled', 'true']);
+
+    const summaryAttrs: Attr[] = [['class', `${className} fuaran-button-menu-trigger`]];
+    if (tooltip !== undefined) summaryAttrs.push(['title', tooltip]);
+    summaryAttrs.push(...semanticAttrs);
+    if (isDisabled) summaryAttrs.push(['aria-disabled', 'true'], ['tabindex', '-1']);
+
+    const summaryInner =
+      (spec.icon !== undefined ? iconHook('fuaran-button-icon', spec.icon) : '') +
+      escapeText(label) +
+      chevronHtml;
+    return el('details', detailsAttrs, el('summary', summaryAttrs, summaryInner) + menuListHtml);
+  }
+
+  const primaryAttrs: Attr[] = [
+    ['class', `${className} fuaran-button-split-primary`],
+    ['type', 'button'],
+  ];
+  if (tooltip !== undefined) primaryAttrs.push(['title', tooltip]);
+  if (spec.onClick.kind === 'CommitLocal') {
+    primaryAttrs.push(['data-fuaran-commit', spec.onClick.nodeId]);
+  }
+  primaryAttrs.push(...semanticAttrs);
+  if (isDisabled) primaryAttrs.push(['disabled', true]);
+  const primaryHtml =
+    spec.icon !== undefined
+      ? el('button', primaryAttrs, iconHook('fuaran-button-icon', spec.icon) + escapeText(label))
+      : textEl('button', primaryAttrs, label);
+
+  const moreLabel = label.trim() === '' ? 'More actions' : `More actions for ${label}`;
+  const summaryAttrs: Attr[] = [
+    ['class', `${className} fuaran-button-menu-trigger fuaran-button-split-trigger`],
+    ['aria-label', moreLabel],
+  ];
+  if (isDisabled) summaryAttrs.push(['aria-disabled', 'true'], ['tabindex', '-1']);
+
+  const detailsAttrs: Attr[] = [['class', 'fuaran-button-menu']];
+  if (isDisabled) detailsAttrs.push(['aria-disabled', 'true']);
+  const disclosureHtml = el(
+    'details',
+    detailsAttrs,
+    el('summary', summaryAttrs, chevronHtml) + menuListHtml,
+  );
+
+  const splitAttrs: Attr[] = [
+    [
+      'class',
+      isDisabled ? 'fuaran-button-split fuaran-button-menu-disabled' : 'fuaran-button-split',
+    ],
+    ['role', 'group'],
+  ];
+  if (isDisabled) splitAttrs.push(['aria-disabled', 'true']);
+  return el('div', splitAttrs, primaryHtml + disclosureHtml);
 };
 
 /** The list a slot of options or chosen values holds; empty where it holds no such list, as the

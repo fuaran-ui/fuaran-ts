@@ -211,6 +211,11 @@ const samples: {
     field: 'parentKeyField',
     problem: 'parentKeyField requires a non-empty rowKeyField',
   },
+  BUTTON_MENU_INVALID: {
+    code: 'BUTTON_MENU_INVALID',
+    nodeId,
+    problem: 'button must declare either onClick or at least one menu item',
+  },
 };
 
 describe('describePreEmitDefect', () => {

@@ -24,7 +24,9 @@ import type {
 import type {
   Action,
   Binding,
+  ButtonMenuItem,
   ButtonSpec,
+  ToneVariant,
   ToggleSpec,
   FileSelection,
   FileUploadSpec,
@@ -101,10 +103,11 @@ export const renderInput = <TMsg,>(
   // its <label>, which already names it). `{}` everywhere else.
   semanticAttrs: Record<string, string> = {},
   style: SemanticStyle = defaults.style,
+  nodeId: string = '',
 ): ReactElement => {
   switch (input.kind) {
     case 'Button':
-      return renderButton(ctx, style, input.spec, semanticAttrs);
+      return renderButton(ctx, style, input.spec, semanticAttrs, nodeId);
     case 'Toggle':
       return renderToggle(ctx, input.spec);
     case 'Select':
@@ -149,14 +152,325 @@ const renderToggle = <TMsg,>(ctx: RenderContext<TMsg>, spec: ToggleSpec<TMsg>): 
 
 // ─── Button ──────────────────────────────────────────────────────────────────
 
+const menuItemToneClass = (tone: ToneVariant | undefined): string => {
+  if (tone === undefined || tone === 'Default') return 'fuaran-button-menu-item';
+  return `fuaran-button-menu-item fuaran-button-menu-item-${tone.toLowerCase()}`;
+};
+
+interface ButtonMenuProps<TMsg> {
+  readonly ctx: RenderContext<TMsg>;
+  readonly nodeId: string;
+  readonly style: SemanticStyle;
+  readonly spec: ButtonSpec<TMsg>;
+  readonly semanticAttrs: Record<string, string>;
+}
+
+const ButtonMenuControl = <TMsg,>({
+  ctx,
+  nodeId,
+  style,
+  spec,
+  semanticAttrs,
+}: ButtonMenuProps<TMsg>): ReactElement => {
+  const menu = spec.menu ?? [];
+  const variantClass = buttonVariantClass(style.appearance, style.tone);
+  const baseBtnClass = `fuaran-button fuaran-button-${variantClass}`;
+  const isDisabled =
+    spec.disabled !== undefined ? tryResolve(ctx.sources, spec.disabled) === true : false;
+  const labelText = renderText(ctx.sources, spec.label);
+  const authorTooltip =
+    spec.tooltip !== undefined ? renderText(ctx.sources, spec.tooltip) : undefined;
+  const menuId = nodeId !== '' ? `${nodeId}-menu` : 'fuaran-button-menu';
+
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  const enabledIndices: number[] = [];
+  if (!isDisabled) {
+    for (let i = 0; i < menu.length; i++) {
+      if (menu[i]?.disabled !== true) enabledIndices.push(i);
+    }
+  }
+
+  useEffect(() => {
+    if (isDisabled && open) {
+      setOpen(false);
+      setActiveIndex(-1);
+    }
+  }, [isDisabled, open]);
+
+  useEffect(() => {
+    if (open && activeIndex >= 0) {
+      itemRefs.current[activeIndex]?.focus();
+    }
+  }, [open, activeIndex]);
+
+  useEffect(() => {
+    if (!open || typeof document === 'undefined') return undefined;
+    const onPointerDown = (ev: PointerEvent) => {
+      const root = containerRef.current;
+      if (root !== null && ev.target instanceof Node && !root.contains(ev.target)) {
+        setOpen(false);
+        setActiveIndex(-1);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [open]);
+
+  const closeAndRestoreFocus = () => {
+    setOpen(false);
+    setActiveIndex(-1);
+    triggerRef.current?.focus();
+  };
+
+  const openTo = (target: 'first' | 'last') => {
+    if (isDisabled) return;
+    setOpen(true);
+    if (enabledIndices.length === 0) {
+      setActiveIndex(-1);
+      return;
+    }
+    const idx = target === 'last' ? enabledIndices[enabledIndices.length - 1]! : enabledIndices[0]!;
+    setActiveIndex(idx);
+  };
+
+  const onTriggerKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (isDisabled) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      openTo('first');
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      openTo('last');
+    } else if (e.key === 'Escape' && open) {
+      e.preventDefault();
+      closeAndRestoreFocus();
+    }
+  };
+
+  const onMenuKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!open) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeAndRestoreFocus();
+      return;
+    }
+    if (e.key === 'Tab') {
+      setOpen(false);
+      setActiveIndex(-1);
+      return;
+    }
+    if (enabledIndices.length === 0) return;
+    if (e.key === 'Home') {
+      e.preventDefault();
+      setActiveIndex(enabledIndices[0]!);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      setActiveIndex(enabledIndices[enabledIndices.length - 1]!);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      const pos = enabledIndices.indexOf(activeIndex);
+      const next = pos < 0 || pos + 1 >= enabledIndices.length ? 0 : pos + 1;
+      setActiveIndex(enabledIndices[next]!);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      const pos = enabledIndices.indexOf(activeIndex);
+      const prev = pos <= 0 ? enabledIndices.length - 1 : pos - 1;
+      setActiveIndex(enabledIndices[prev]!);
+    }
+  };
+
+  const activateItem = (item: ButtonMenuItem<TMsg>, itemDisabled: boolean) => {
+    if (isDisabled || itemDisabled) return;
+    setOpen(false);
+    setActiveIndex(-1);
+    triggerRef.current?.focus();
+    runAction(ctx, item.action);
+  };
+
+  const chevron = (
+    <span className="fuaran-button-menu-chevron" aria-hidden="true">
+      {'\u25BE'}
+    </span>
+  );
+
+  const menuList = (
+    <div
+      className="fuaran-button-menu-list"
+      id={menuId}
+      role="menu"
+      hidden={!open}
+      onKeyDown={onMenuKeyDown}
+    >
+      {menu.map((item, i) => {
+        const itemDisabled = isDisabled || item.disabled === true;
+        const itemUnwired = containsUnwiredAction(item.action);
+        const itemClass = itemUnwired
+          ? `${menuItemToneClass(item.tone)} fuaran-button-unwired`
+          : menuItemToneClass(item.tone);
+        return (
+          <button
+            key={i}
+            ref={(el) => {
+              itemRefs.current[i] = el;
+            }}
+            className={itemClass}
+            type="button"
+            role="menuitem"
+            data-menu-index={String(i)}
+            tabIndex={open && activeIndex === i && !itemDisabled ? 0 : -1}
+            {...(item.action.kind === 'CommitLocal'
+              ? { 'data-fuaran-commit': item.action.nodeId }
+              : {})}
+            {...(itemDisabled ? { 'aria-disabled': 'true', disabled: true } : {})}
+            onFocus={() => {
+              if (!itemDisabled) setActiveIndex(i);
+            }}
+            onClick={() => activateItem(item, itemDisabled)}
+          >
+            {item.icon !== undefined ? iconHook('fuaran-button-icon', item.icon) : null}
+            {renderText(ctx.sources, item.label)}
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  if (spec.onClick === undefined) {
+    const anyUnwired = menu.some((m) => containsUnwiredAction(m.action));
+    const triggerClass = anyUnwired
+      ? `${baseBtnClass} fuaran-button-menu-trigger fuaran-button-unwired`
+      : `${baseBtnClass} fuaran-button-menu-trigger`;
+    const containerClass = isDisabled
+      ? 'fuaran-button-menu fuaran-button-menu-disabled'
+      : 'fuaran-button-menu';
+    return (
+      <div
+        ref={containerRef}
+        className={containerClass}
+        {...(isDisabled ? { 'aria-disabled': 'true' } : {})}
+      >
+        <button
+          ref={triggerRef}
+          className={triggerClass}
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={open ? 'true' : 'false'}
+          aria-controls={menuId}
+          {...(authorTooltip !== undefined ? { title: authorTooltip } : {})}
+          {...semanticAttrs}
+          {...(isDisabled ? { disabled: true } : {})}
+          onKeyDown={onTriggerKeyDown}
+          onClick={() => {
+            if (isDisabled) return;
+            if (open) setOpen(false);
+            else openTo('first');
+          }}
+        >
+          {spec.icon !== undefined ? iconHook('fuaran-button-icon', spec.icon) : null}
+          {labelText}
+          {chevron}
+        </button>
+        {menuList}
+      </div>
+    );
+  }
+
+  const primaryAction = spec.onClick;
+  const primaryUnwired = containsUnwiredAction(primaryAction);
+  const primaryClass = primaryUnwired
+    ? `${baseBtnClass} fuaran-button-split-primary fuaran-button-unwired`
+    : `${baseBtnClass} fuaran-button-split-primary`;
+  const primaryTooltip =
+    authorTooltip ??
+    (primaryUnwired
+      ? 'This action routes through the runtime substrate (Call/Notify/Navigate/SetState/AiTool).'
+      : undefined);
+  const moreLabel = labelText.trim() === '' ? 'More actions' : `More actions for ${labelText}`;
+  const splitClass = isDisabled
+    ? 'fuaran-button-split fuaran-button-menu-disabled'
+    : 'fuaran-button-split';
+  const anyMenuUnwired = menu.some((m) => containsUnwiredAction(m.action));
+  const splitTriggerClass = anyMenuUnwired
+    ? `${baseBtnClass} fuaran-button-menu-trigger fuaran-button-split-trigger fuaran-button-unwired`
+    : `${baseBtnClass} fuaran-button-menu-trigger fuaran-button-split-trigger`;
+
+  return (
+    <div
+      ref={containerRef}
+      className={splitClass}
+      role="group"
+      {...(isDisabled ? { 'aria-disabled': 'true' } : {})}
+    >
+      <button
+        className={primaryClass}
+        type="button"
+        {...(primaryTooltip !== undefined ? { title: primaryTooltip } : {})}
+        {...(primaryAction.kind === 'CommitLocal'
+          ? { 'data-fuaran-commit': primaryAction.nodeId }
+          : {})}
+        {...semanticAttrs}
+        {...(isDisabled ? { disabled: true } : {})}
+        onClick={() => {
+          if (isDisabled) return;
+          if (open) setOpen(false);
+          runAction(ctx, primaryAction);
+        }}
+      >
+        {spec.icon !== undefined ? iconHook('fuaran-button-icon', spec.icon) : null}
+        {labelText}
+      </button>
+      <div className="fuaran-button-menu" {...(isDisabled ? { 'aria-disabled': 'true' } : {})}>
+        <button
+          ref={triggerRef}
+          className={splitTriggerClass}
+          type="button"
+          aria-label={moreLabel}
+          aria-haspopup="menu"
+          aria-expanded={open ? 'true' : 'false'}
+          aria-controls={menuId}
+          {...(isDisabled ? { disabled: true } : {})}
+          onKeyDown={onTriggerKeyDown}
+          onClick={() => {
+            if (isDisabled) return;
+            if (open) setOpen(false);
+            else openTo('first');
+          }}
+        >
+          {chevron}
+        </button>
+        {menuList}
+      </div>
+    </div>
+  );
+};
+
 const renderButton = <TMsg,>(
   ctx: RenderContext<TMsg>,
   style: SemanticStyle,
   spec: ButtonSpec<TMsg>,
   // Phase 951 — the node's a11y projection, emitted on the <button> itself.
   semanticAttrs: Record<string, string> = {},
+  nodeId: string = '',
 ): ReactElement => {
-  const unwired = containsUnwiredAction(spec.onClick);
+  if (spec.menu !== undefined && spec.menu.length > 0) {
+    return (
+      <ButtonMenuControl
+        ctx={ctx}
+        nodeId={nodeId}
+        style={style}
+        spec={spec}
+        semanticAttrs={semanticAttrs}
+      />
+    );
+  }
+  const primaryAction = spec.onClick;
+  const unwired = primaryAction !== undefined && containsUnwiredAction(primaryAction);
   const variantClass = buttonVariantClass(style.appearance, style.tone);
   const className = unwired
     ? `fuaran-button fuaran-button-${variantClass} fuaran-button-unwired`
@@ -176,12 +490,14 @@ const renderButton = <TMsg,>(
     <button
       className={className}
       {...(tooltip !== undefined ? { title: tooltip } : {})}
-      {...(spec.onClick.kind === 'CommitLocal'
-        ? { 'data-fuaran-commit': spec.onClick.nodeId }
+      {...(primaryAction !== undefined && primaryAction.kind === 'CommitLocal'
+        ? { 'data-fuaran-commit': primaryAction.nodeId }
         : {})}
       {...(isDisabled ? { disabled: true } : {})}
       {...semanticAttrs}
-      onClick={() => runAction(ctx, spec.onClick)}
+      onClick={() => {
+        if (primaryAction !== undefined) runAction(ctx, primaryAction);
+      }}
     >
       {spec.icon !== undefined ? iconHook('fuaran-button-icon', spec.icon) : null}
       {renderText(ctx.sources, spec.label)}

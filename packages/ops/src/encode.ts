@@ -1334,6 +1334,7 @@ const encDialect = (() => {
         MarkdownCitation: markdownCitation as Enc,
         RangePair: rangePair as Enc,
         RowAction: rowAction as Enc,
+        ButtonMenuItem: buttonMenuItem as Enc,
         SelectOption: selectOption as Enc,
         SelectOptionGroup: selectOptionGroup as Enc,
         SrcSetEntry: srcSetEntry as Enc,
@@ -2107,7 +2108,7 @@ const filterSpec = (s: FilterSpec<unknown>): string => {
   return jObject(fields);
 };
 
-const buttonSpec = specEncoder('Button');
+const buttonSpec = specEncoder<'Button', import('@fuaran-ui/schema').ButtonSpec<unknown>>('Button');
 const toggleSpec = specEncoder('Toggle');
 
 const selectSpec = specEncoder<'Select', SelectSpec<unknown>>('Select', {
@@ -2663,6 +2664,8 @@ const chartSeriesSpec = recordEncoder('ChartSeriesSpec');
 const chartSort = recordEncoder('ChartSort');
 const affordanceRecord = recordEncoder('Affordance');
 const affordanceAlias = recordEncoder('AffordanceAlias');
+// Phase 3341 (D118) — one secondary action item in `Button.menu` (WIRE_FORMAT §3.6.54).
+const buttonMenuItem = recordEncoder('ButtonMenuItem');
 // Phase 2571 — a `Select`'s option group (WIRE_FORMAT §3.6.30); the `Select`
 // carries the list through its spec table, omitted at `[]`.
 const selectOptionGroup = recordEncoder('SelectOptionGroup');

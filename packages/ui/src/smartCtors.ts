@@ -43,6 +43,7 @@ import type {
   BoxKey,
   BoxLayout,
   BoxRole,
+  ButtonMenuItem,
   RowButton,
   CalloutSpec,
   CellFormat,
@@ -1766,6 +1767,15 @@ export interface ProgressOptions {
   readonly indeterminate?: boolean;
 }
 
+/** Phase 3341 (D118) — one secondary action item in `ButtonOptions.menu`. */
+export interface ButtonMenuItemOptions<TMsg> {
+  readonly label: TextInput;
+  readonly action: Action<TMsg>;
+  readonly icon?: string;
+  readonly disabled?: boolean;
+  readonly tone?: ToneVariant;
+}
+
 export interface ButtonOptions<TMsg> {
   readonly id: NodeId | string;
   readonly label: TextInput;
@@ -1776,6 +1786,8 @@ export interface ButtonOptions<TMsg> {
   readonly disabled?: Binding<boolean>;
   /** Phase 2694 — the control's declared affordance (WIRE_FORMAT §31.1); absent ⇒ none. */
   readonly affordance?: Affordance;
+  /** Phase 3341 (D118) — optional bounded secondary action items (at most 32). */
+  readonly menu?: readonly ButtonMenuItemOptions<TMsg>[];
 }
 
 export interface SelectOptions<TMsg> {
@@ -2939,6 +2951,16 @@ export const fuaran = {
 
   // ─── Input ─────────────────────────────────────────────────────────────
   button<TMsg>(o: ButtonOptions<TMsg>): Node<TMsg> {
+    const menuItems: readonly ButtonMenuItem<TMsg>[] | undefined =
+      o.menu !== undefined && o.menu.length > 0
+        ? o.menu.map((item) => ({
+            label: text(item.label),
+            action: item.action,
+            ...(item.icon !== undefined ? { icon: iconSource(item.icon) } : {}),
+            ...(item.disabled === true ? { disabled: true } : {}),
+            ...(item.tone !== undefined && item.tone !== 'Default' ? { tone: item.tone } : {}),
+          }))
+        : undefined;
     return buildNode(
       o.id,
       {
@@ -2947,16 +2969,38 @@ export const fuaran = {
           kind: 'Button',
           spec: {
             label: text(o.label),
-            onClick: o.onClick ?? action.chain<TMsg>([]),
+            ...(o.onClick !== undefined
+              ? { onClick: o.onClick }
+              : menuItems === undefined
+                ? { onClick: action.chain<TMsg>([]) }
+                : {}),
             ...(o.icon !== undefined ? { icon: iconSource(o.icon) } : {}),
             ...(o.tooltip !== undefined ? { tooltip: text(o.tooltip) } : {}),
             ...(o.disabled !== undefined ? { disabled: o.disabled } : {}),
             ...(o.affordance !== undefined ? { affordance: o.affordance } : {}),
+            ...(menuItems !== undefined ? { menu: menuItems } : {}),
           },
         },
       },
       defaults.accessibility.button,
     );
+  },
+  /** Phase 3341 (D118) — pure secondary action-menu button (`onClick` omitted). */
+  menuButton<TMsg>(
+    id: NodeId | string,
+    label: TextInput,
+    menu: readonly ButtonMenuItemOptions<TMsg>[],
+  ): Node<TMsg> {
+    return fuaran.button({ id, label, menu });
+  },
+  /** Phase 3341 (D118) — split primary-plus-chevron button (`onClick` + `menu`). */
+  splitButton<TMsg>(
+    id: NodeId | string,
+    label: TextInput,
+    onClick: Action<TMsg>,
+    menu: readonly ButtonMenuItemOptions<TMsg>[],
+  ): Node<TMsg> {
+    return fuaran.button({ id, label, onClick, menu });
   },
   /** Ergonomic `Primary` button constructor (D79): sets `tone: 'Brand'` + `appearance: 'Solid'`. */
   primaryButton<TMsg>(o: ButtonOptions<TMsg>): Node<TMsg> {

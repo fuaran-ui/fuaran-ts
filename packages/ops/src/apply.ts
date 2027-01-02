@@ -1147,7 +1147,30 @@ const writeReached = (row: FieldRow, value: unknown, target: N): UpdateOutcome =
         delete wireNode.kind['src'];
     }
     const r = decodeNode(JSON.stringify(wireNode));
-    if (r.ok) return updated(r.value.kind);
+    if (r.ok) {
+      // Phase 3341 (D118) — preserve untouched in-process typed actions on Button
+      // (`onClick` when writing `menu`/other fields, `menu` when writing `onClick`/other fields).
+      if (
+        target.kind.kind === 'Input' &&
+        target.kind.input.kind === 'Button' &&
+        r.value.kind.kind === 'Input' &&
+        r.value.kind.input.kind === 'Button'
+      ) {
+        const prev = target.kind.input.spec;
+        const next = r.value.kind.input.spec;
+        const merged = {
+          ...next,
+          ...(row.name !== 'onClick' && prev.onClick !== undefined
+            ? { onClick: prev.onClick }
+            : {}),
+          ...(row.name !== 'menu' && prev.menu !== undefined && prev.menu.length > 0
+            ? { menu: prev.menu }
+            : {}),
+        };
+        return updated({ kind: 'Input', input: { kind: 'Button', spec: merged } });
+      }
+      return updated(r.value.kind);
+    }
     return r.error.code === 'LIMIT_EXCEEDED'
       ? { tag: 'overLimit', detail: r.error.message }
       : typeMismatch(r.error.message);

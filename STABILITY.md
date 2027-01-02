@@ -3977,3 +3977,21 @@ Before this repo flips public (public GitHub repository, published-to-npm packag
   `.fuaran-grid-tree-spacer`), client chevron and `ArrowRight`/`ArrowLeft` keyboard expand/collapse writing string-array
   open keys to `expandedStateKey`, and a deterministic static-expanded SSR floor when `expandedStateKey` is absent or
   unset.
+
+### Unreleased — compact secondary action menu and split-button on `ButtonSpec.menu` (Phase 3341, D118)
+
+- **`@fuaran-ui/schema` rides the untagged `0.32.0`**: adds `ButtonMenuItem<TMsg>` (`action`, `label`, optional `icon`,
+  optional `disabled` omit-at-`false`, optional `tone` omit-at-`'Default'`), `MAX_BUTTON_MENU_ITEMS = 32`
+  (`WIRE_FORMAT.md` §3.6.54 / §21.13, `D118`), `defaults.buttonMenuItem`, and widens `ButtonSpec<TMsg>` so `onClick` is
+  optional when `menu` is non-empty and `menu?: readonly ButtonMenuItem<TMsg>[]` omits when empty. Every existing
+  single-action `ButtonSpec` literal compiles unchanged and encodes byte-identically.
+- **`@fuaran-ui/ops` rides the untagged `0.35.3`**: `encodeNode`, `decodeNode`, and `apply` (`UpdateProp`) round-trip
+  `Button.menu` and optional `Button.onClick`, enforcing at least one of `onClick` or non-empty `menu`,
+  `LIMIT_EXCEEDED` / `LimitExceeded` above 32 items, and non-blank `label` and `icon`.
+- **`@fuaran-ui/ui` rides the untagged `0.30.3`**: `fuaran.button` accepts `menu`, adds `fuaran.menuButton` and
+  `fuaran.splitButton`, and `preEmitValidate` gains `BUTTON_MENU_INVALID` (`FUARAN227`).
+- **`@fuaran-ui/renderer` rides the untagged `0.33.1`** and **`@fuaran-ui/renderer-server` rides its untagged slot**:
+  single-action `Button` renders its unchanged `<button>`; non-empty `menu` renders a WAI-ARIA Menu Button
+  (`aria-haspopup="menu"`, `aria-expanded`, `aria-controls`, `role="menu"`, `role="menuitem"`, roving
+  `ArrowDown`/`ArrowUp`/`Home`/`End`, `Escape` focus return, outside-pointer dismissal, and `canDispatch` + disabled
+  guards) on the client and a deterministic `<details class="fuaran-button-menu">` disclosure in SSR.

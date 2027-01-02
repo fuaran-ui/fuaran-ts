@@ -652,17 +652,44 @@ const inputKindArb: fc.Arbitrary<InputKind<unknown>> = fc.oneof(
   ),
   filtersArb.map((specs) => ({ kind: 'Filters', specs }) as InputKind<unknown>),
   fc
-    .record(
-      {
-        label: textSourceArb,
-        onClick: actionArb,
-        icon: nonEmptyStrArb.map(iconSource),
-        tooltip: textSourceArb,
-        disabled: bindingBoolArb,
-      },
-      { requiredKeys: ['label', 'onClick'] },
+    .tuple(
+      fc.constantFrom(0, 1, 2),
+      textSourceArb,
+      actionArb,
+      fc.array(
+        fc.record(
+          {
+            label: nonEmptyStrArb.map((s) => ({
+              kind: 'Literal' as const,
+              value: s.trim() === '' ? 'item' : s,
+            })),
+            action: actionArb,
+            icon: nonEmptyStrArb.map((s) => iconSource(s.trim() === '' ? 'star' : s)),
+            disabled: boolArb,
+            tone: toneArb,
+          },
+          { requiredKeys: ['label', 'action'] },
+        ),
+        { minLength: 1, maxLength: 3 },
+      ),
+      fc.option(
+        nonEmptyStrArb.map((s) => iconSource(s.trim() === '' ? 'star' : s)),
+        { nil: undefined },
+      ),
+      fc.option(textSourceArb, { nil: undefined }),
+      fc.option(bindingBoolArb, { nil: undefined }),
     )
-    .map((spec) => ({ kind: 'Button', spec }) as InputKind<unknown>),
+    .map(([mode, label, onClick, menuItems, icon, tooltip, disabled]) => {
+      const spec = {
+        label,
+        ...(mode !== 2 ? { onClick } : {}),
+        ...(mode !== 0 ? { menu: menuItems } : {}),
+        ...(icon !== undefined ? { icon } : {}),
+        ...(tooltip !== undefined ? { tooltip } : {}),
+        ...(disabled !== undefined ? { disabled } : {}),
+      };
+      return { kind: 'Button', spec } as InputKind<unknown>;
+    }),
   fc
     // Phase 1115 — the two ingress gestures are generated, so the round-trip
     // property exercises the omit-at-`false` encoder arms in both states rather

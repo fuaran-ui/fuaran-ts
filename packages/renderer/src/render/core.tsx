@@ -119,7 +119,7 @@ export const renderKind = <TMsg,>(
     case 'Display':
       return renderDisplay(ctx, parentNodeId, state, kind.display, semanticAttrs, style);
     case 'Input':
-      return renderInput(ctx, kind.input, semanticAttrs, style);
+      return renderInput(ctx, kind.input, semanticAttrs, style, parentNodeId);
     case 'Visualisation':
       return renderVis(ctx, parentNodeId, state, kind.visualisation);
     case 'ErrorBoundary':

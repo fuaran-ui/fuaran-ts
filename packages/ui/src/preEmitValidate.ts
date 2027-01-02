@@ -21,6 +21,7 @@ import type {
   AriaRole,
   Binding,
   BoxKey,
+  ButtonSpec,
   FormFieldKind,
   InputKind,
   Node,
@@ -38,6 +39,7 @@ import type {
   Result,
 } from '@fuaran-ui/schema';
 import {
+  MAX_BUTTON_MENU_ITEMS,
   MAX_DRAWING_HANDLES,
   chartDrawsMarks,
   chartEndsOnTime,
@@ -576,6 +578,15 @@ export type PreEmitDefect =
       readonly nodeId: string;
       readonly field: 'parentKeyField' | 'expandedStateKey';
       readonly problem: string;
+    }
+  /**
+   * FUARAN227 (error, Phase 3341, D118) — a `Button` declares an invalid
+   * action configuration (`onClick` / `menu`).
+   */
+  | {
+      readonly code: 'BUTTON_MENU_INVALID';
+      readonly nodeId: string;
+      readonly problem: string;
     };
 
 /**
@@ -640,6 +651,7 @@ export const PRE_EMIT_FUARAN_CODES = {
   CHART_MARK_SHAPE: 'FUARAN218',
   ROW_BUTTON_PREDICATE: 'FUARAN219',
   TREE_GRID_FIELD_INVALID: 'FUARAN226',
+  BUTTON_MENU_INVALID: 'FUARAN227',
 } as const satisfies { readonly [K in PreEmitDefect['code']]: `FUARAN${string}` };
 
 /** A canonical pre-emit defect code this host raises (Phase 2418). */
@@ -895,6 +907,11 @@ export function describePreEmitDefect(d: PreEmitDefect): string {
       return says(
         'FUARAN226',
         `grid '${d.nodeId}' declares invalid treegrid ${d.field}: ${d.problem}`,
+      );
+    case 'BUTTON_MENU_INVALID':
+      return says(
+        'FUARAN227',
+        `button '${d.nodeId}' declares invalid action menu: ${d.problem} (Phase 3341, D118)`,
       );
   }
 }
@@ -1164,6 +1181,42 @@ function runPreEmit<TMsg>(
           nodeId,
           field: 'expandedStateKey',
           problem: `expandedStateKey ('${spec.expandedStateKey}') must not start with the reserved 'host.' prefix`,
+        });
+      }
+    }
+  };
+
+  // FUARAN227 (Phase 3341, D118): Button action menu invariants.
+  const checkButtonMenu = (nodeId: string, spec: ButtonSpec<TMsg>): void => {
+    const menu = spec.menu ?? [];
+    if (spec.onClick === undefined && menu.length === 0) {
+      defects.push({
+        code: 'BUTTON_MENU_INVALID',
+        nodeId,
+        problem: 'button must declare either onClick or at least one menu item',
+      });
+    }
+    if (menu.length > MAX_BUTTON_MENU_ITEMS) {
+      defects.push({
+        code: 'BUTTON_MENU_INVALID',
+        nodeId,
+        problem: `menu length ${menu.length} exceeds the maximum of ${MAX_BUTTON_MENU_ITEMS} items (WIRE_FORMAT §21.13)`,
+      });
+    }
+    for (let i = 0; i < menu.length; i++) {
+      const item = menu[i]!;
+      if (item.label.kind === 'Literal' && item.label.value.trim().length === 0) {
+        defects.push({
+          code: 'BUTTON_MENU_INVALID',
+          nodeId,
+          problem: `menu[${i}].label must be a non-empty, non-whitespace string`,
+        });
+      }
+      if (item.icon !== undefined && (item.icon as string).trim().length === 0) {
+        defects.push({
+          code: 'BUTTON_MENU_INVALID',
+          nodeId,
+          problem: `menu[${i}].icon must be a non-empty, non-whitespace icon identifier`,
         });
       }
     }
@@ -2256,6 +2309,8 @@ function runPreEmit<TMsg>(
           ) {
             defects.push({ code: 'INERT_CONTROL', nodeId: n.id, control: 'Select' });
           }
+        } else if (input.kind === 'Button') {
+          checkButtonMenu(n.id, input.spec);
         }
         break;
       }

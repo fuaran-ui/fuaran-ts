@@ -770,6 +770,63 @@ body {
   vertical-align: middle;
 }
 
+.fuaran-button-split {
+  display: inline-flex;
+  align-items: stretch;
+  position: relative;
+}
+
+.fuaran-button-menu {
+  display: inline-flex;
+  position: relative;
+}
+
+.fuaran-button-menu-disabled {
+  pointer-events: none;
+}
+
+.fuaran-button-menu-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fuaran-space-xs, 4px);
+  list-style: none;
+}
+
+.fuaran-button-menu-trigger::-webkit-details-marker {
+  display: none;
+}
+
+.fuaran-button-menu-chevron {
+  display: inline-block;
+  line-height: 1;
+}
+
+.fuaran-button-menu-list {
+  position: absolute;
+  inset-block-start: calc(100% + var(--fuaran-space-xs, 4px));
+  inset-inline-start: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 10rem;
+}
+
+.fuaran-button-menu-list[hidden] {
+  display: none;
+}
+
+.fuaran-button-menu-item {
+  display: inline-flex;
+  align-items: center;
+  inline-size: 100%;
+  cursor: pointer;
+  text-align: var(--fuaran-dir-context-start, start);
+}
+
+.fuaran-button-menu-item:disabled {
+  cursor: not-allowed;
+}
+
 .fuaran-kind-button.fuaran-appearance-plain.fuaran-weight-compact {
   display: inline-block;
   margin-bottom: 0;

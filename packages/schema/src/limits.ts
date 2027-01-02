@@ -160,3 +160,10 @@ export const MAX_SKELETON_ROWS = 10000;
  * literal text and excess inline link/image markers stay literal characters.
  */
 export const MAX_MARKDOWN_DEPTH = 32;
+
+/**
+ * Maximum number of `ButtonMenuItem` entries on a single `Button.menu` list
+ * (WIRE_FORMAT §21.13, Phase 3341, D118). A breach is `LIMIT_EXCEEDED` at the
+ * path of the `menu` member.
+ */
+export const MAX_BUTTON_MENU_ITEMS = 32;

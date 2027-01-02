@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = '1253abb397b4e24fcdc6abc1207cc276cab99123d729b3042c7298ecfd0482cc';
+export const IDL_SHA256 = 'e4d34ec6c57006d0a49b585a19d9e2db65ee3e02cfc22d44b29d0a9b6a2201f5';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -43,6 +43,14 @@ const T_union_Binding_bool = {
   args: [T_bool],
 } as const satisfies IdlType;
 const T_record_Affordance = { $type: 'record', name: 'Affordance' } as const satisfies IdlType;
+const T_record_ButtonMenuItem = {
+  $type: 'record',
+  name: 'ButtonMenuItem',
+} as const satisfies IdlType;
+const T_list_record_ButtonMenuItem = {
+  $type: 'list',
+  of: T_record_ButtonMenuItem,
+} as const satisfies IdlType;
 const T_enum_ChartKind = { $type: 'enum', name: 'ChartKind' } as const satisfies IdlType;
 const T_hosted = { $type: 'hosted', wire: 'json' } as const satisfies IdlType;
 const T_union_Binding_hosted = {
@@ -307,6 +315,7 @@ const T_list_record_AffordanceAlias = {
   $type: 'list',
   of: T_record_AffordanceAlias,
 } as const satisfies IdlType;
+const T_enum_ToneVariant = { $type: 'enum', name: 'ToneVariant' } as const satisfies IdlType;
 const T_union_ChartHandleMove = {
   $type: 'union',
   name: 'ChartHandleMove',
@@ -379,7 +388,6 @@ const T_enum_Appearance = { $type: 'enum', name: 'Appearance' } as const satisfi
 const T_enum_TextDirection = { $type: 'enum', name: 'TextDirection' } as const satisfies IdlType;
 const T_enum_StyleRole = { $type: 'enum', name: 'StyleRole' } as const satisfies IdlType;
 const T_enum_SurfaceRole = { $type: 'enum', name: 'SurfaceRole' } as const satisfies IdlType;
-const T_enum_ToneVariant = { $type: 'enum', name: 'ToneVariant' } as const satisfies IdlType;
 const T_enum_FontVoice = { $type: 'enum', name: 'FontVoice' } as const satisfies IdlType;
 const T_enum_StyleWeight = { $type: 'enum', name: 'StyleWeight' } as const satisfies IdlType;
 const T_record_TableCitation = {
@@ -794,11 +802,17 @@ export const KIND_FIELDS = {
   ],
   Button: [
     { name: 'label', opt: 'required', type: T_union_TextSource },
-    { name: 'onClick', opt: 'required', type: T_union_Action },
+    { name: 'onClick', opt: 'optional', type: T_union_Action },
     { name: 'icon', opt: 'optional', type: T_str },
     { name: 'tooltip', opt: 'hostOnly', type: T_fn },
     { name: 'disabled', opt: 'optional', type: T_union_Binding_bool },
     { name: 'affordance', opt: 'optional', type: T_record_Affordance },
+    {
+      name: 'menu',
+      opt: 'omitDefault',
+      type: T_list_record_ButtonMenuItem,
+      dflt: { $type: 'list', items: [] },
+    },
   ],
   Callout: [
     { name: 'body', opt: 'required', type: T_union_TextSource },
@@ -1390,6 +1404,18 @@ export const RECORD_FIELDS = {
     { name: 'whenEquals', opt: 'optional', type: T_str },
     { name: 'disabledField', opt: 'optional', type: T_str },
     { name: 'labelField', opt: 'optional', type: T_str },
+  ],
+  ButtonMenuItem: [
+    { name: 'action', opt: 'required', type: T_union_Action },
+    { name: 'disabled', opt: 'omitDefault', type: T_bool, dflt: { $type: 'bool', value: false } },
+    { name: 'icon', opt: 'optional', type: T_str },
+    { name: 'label', opt: 'required', type: T_union_TextSource },
+    {
+      name: 'tone',
+      opt: 'omitDefault',
+      type: T_enum_ToneVariant,
+      dflt: { $type: 'enum', case: 'Default' },
+    },
   ],
   ChartHandle: [
     { name: 'label', opt: 'required', type: T_union_TextSource },

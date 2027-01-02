@@ -42,6 +42,7 @@ import {
   isSafeThemeScopeValue,
   projectSelectionField,
   MAX_ARRAY_LENGTH,
+  MAX_BUTTON_MENU_ITEMS,
   MAX_DOCUMENT_BYTES,
   MAX_DRAWING_HANDLES,
   MAX_EXPR_NODES,
@@ -6244,6 +6245,7 @@ const dialect = (() => {
         // the click reading (§31.2).
         Affordance: decodeAffordanceSet,
         AffordanceAlias: recordDecoder('AffordanceAlias'),
+        ButtonMenuItem: decodeButtonMenuItem,
         // Phase 2571 — a `Select`'s option group; the two cross-member refusals
         // are the `Select`'s (`checkSelectGroups`).
         SelectOptionGroup: recordDecoder('SelectOptionGroup'),
@@ -8405,10 +8407,79 @@ const affordanceDecoder = (setPatterns: boolean): Decoder<Affordance> =>
 const decodeAffordanceSet = affordanceDecoder(true);
 const decodeAffordanceClick = affordanceDecoder(false);
 
-const decodeButtonSpec = specDecoder(
+const decodeButtonMenuItem = recordDecoder<
+  'ButtonMenuItem',
+  import('@fuaran-ui/schema').ButtonMenuItem<unknown>
+>('ButtonMenuItem', {}, (item, _w, path) => {
+  if (item.label.kind === 'Literal' && item.label.value.trim() === '') {
+    return wrongType(`${path}.label`, 'a non-empty menu item label');
+  }
+  if (item.icon !== undefined && (item.icon as string).trim() === '') {
+    return wrongType(`${path}.icon`, 'a non-empty icon name');
+  }
+  const { disabled, tone, ...rest } = item;
+  return ok({
+    ...rest,
+    ...(disabled ? { disabled: true } : {}),
+    ...(tone !== 'Default' ? { tone } : {}),
+  });
+});
+
+const decodeButtonMenu: Decoder<readonly import('@fuaran-ui/schema').ButtonMenuItem<unknown>[]> = (
+  w,
+  path,
+  j,
+) => {
+  const arr = requireArray(w, path, j);
+  if (!arr.ok) return arr;
+  if (arr.value.length > MAX_BUTTON_MENU_ITEMS) {
+    return makeError(
+      'LIMIT_EXCEEDED',
+      path,
+      `button menu length ${arr.value.length} exceeds the maximum of ${MAX_BUTTON_MENU_ITEMS} (WIRE_FORMAT 21.13)`,
+      `at most ${MAX_BUTTON_MENU_ITEMS} menu items on one Button`,
+    );
+  }
+  const decoded: import('@fuaran-ui/schema').ButtonMenuItem<unknown>[] = [];
+  const failures: R<unknown>[] = [];
+  for (let i = 0; i < arr.value.length; i++) {
+    const r = decodeButtonMenuItem(w, `${path}[${i}]`, arr.value[i] as JsonAst);
+    if (r.ok) decoded.push(r.value);
+    else failures.push(r);
+  }
+  if (failures.length > 0) return failed(...failures);
+  return ok(decoded);
+};
+
+const decodeButtonSpec = specDecoder<'Button', import('@fuaran-ui/schema').ButtonSpec<unknown>>(
   'Button',
-  { affordance: { dec: decodeAffordanceClick } },
-  undefined,
+  {
+    affordance: { dec: decodeAffordanceClick },
+    menu: { dec: decodeButtonMenu },
+  },
+  (spec, _w, path, f) => {
+    const menu = spec.menu ?? [];
+    if (spec.onClick === undefined && menu.length === 0) {
+      if (tryField(f, 'menu') !== undefined) {
+        return wrongType(
+          `${path}.menu`,
+          "a non-empty ButtonMenuItem list when 'onClick' is omitted",
+        );
+      }
+      return makeError(
+        'MISSING_FIELD',
+        path,
+        "Missing required field 'onClick' on Button",
+        'Action object or non-empty menu',
+      );
+    }
+    if (menu.length === 0) {
+      const { menu: _empty, ...clean } = spec;
+      void _empty;
+      return ok(clean as import('@fuaran-ui/schema').ButtonSpec<unknown>);
+    }
+    return ok(spec as import('@fuaran-ui/schema').ButtonSpec<unknown>);
+  },
   (w, path, f) => optField(w, path, f, 'variant', decodeButtonVariant),
 );
 
