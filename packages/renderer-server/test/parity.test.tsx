@@ -304,9 +304,12 @@ const REFERENCE_HOST_NAMES = ['fuaran-dotnet', 'fuaran'];
 // excludes this host and the reference host.
 const OTHER_HOST_NAMES = ['fuaran-py', 'fuaran-rs', 'fuaran-go', 'fuaran-kt', 'fuaran-swift'];
 
-// The renderer sources the class vocabulary is extracted from, relative to the
-// reference host root.
-const REFERENCE_RENDERER_SOURCES = [
+// The renderer project prefix inside `src/` whose `.fs` modules carry the
+// reference renderer class vocabulary, plus the floor list retained from the
+// pre-3043 single-file layout (matching fuaran-py, fuaran-go, and fuaran-rs).
+const REFERENCE_RENDERER_PROJECT_PREFIX = 'Fuaran.UI.Renderer';
+
+const REFERENCE_RENDERER_SOURCE_FLOOR = [
   join('src', 'Fuaran.UI.Renderer.Server', 'Render.fs'),
   join('src', 'Fuaran.UI.Renderer', 'Render.fs'),
   join('src', 'Fuaran.UI.Renderer.Core', 'Theme.fs'),
@@ -317,6 +320,30 @@ const REFERENCE_RENDERER_SOURCES = [
   // (fuaran-custom-, fuaran-badge-, …) are now spelled only in this module.
   join('src', 'Fuaran.UI.Renderer.Core', 'Css.fs'),
 ];
+
+const collectFsSourcesUnder = (dir: string, out: string[]): void => {
+  if (!existsSync(dir)) return;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (entry.name === 'bin' || entry.name === 'obj') continue;
+      collectFsSourcesUnder(join(dir, entry.name), out);
+    } else if (entry.isFile() && entry.name.endsWith('.fs')) {
+      out.push(join(dir, entry.name));
+    }
+  }
+};
+
+const deriveReferenceRendererFiles = (root: string): string[] => {
+  const srcDir = join(root, 'src');
+  if (!existsSync(srcDir)) return [];
+  const out: string[] = [];
+  for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
+    if (entry.isDirectory() && entry.name.startsWith(REFERENCE_RENDERER_PROJECT_PREFIX)) {
+      collectFsSourcesUnder(join(srcDir, entry.name), out);
+    }
+  }
+  return out.sort();
+};
 
 // `1` makes an absent reference host a FAILURE rather than a skip, mirroring
 // `FUARAN_REQUIRE_FS_CLI` in the scaffold-parity suite. The parity CI lane sets
@@ -377,20 +404,33 @@ const referenceHostRoot = (): string | null => {
 
 const referenceRoot = referenceHostRoot();
 
-const referenceRendererFiles = referenceRoot
-  ? REFERENCE_RENDERER_SOURCES.map((rel) => join(referenceRoot, rel))
-  : [];
+const referenceRendererFiles = referenceRoot ? deriveReferenceRendererFiles(referenceRoot) : [];
 
 // A located reference host whose sources have MOVED would silently empty the
-// vocabulary, which makes every Lock B assertion below vacuously true. That is a
-// failure naming the file, not a skip — the same posture the sibling hosts' own
-// parity oracles take.
-const missingReferenceSources = referenceRendererFiles.filter((p) => !existsSync(p));
+// vocabulary, which makes every Lock B assertion below vacuously true. Check both
+// that every floor file still exists inside the derived set and that the recursive
+// walk actually found more than the static 5-file floor.
+const referenceFloorPaths = referenceRoot
+  ? REFERENCE_RENDERER_SOURCE_FLOOR.map((rel) => join(referenceRoot, rel))
+  : [];
+const derivedSet = new Set(referenceRendererFiles);
+const missingReferenceSources = referenceFloorPaths.filter(
+  (p) => !existsSync(p) || !derivedSet.has(p),
+);
 if (referenceRoot !== null && missingReferenceSources.length > 0) {
   throw new Error(
-    `reference renderer source(s) missing inside the located reference host ` +
+    `reference renderer floor source(s) missing inside the located reference host ` +
       `(${referenceRoot}): ${missingReferenceSources.join(', ')} — Lock B would extract an empty ` +
       `vocabulary and pass vacuously.`,
+  );
+}
+if (
+  referenceRoot !== null &&
+  referenceRendererFiles.length <= REFERENCE_RENDERER_SOURCE_FLOOR.length
+) {
+  throw new Error(
+    `derived reference renderer file set (${referenceRendererFiles.length}) is no larger than ` +
+      `the ${REFERENCE_RENDERER_SOURCE_FLOOR.length}-file floor inside ${referenceRoot}.`,
   );
 }
 

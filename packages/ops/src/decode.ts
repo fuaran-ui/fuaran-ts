@@ -9106,8 +9106,42 @@ const decodeGridSpec = specDecoder(
     source: { aliases: ['data', 'rows'] },
     pageSize: { dec: positiveInt('JSON number (integer page size of 1 or more)') },
     rowKey: { placeholder: () => CLOSURE },
+    parentKeyField: {
+      dec: (w, p, j) => {
+        const s = requireString(w, p, j);
+        if (!s.ok) return s;
+        if (s.value.trim().length === 0) return wrongType(p, 'non-empty parentKeyField string');
+        return s;
+      },
+    },
+    expandedStateKey: {
+      dec: (w, p, j) => {
+        const s = requireString(w, p, j);
+        if (!s.ok) return s;
+        if (s.value.trim().length === 0) return wrongType(p, 'non-empty expandedStateKey string');
+        if (s.value.startsWith('host.'))
+          return wrongType(
+            p,
+            "user-space State key (the 'host.' prefix is reserved for host-owned state)",
+          );
+        return s;
+      },
+    },
   },
-  undefined,
+  (spec, _w, path) => {
+    const pk = spec.parentKeyField;
+    if (pk !== undefined) {
+      const rk = spec.rowKeyField;
+      if (rk === undefined || rk.trim().length === 0)
+        return wrongType(
+          `${path}.parentKeyField`,
+          'rowKeyField to be a non-empty string when parentKeyField is declared',
+        );
+      if (pk === rk)
+        return wrongType(`${path}.parentKeyField`, 'parentKeyField to differ from rowKeyField');
+    }
+    return ok(spec);
+  },
   (w, path, f) => checkNearMisses(w, path, f, GRID_NEAR_MISSES),
 );
 

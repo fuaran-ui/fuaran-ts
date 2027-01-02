@@ -542,3 +542,11 @@ export {
   type MarkdownStreamingPolicy,
   type StreamingOpLike,
 } from './markdown.js';
+
+export {
+  flattenTreeRows,
+  flattenTreeRowsOn,
+  nextTreeGridExpandedValue,
+  readTreeGridExpandedOverride,
+  type TreeGridRow,
+} from './treeModel.js';

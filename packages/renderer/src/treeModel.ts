@@ -559,6 +559,175 @@ export const tonedPillOf = (
   return [label, map[label] ?? defaultTone];
 };
 
+// ─── DataGrid hierarchical treegrid flattening (Phase 3340, D117) ────────────
+//
+// Parity-locked with F# `GridModel.flattenTreeRowsOn` / `flattenTreeRows` /
+// `nextTreeGridExpandedValue` and `BindingResolver.readTreeGridExpandedOverride`.
+
+export interface TreeGridRow<T> {
+  readonly row: T;
+  readonly key: string;
+  readonly level: number;
+  readonly hasChildren: boolean;
+  readonly isExpanded: boolean;
+  readonly allParentKeys: readonly string[];
+}
+
+const usableTreeKey = (k: string): boolean => k !== '' && k !== '<closure>';
+
+/**
+ * Read the explicit open-parent-keys override for `GridSpec.expandedStateKey`:
+ * returns `ReadonlySet<string>` when `key` is declared AND present in
+ * `sources.state` (even when `[]` or non-array, which yields the empty set),
+ * or `undefined` when `key` is absent or unset in `sources.state` (the
+ * deterministic static-expanded SSR floor).
+ */
+export const readTreeGridExpandedOverride = (
+  sources: BindingSources,
+  key: string | undefined,
+): ReadonlySet<string> | undefined => {
+  if (key === undefined) return undefined;
+  const raw = readState(sources, key);
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw)) return new Set<string>();
+  return new Set(raw.filter((v): v is string => typeof v === 'string' && v !== ''));
+};
+
+/**
+ * Flatten `orderedRows` into visible pre-order `TreeGridRow<T>` entries with
+ * cycle-safe 1-based `level`, `hasChildren`, and `isExpanded`.
+ */
+export const flattenTreeRowsOn = <T>(
+  rowKeyOf: (item: T) => string,
+  parentKeyOf: (item: T) => string,
+  expandedOverride: ReadonlySet<string> | undefined,
+  orderedRows: readonly T[],
+): readonly TreeGridRow<T>[] => {
+  const n = orderedRows.length;
+  if (n === 0) return [];
+
+  const keys = new Array<string>(n);
+  const parentKeys = new Array<string>(n);
+  const keyToFirstIndex = new Map<string, number>();
+
+  for (let i = 0; i < n; i++) {
+    const item = orderedRows[i]!;
+    const k = rowKeyOf(item);
+    const p = parentKeyOf(item);
+    keys[i] = k;
+    parentKeys[i] = p;
+    if (usableTreeKey(k) && !keyToFirstIndex.has(k)) {
+      keyToFirstIndex.set(k, i);
+    }
+  }
+
+  const rawParent = new Array<number | undefined>(n);
+  for (let i = 0; i < n; i++) {
+    const p = parentKeys[i]!;
+    rawParent[i] = usableTreeKey(p) ? keyToFirstIndex.get(p) : undefined;
+  }
+
+  const effectiveParent = new Array<number | undefined>(n);
+  for (let i = 0; i < n; i++) {
+    let curr = rawParent[i];
+    let steps = 0;
+    let onCycle = false;
+    while (curr !== undefined && !onCycle && steps <= n) {
+      if (curr === i) {
+        onCycle = true;
+      } else {
+        curr = rawParent[curr];
+        steps += 1;
+      }
+    }
+    effectiveParent[i] = onCycle ? undefined : rawParent[i];
+  }
+
+  const childrenBuckets: number[][] = Array.from({ length: n }, () => []);
+  const roots: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const pIdx = effectiveParent[i];
+    if (pIdx === undefined) roots.push(i);
+    else childrenBuckets[pIdx]!.push(i);
+  }
+
+  const hasChildren = new Array<boolean>(n);
+  const isExpanded = new Array<boolean>(n);
+  const allParents: string[] = [];
+  const seenParents = new Set<string>();
+  for (let i = 0; i < n; i++) {
+    const hc = childrenBuckets[i]!.length > 0;
+    const k = keys[i]!;
+    hasChildren[i] = hc;
+    if (hc && usableTreeKey(k) && !seenParents.has(k)) {
+      seenParents.add(k);
+      allParents.push(k);
+    }
+    isExpanded[i] =
+      expandedOverride === undefined ? hc : hc && usableTreeKey(k) && expandedOverride.has(k);
+  }
+
+  const out: TreeGridRow<T>[] = [];
+  const visit = (idx: number, level: number): void => {
+    out.push({
+      row: orderedRows[idx]!,
+      key: keys[idx]!,
+      level,
+      hasChildren: hasChildren[idx]!,
+      isExpanded: isExpanded[idx]!,
+      allParentKeys: allParents,
+    });
+    if (isExpanded[idx]) {
+      for (const childIdx of childrenBuckets[idx]!) {
+        visit(childIdx, level + 1);
+      }
+    }
+  };
+  for (const r of roots) {
+    visit(r, 1);
+  }
+  return out;
+};
+
+export const flattenTreeRows = (
+  rowKeyOf: (row: unknown) => string,
+  parentKeyField: string,
+  expandedOverride: ReadonlySet<string> | undefined,
+  orderedRows: readonly unknown[],
+): readonly TreeGridRow<unknown>[] =>
+  flattenTreeRowsOn(
+    rowKeyOf,
+    (r) => projectRowFieldString(r, parentKeyField),
+    expandedOverride,
+    orderedRows,
+  );
+
+/**
+ * Compute the next string-array payload for `SetState(expandedStateKey, ...)`
+ * when toggling `toggledKey` to `targetExpanded`. When `expandedOverride` is
+ * `undefined` (initial static-expanded floor), seeds from `allParentKeys`.
+ */
+export const nextTreeGridExpandedValue = (
+  expandedOverride: ReadonlySet<string> | undefined,
+  allParentKeys: readonly string[],
+  toggledKey: string,
+  targetExpanded: boolean,
+): readonly string[] => {
+  if (!usableTreeKey(toggledKey)) return [];
+  const baseSet = expandedOverride ?? new Set<string>(allParentKeys);
+  const nextSet = new Set<string>(baseSet);
+  if (targetExpanded) nextSet.add(toggledKey);
+  else nextSet.delete(toggledKey);
+  const ordered: string[] = [];
+  for (const k of allParentKeys) {
+    if (nextSet.has(k)) ordered.push(k);
+  }
+  for (const k of nextSet) {
+    if (!allParentKeys.includes(k)) ordered.push(k);
+  }
+  return ordered;
+};
+
 // ─── DataGrid checkbox accessible names (Phase 2860) ─────────────────────────
 //
 // Parity-locked with F# `ElementPlan.VisPlan.gridRowLabels` and

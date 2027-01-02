@@ -566,6 +566,16 @@ export type PreEmitDefect =
       readonly nodeId: string;
       readonly columnLabel: string;
       readonly problem: string;
+    }
+  /**
+   * FUARAN226 (error, Phase 3340, D117) — a `DataGrid` declares an invalid
+   * hierarchical treegrid field (`parentKeyField` or `expandedStateKey`).
+   */
+  | {
+      readonly code: 'TREE_GRID_FIELD_INVALID';
+      readonly nodeId: string;
+      readonly field: 'parentKeyField' | 'expandedStateKey';
+      readonly problem: string;
     };
 
 /**
@@ -629,6 +639,7 @@ export const PRE_EMIT_FUARAN_CODES = {
   CHART_HANDLE_INVALID: 'FUARAN217',
   CHART_MARK_SHAPE: 'FUARAN218',
   ROW_BUTTON_PREDICATE: 'FUARAN219',
+  TREE_GRID_FIELD_INVALID: 'FUARAN226',
 } as const satisfies { readonly [K in PreEmitDefect['code']]: `FUARAN${string}` };
 
 /** A canonical pre-emit defect code this host raises (Phase 2418). */
@@ -880,6 +891,11 @@ export function describePreEmitDefect(d: PreEmitDefect): string {
       return says('FUARAN218', `chart '${d.nodeId}' ${d.problem}`);
     case 'ROW_BUTTON_PREDICATE':
       return says('FUARAN219', `grid '${d.nodeId}' column '${d.columnLabel}' ${d.problem}`);
+    case 'TREE_GRID_FIELD_INVALID':
+      return says(
+        'FUARAN226',
+        `grid '${d.nodeId}' declares invalid treegrid ${d.field}: ${d.problem}`,
+      );
   }
 }
 
@@ -1104,6 +1120,53 @@ function runPreEmit<TMsg>(
         });
     }
     if (spec.rowKeyField !== undefined) ground(spec.rowKeyField);
+    if (spec.parentKeyField !== undefined && spec.parentKeyField.trim().length > 0)
+      ground(spec.parentKeyField);
+  };
+
+  // FUARAN226 (Phase 3340, D117): hierarchical treegrid field invariants.
+  const checkTreeGridFields = (nodeId: string, spec: GridSpec<TMsg>): void => {
+    if (spec.parentKeyField !== undefined) {
+      if (spec.parentKeyField.trim().length === 0) {
+        defects.push({
+          code: 'TREE_GRID_FIELD_INVALID',
+          nodeId,
+          field: 'parentKeyField',
+          problem: 'parentKeyField must be a non-empty, non-whitespace field name',
+        });
+      } else if (spec.rowKeyField === undefined || spec.rowKeyField.trim().length === 0) {
+        defects.push({
+          code: 'TREE_GRID_FIELD_INVALID',
+          nodeId,
+          field: 'parentKeyField',
+          problem: 'parentKeyField requires a non-empty rowKeyField',
+        });
+      } else if (spec.parentKeyField === spec.rowKeyField) {
+        defects.push({
+          code: 'TREE_GRID_FIELD_INVALID',
+          nodeId,
+          field: 'parentKeyField',
+          problem: `parentKeyField ('${spec.parentKeyField}') must differ from rowKeyField`,
+        });
+      }
+    }
+    if (spec.expandedStateKey !== undefined) {
+      if (spec.expandedStateKey.trim().length === 0) {
+        defects.push({
+          code: 'TREE_GRID_FIELD_INVALID',
+          nodeId,
+          field: 'expandedStateKey',
+          problem: 'expandedStateKey must be a non-empty, non-whitespace State key',
+        });
+      } else if (spec.expandedStateKey.startsWith('host.')) {
+        defects.push({
+          code: 'TREE_GRID_FIELD_INVALID',
+          nodeId,
+          field: 'expandedStateKey',
+          problem: `expandedStateKey ('${spec.expandedStateKey}') must not start with the reserved 'host.' prefix`,
+        });
+      }
+    }
   };
 
   // FUARAN163 (Phase 1909): a declared field on an action column does nothing.
@@ -2105,6 +2168,7 @@ function runPreEmit<TMsg>(
           const spec = vis.spec;
           onReader?.(n.id, { reader: 'DataGrid', source: spec.source as Binding<unknown> });
           checkActionColumns(n.id, spec);
+          checkTreeGridFields(n.id, spec);
           checkGridGrounding(n.id, spec);
           const destination = spec.editStateKey !== undefined || spec.source.kind === 'State';
           if (spec.editable && !destination) {
@@ -2476,7 +2540,14 @@ const referenceSlots = (
       })
     : [];
   const rk = str(kind['rowKeyField']);
-  return [...cols, ...(rk === undefined ? [] : [{ field: rk, path: `${kindPath}.rowKeyField` }])];
+  const pk = str(kind['parentKeyField']);
+  return [
+    ...cols,
+    ...(rk === undefined ? [] : [{ field: rk, path: `${kindPath}.rowKeyField` }]),
+    ...(pk === undefined || pk.trim().length === 0
+      ? []
+      : [{ field: pk, path: `${kindPath}.parentKeyField` }]),
+  ];
 };
 
 /** The FUARAN code and the reader a grounding defect is about, or undefined for any other defect. */

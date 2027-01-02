@@ -9,7 +9,7 @@
 import type { FieldRow, IdlType } from './idl.js';
 
 /** SHA-256 of the exact `idl.json` bytes this module was generated from. */
-export const IDL_SHA256 = '30e0c05349b53915b23611fe8a40fe09ff3399a96f397aee220d522da9b717e4';
+export const IDL_SHA256 = '1253abb397b4e24fcdc6abc1207cc276cab99123d729b3042c7298ecfd0482cc';
 export const IDL_VERSION = 1;
 
 // ─── Types (each distinct IDL type once; nested types by name) ───────────────
@@ -946,6 +946,8 @@ export const KIND_FIELDS = {
     { name: 'source', opt: 'required', type: T_union_Binding_hosted },
     { name: 'staticRows', opt: 'optional', type: T_record_StaticRows },
     { name: 'onRowClick', opt: 'optional', type: T_fn },
+    { name: 'parentKeyField', opt: 'optional', type: T_str },
+    { name: 'expandedStateKey', opt: 'optional', type: T_str },
   ],
   Disclosure: [
     { name: 'children', opt: 'required', type: T_list_node },

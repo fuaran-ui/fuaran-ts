@@ -176,11 +176,16 @@ const authorityFile = join(corpusRoot, 'page-document', 'page-document-vectors.j
 const vectorsFile = existsSync(authorityFile) ? authorityFile : bundledFile;
 const vectors = JSON.parse(readFileSync(vectorsFile, 'utf8')) as PageDocumentVectors;
 
-// WIRE_FORMAT.md §32.8 / §32.10: `kind: "pipeline"` on a `projection` request
-// (Phase 3368) is pending Phase 3015 on TypeScript; top-level `kind: "pipeline"`
-// requests (`pipeline-page`) and chart-grounded projections (`sum`, `distinct`,
-// `difference`) remain active and covered.
-const hasPendingPipelineProjection = (rawJson: string): boolean => {
+// WIRE_FORMAT.md §32.8 / §32.10: `kind: "pipeline"`, `kind: "notes"`, and
+// `kind: "complete"` on a `projection` request (Phases 3368 and 3369, including
+// rule code FUARAN225) are pending Phase 3015 on TypeScript; top-level
+// `kind: "pipeline"` requests (`pipeline-page`) and chart-grounded projections
+// (`sum`, `distinct`, `difference`) remain active and covered.
+const hasPendingPipelineProjection = (
+  rawJson: string,
+  expectedDefects?: readonly Record<string, string>[],
+): boolean => {
+  if (expectedDefects?.some((d) => d['code'] === 'FUARAN225')) return true;
   try {
     const parsed = JSON.parse(rawJson) as { requests?: Record<string, unknown> };
     if (!parsed || typeof parsed !== 'object' || !parsed.requests) return false;
@@ -188,7 +193,8 @@ const hasPendingPipelineProjection = (rawJson: string): boolean => {
       if (!req || typeof req !== 'object') continue;
       const r = req as { kind?: unknown; payload?: unknown };
       if (r.kind !== 'projection' || !r.payload || typeof r.payload !== 'object') continue;
-      if ((r.payload as { kind?: unknown }).kind === 'pipeline') return true;
+      const pk = (r.payload as { kind?: unknown }).kind;
+      if (pk === 'pipeline' || pk === 'notes' || pk === 'complete') return true;
     }
     return false;
   } catch {
@@ -273,7 +279,7 @@ describe('page-document/ corpus family (WIRE_FORMAT.md §32)', () => {
 
   describe('rules — page rules (FUARAN166–167) and projection rules (FUARAN181–183)', () => {
     for (const v of vectors.rules) {
-      it.skipIf(hasPendingPipelineProjection(v.input))(v.id, () => {
+      it.skipIf(hasPendingPipelineProjection(v.input, v.expectedDefects))(v.id, () => {
         const decoded = decodePageDocument(v.input);
         if (!decoded.ok) {
           throw new Error(`${v.id}: unexpected decode refusal: ${JSON.stringify(decoded.error)}`);

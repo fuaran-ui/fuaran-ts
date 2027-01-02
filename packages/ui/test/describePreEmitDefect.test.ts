@@ -205,6 +205,12 @@ const samples: {
     columnLabel: 'Actions',
     problem: 'whenEquals requires whenField to be present',
   },
+  TREE_GRID_FIELD_INVALID: {
+    code: 'TREE_GRID_FIELD_INVALID',
+    nodeId,
+    field: 'parentKeyField',
+    problem: 'parentKeyField requires a non-empty rowKeyField',
+  },
 };
 
 describe('describePreEmitDefect', () => {

@@ -88,13 +88,16 @@ import {
   declaredPageCount,
   editRowsInSourceOrder,
   effectiveSortDescriptor,
+  flattenTreeRowsOn,
   gridHostWindows,
   gridPage,
   gridRowLabels,
   gridWindow,
+  nextTreeGridExpandedValue,
   presentWindow,
   projectRowFieldString,
   projectRowFieldValue,
+  readTreeGridExpandedOverride,
   readWindowDescriptor,
   resolveRowTotal,
   rowTotalOfValue,
@@ -109,6 +112,7 @@ import {
   type GridPage,
   type PresentedWindow,
   type RowWindow,
+  type TreeGridRow,
 } from '../treeModel.js';
 import { ChartExploration, ChartMarks } from './ChartExploration.js';
 import { DrawingCanvas, useCanvasAvailability } from './DrawingCanvas.js';
@@ -206,11 +210,31 @@ const renderGrid = <TMsg,>(
   // Phase 861 — the effective order: the state slot decides, and a declared
   // `defaultSort` fills only the not-yet-sorted case. Parity-locked with F#
   // `BindingResolver.effectiveSortDescriptor`.
+  const rowKeyOf: ((row: unknown) => string) | undefined =
+    spec.rowKey ??
+    (spec.rowKeyField !== undefined
+      ? (row: unknown): string => projectRowFieldString(row, spec.rowKeyField as string)
+      : undefined);
   const sortDescriptor = effectiveSortDescriptor(spec.sortStateKey, spec.defaultSort, ctx.sources);
   // Phase 2900 — the sort is a VIEW: each displayed row carries its index in
   // `resolvedRows`, so a writer that changes rows addresses the source and
   // writes them back in the order the source holds. Parity-locked with F#.
-  const displayed = sortIndexedByDescriptor(spec.columns, sortDescriptor, resolvedRows);
+  const rawSorted = sortIndexedByDescriptor(spec.columns, sortDescriptor, resolvedRows);
+  // Phase 3340 (D117) — hierarchical expandable multi-column treegrid flattening.
+  const isTreeGrid = spec.parentKeyField !== undefined;
+  const treeExpandedOverride = isTreeGrid
+    ? readTreeGridExpandedOverride(ctx.sources, spec.expandedStateKey)
+    : undefined;
+  const treeKeyOf: (row: unknown) => string = rowKeyOf ?? (() => '');
+  const treeFlattened = isTreeGrid
+    ? flattenTreeRowsOn(
+        ([, r]) => treeKeyOf(r),
+        ([, r]) => projectRowFieldString(r, spec.parentKeyField as string),
+        treeExpandedOverride,
+        rawSorted,
+      )
+    : undefined;
+  const displayed = treeFlattened !== undefined ? treeFlattened.map((tr) => tr.row) : rawSorted;
   const rows = displayed.map(([, r]) => r);
   // Phase 862 — `pageStateKey` + `pageSize`: the grid shows one page at a time
   // and owns the pager that moves between them. `hostPages` is the source-shape
@@ -256,11 +280,6 @@ const renderGrid = <TMsg,>(
   // visual state — parity-locked with the F# renderer. An empty key, or the
   // decoded `rowKey` placeholder (a `"<closure>"`-constant closure — every row
   // would "match"), is no identity either.
-  const rowKeyOf: ((row: unknown) => string) | undefined =
-    spec.rowKey ??
-    (spec.rowKeyField !== undefined
-      ? (row: unknown): string => projectRowFieldString(row, spec.rowKeyField as string)
-      : undefined);
   const selectedRaw = ownValue(ctx.sources.selections, parentNodeId);
   const rawSelectedKey =
     rowKeyOf !== undefined && selectedRaw !== undefined ? rowKeyOf(selectedRaw) : undefined;
@@ -560,10 +579,28 @@ const renderGrid = <TMsg,>(
   const rowLabels = hasCheckboxCol
     ? gridRowLabels(ctx.sources, spec.columns, rowKeyOf, rowOffset, pageRows)
     : undefined;
+  const toggleTreeRow = (
+    meta: TreeGridRow<readonly [number, unknown]>,
+    targetExpanded: boolean,
+  ): void => {
+    if (spec.expandedStateKey === undefined || !meta.hasChildren) return;
+    const nextKeys = nextTreeGridExpandedValue(
+      treeExpandedOverride,
+      meta.allParentKeys,
+      meta.key,
+      targetExpanded,
+    );
+    runAction(ctx, {
+      kind: 'SetState',
+      key: spec.expandedStateKey,
+      value: nextKeys as unknown as JsonValue,
+    });
+  };
   const gridTable = (before?: ReactNode, after?: ReactNode): ReactElement => (
     <table
       className={`fuaran-grid${gridPrintBreakClasses(spec.keepRowsTogether, spec.repeatHeader)}`}
       {...(rowCount !== undefined ? { 'aria-rowcount': rowCount } : {})}
+      {...(isTreeGrid ? { role: 'treegrid' } : {})}
     >
       <thead>
         <tr>
@@ -577,6 +614,9 @@ const renderGrid = <TMsg,>(
           const isSelected =
             selectedKey !== undefined && rowKeyOf !== undefined && rowKeyOf(row) === selectedKey;
           const rowIndex = windowRowIndex(presented, ri);
+          const treeMeta = treeFlattened?.[rowOffset + ri];
+          const treeInteractive =
+            treeMeta !== undefined && spec.expandedStateKey !== undefined && treeMeta.hasChildren;
           return (
             <tr
               key={ri}
@@ -595,10 +635,55 @@ const renderGrid = <TMsg,>(
               }
               {...reorderRowProps(ri)}
               {...(rowIndex !== undefined ? { 'aria-rowindex': rowIndex } : {})}
+              {...(treeMeta !== undefined
+                ? {
+                    role: 'row',
+                    'aria-level': treeMeta.level,
+                    ...(treeMeta.hasChildren ? { 'aria-expanded': treeMeta.isExpanded } : {}),
+                    ...(treeInteractive
+                      ? {
+                          tabIndex: 0,
+                          onKeyDown: (e: { key: string; preventDefault: () => void }) => {
+                            if (e.key === 'ArrowRight' && !treeMeta.isExpanded) {
+                              e.preventDefault();
+                              toggleTreeRow(treeMeta, true);
+                            } else if (e.key === 'ArrowLeft' && treeMeta.isExpanded) {
+                              e.preventDefault();
+                              toggleTreeRow(treeMeta, false);
+                            }
+                          },
+                        }
+                      : {}),
+                  }
+                : {})}
             >
               {reorderCell(ri)}
               {spec.columns.map((col, ci) => (
-                <td key={ci} className="fuaran-grid-cell">
+                <td
+                  key={ci}
+                  className={
+                    isTreeGrid && ci === 0
+                      ? 'fuaran-grid-cell fuaran-grid-cell-tree-lead'
+                      : 'fuaran-grid-cell'
+                  }
+                >
+                  {treeMeta !== undefined && ci === 0 && spec.expandedStateKey !== undefined ? (
+                    treeMeta.hasChildren ? (
+                      <button
+                        className="fuaran-grid-tree-toggle"
+                        type="button"
+                        aria-label={treeMeta.isExpanded ? 'Collapse row' : 'Expand row'}
+                        onClick={(e: MouseEvent) => {
+                          e.stopPropagation();
+                          toggleTreeRow(treeMeta, !treeMeta.isExpanded);
+                        }}
+                      >
+                        {treeMeta.isExpanded ? '\u25BE' : '\u25B8'}
+                      </button>
+                    ) : (
+                      <span className="fuaran-grid-tree-spacer" aria-hidden="true" />
+                    )
+                  ) : null}
                   {renderGridCell(
                     ctx,
                     cellCommit(ri, col),

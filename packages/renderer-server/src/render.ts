@@ -157,6 +157,7 @@ import {
   drawingSvg,
   effectiveSortDescriptor,
   evalRowButton,
+  flattenTreeRows,
   gridHostWindows,
   gridPage,
   gridRowLabels,
@@ -165,6 +166,7 @@ import {
   namespaceNode,
   type PresentedWindow,
   readChart,
+  readTreeGridExpandedOverride,
   registeredCharts,
   sliceRowsToPage,
   sortRowsByDescriptor,
@@ -3156,11 +3158,25 @@ const renderGridInto = (
     return;
   }
   const spec = withColumnHeaders(fields, declared);
-  const sorted = sortRowsByDescriptor(
+  const rawSorted = sortRowsByDescriptor(
     spec.columns,
     effectiveSortDescriptor(spec.sortStateKey, spec.defaultSort, ctx.sources),
     asArray<unknown>(resolution.value),
   );
+  const exportKeyOf: (row: unknown) => string =
+    spec.rowKey ??
+    (spec.rowKeyField !== undefined
+      ? (row: unknown): string => projectRowFieldString(row, spec.rowKeyField as string)
+      : () => '');
+  const sorted =
+    spec.parentKeyField !== undefined
+      ? flattenTreeRows(
+          exportKeyOf,
+          spec.parentKeyField,
+          readTreeGridExpandedOverride(ctx.sources, spec.expandedStateKey),
+          rawSorted,
+        ).map((tr) => tr.row)
+      : rawSorted;
   const hostPages = gridPage(ctx.sources, spec, sorted.length)?.hostPages ?? false;
   const exportLink = buildExportLinkHtml(
     nodeId,
@@ -3207,12 +3223,27 @@ const renderGridBodyInto = (
     );
     return;
   }
+  const rowKeyOf: ((row: unknown) => string) | undefined =
+    spec.rowKey ??
+    (spec.rowKeyField !== undefined
+      ? (row: unknown): string => projectRowFieldString(row, spec.rowKeyField as string)
+      : undefined);
   const sortDescriptor = effectiveSortDescriptor(spec.sortStateKey, spec.defaultSort, ctx.sources);
-  const sorted = sortRowsByDescriptor(
+  const rawSorted = sortRowsByDescriptor(
     spec.columns,
     sortDescriptor,
     asArray<unknown>(resolution.value),
   );
+  const isTreeGrid = spec.parentKeyField !== undefined;
+  const treeFlattened = isTreeGrid
+    ? flattenTreeRows(
+        rowKeyOf ?? (() => ''),
+        spec.parentKeyField as string,
+        readTreeGridExpandedOverride(ctx.sources, spec.expandedStateKey),
+        rawSorted,
+      )
+    : undefined;
+  const sorted = treeFlattened !== undefined ? treeFlattened.map((tr) => tr.row) : rawSorted;
   const paging = gridPage(ctx.sources, spec, sorted.length);
   const hostWindows = gridHostWindows(spec);
   const pageSliced = paging !== undefined && !paging.hostPages && !hostWindows;
@@ -3234,11 +3265,6 @@ const renderGridBodyInto = (
     renderNodeInto(ctx, state.onEmpty, out);
     return;
   }
-  const rowKeyOf: ((row: unknown) => string) | undefined =
-    spec.rowKey ??
-    (spec.rowKeyField !== undefined
-      ? (row: unknown): string => projectRowFieldString(row, spec.rowKeyField as string)
-      : undefined);
   const selections = ctx.sources.selections;
   const rawSelectedKey =
     rowKeyOf !== undefined && selections !== undefined && Object.hasOwn(selections, nodeId)
@@ -3258,6 +3284,9 @@ const renderGridBodyInto = (
   out.push('<table class="fuaran-grid', escapeAttr(printClasses), '"');
   if (rowCountAttr !== undefined) {
     out.push(' aria-rowcount="', escapeAttr(String(rowCountAttr)), '"');
+  }
+  if (isTreeGrid) {
+    out.push(' role="treegrid"');
   }
   out.push('><thead><tr>');
 
@@ -3293,6 +3322,7 @@ const renderGridBodyInto = (
     const selected =
       selectedKey !== undefined && rowKeyOf !== undefined && rowKeyOf(row) === selectedKey;
     const ariaRowIndex = windowRowIndex(window, rowIndex);
+    const treeMeta = treeFlattened?.[rowOffset + rowIndex];
     const rowLabel = hasCheckboxCol
       ? (rowLabels?.[rowIndex] ?? `Row ${rowOffset + rowIndex + 1}`)
       : '';
@@ -3305,10 +3335,36 @@ const renderGridBodyInto = (
     if (ariaRowIndex !== undefined) {
       out.push(' aria-rowindex="', String(ariaRowIndex), '"');
     }
+    if (treeMeta !== undefined) {
+      out.push(' role="row" aria-level="', String(treeMeta.level), '"');
+      if (treeMeta.hasChildren) {
+        out.push(' aria-expanded="', treeMeta.isExpanded ? 'true' : 'false', '"');
+        if (spec.expandedStateKey !== undefined) {
+          out.push(' tabindex="0"');
+        }
+      }
+    }
     out.push('>');
     for (let colIndex = 0; colIndex < spec.columns.length; colIndex++) {
       const col = spec.columns[colIndex]!;
-      out.push('<td class="fuaran-grid-cell">');
+      out.push(
+        isTreeGrid && colIndex === 0
+          ? '<td class="fuaran-grid-cell fuaran-grid-cell-tree-lead">'
+          : '<td class="fuaran-grid-cell">',
+      );
+      if (treeMeta !== undefined && colIndex === 0 && spec.expandedStateKey !== undefined) {
+        if (treeMeta.hasChildren) {
+          out.push(
+            '<button class="fuaran-grid-tree-toggle" type="button" aria-label="',
+            treeMeta.isExpanded ? 'Collapse row' : 'Expand row',
+            '">',
+            treeMeta.isExpanded ? '\u25BE' : '\u25B8',
+            '</button>',
+          );
+        } else {
+          out.push('<span class="fuaran-grid-tree-spacer" aria-hidden="true"></span>');
+        }
+      }
       renderGridCellInto(
         ctx,
         needsCellId ? `${nodeId}-r${rowIndex}-c${colIndex}` : '',

@@ -3959,3 +3959,21 @@ Before this repo flips public (public GitHub repository, published-to-npm packag
   `too-many-waterfall-steps`, `too-many-paired-entities` and `too-many-correspondence-points`.
 - **`@fuaran-ui/renderer` rides the untagged `0.33.1`** and **`@fuaran-ui/renderer-server` rides its untagged slot**:
   `chartLowerSpecOf` threads all eight members so both renderers draw and tabulate all six kinds.
+
+### Unreleased — hierarchical expandable multi-column `DataGrid` treegrid (Phase 3340, D117)
+
+- **`@fuaran-ui/schema` rides the untagged `0.32.0`**: `GridSpec` gains the optional `parentKeyField?: string` and
+  `expandedStateKey?: string` (`WIRE_FORMAT.md` §3.2 / §3.6, `D117`). Every flat `DataGrid` omitting both fields keeps
+  its exact wire bytes and rendered HTML.
+- **`@fuaran-ui/ops` rides the untagged `0.35.3`**: `encodeNode`, `decodeNode`, and `apply` (`UpdateProp`) round-trip
+  `parentKeyField` and `expandedStateKey`, refusing blank strings, `parentKeyField` without or equal to `rowKeyField`,
+  and `expandedStateKey` under the reserved `host.` prefix.
+- **`@fuaran-ui/ui` rides the untagged `0.30.3`**: `fuaran.dataGrid` / `fuaran.grid` accept `parentKeyField` and
+  `expandedStateKey`; `preEmitValidate` gains `TREE_GRID_FIELD_INVALID` (`FUARAN226`), grounds `parentKeyField` under
+  `FUARAN114`, and attributes `expandedStateKey` state reads and writes (`FUARAN103` / `FUARAN104` / `FUARAN149`).
+- **`@fuaran-ui/renderer` rides the untagged `0.33.1`** and **`@fuaran-ui/renderer-server` rides its untagged slot**:
+  implement cycle-safe pre-order tree flattening, WAI-ARIA `role="treegrid"` (`aria-level`, `aria-expanded` on parent
+  rows only), logical-property lead-column indentation (`.fuaran-grid-cell-tree-lead`, `.fuaran-grid-tree-toggle`,
+  `.fuaran-grid-tree-spacer`), client chevron and `ArrowRight`/`ArrowLeft` keyboard expand/collapse writing string-array
+  open keys to `expandedStateKey`, and a deterministic static-expanded SSR floor when `expandedStateKey` is absent or
+  unset.

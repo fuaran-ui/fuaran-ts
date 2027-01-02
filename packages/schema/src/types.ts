@@ -3195,6 +3195,9 @@ export interface GridSpec<TMsg> extends IdlSpec<'DataGrid', TMsg> {
   // Phase 1473 — the column headers repeat at the top of every page the grid
   // continues onto. Omitted at `false`; scoped to the paged medium.
   readonly repeatHeader: boolean;
+  // Phase 3340 (D117) — hierarchical expandable multi-column treegrid fields.
+  readonly parentKeyField?: string;
+  readonly expandedStateKey?: string;
   readonly onRowClick?: (row: unknown) => Action<TMsg>;
   // Phase 393 — the static read-only mode. When present, this grid is a static text table
   // folded in from the retired `Table`: the renderer emits semantic `<table>` markup from
@@ -3238,6 +3241,8 @@ export interface GridSpecOf<TRow, TMsg> {
   readonly columns: readonly Column<TRow, TMsg>[];
   readonly onRowClick?: (row: TRow) => Action<TMsg>;
   readonly editable: boolean;
+  readonly parentKeyField?: string;
+  readonly expandedStateKey?: string;
 }
 
 export interface Column<TRow, TMsg> {

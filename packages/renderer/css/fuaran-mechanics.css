@@ -1274,6 +1274,71 @@ body {
   height: 100%;
 }
 
+.fuaran-grid-cell-tree-lead {
+  white-space: normal;
+}
+
+.fuaran-grid-tree-toggle {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  padding: 0;
+  margin-inline-end: var(--fuaran-space-xs, 4px);
+  overflow-wrap: normal;
+}
+
+.fuaran-grid-tree-spacer {
+  display: inline-block;
+  width: 1.25rem;
+  margin-inline-end: var(--fuaran-space-xs, 4px);
+}
+
+.fuaran-grid[role="treegrid"] tr[aria-level="2"] > .fuaran-grid-cell-tree-lead {
+  padding-inline-start: calc(var(--fuaran-space-md, 12px) + 1.25rem);
+}
+
+.fuaran-grid[role="treegrid"] tr[aria-level="3"] > .fuaran-grid-cell-tree-lead {
+  padding-inline-start: calc(var(--fuaran-space-md, 12px) + 2.5rem);
+}
+
+.fuaran-grid[role="treegrid"] tr[aria-level="4"] > .fuaran-grid-cell-tree-lead {
+  padding-inline-start: calc(var(--fuaran-space-md, 12px) + 3.75rem);
+}
+
+.fuaran-grid[role="treegrid"] tr[aria-level="5"] > .fuaran-grid-cell-tree-lead {
+  padding-inline-start: calc(var(--fuaran-space-md, 12px) + 5rem);
+}
+
+.fuaran-grid[role="treegrid"] tr[aria-level="6"] > .fuaran-grid-cell-tree-lead {
+  padding-inline-start: calc(var(--fuaran-space-md, 12px) + 6.25rem);
+}
+
+.fuaran-grid[role="treegrid"] tr[aria-level="7"] > .fuaran-grid-cell-tree-lead {
+  padding-inline-start: calc(var(--fuaran-space-md, 12px) + 7.5rem);
+}
+
+.fuaran-grid[role="treegrid"] tr[aria-level="8"] > .fuaran-grid-cell-tree-lead {
+  padding-inline-start: calc(var(--fuaran-space-md, 12px) + 8.75rem);
+}
+
+.fuaran-grid[role="treegrid"] tr[aria-level="9"] > .fuaran-grid-cell-tree-lead {
+  padding-inline-start: calc(var(--fuaran-space-md, 12px) + 10rem);
+}
+
+.fuaran-grid[role="treegrid"] tr[aria-level="10"] > .fuaran-grid-cell-tree-lead {
+  padding-inline-start: calc(var(--fuaran-space-md, 12px) + 11.25rem);
+}
+
+.fuaran-grid[role="treegrid"] tr[aria-level="11"] > .fuaran-grid-cell-tree-lead {
+  padding-inline-start: calc(var(--fuaran-space-md, 12px) + 12.5rem);
+}
+
+.fuaran-grid[role="treegrid"] tr[aria-level="12"] > .fuaran-grid-cell-tree-lead {
+  padding-inline-start: calc(var(--fuaran-space-md, 12px) + 13.75rem);
+}
+
 .fuaran-chart-title {
   margin-bottom: var(--fuaran-space-sm, 8px);
 }

@@ -2041,6 +2041,10 @@ export interface DataGridOptions<TRow, TMsg> {
    */
   readonly windowStateKey?: string;
   readonly rowTotal?: NumberInput;
+  /** Phase 3340 (D117) — row property naming each row's parent row key in a hierarchical treegrid. */
+  readonly parentKeyField?: string;
+  /** Phase 3340 (D117) — user-space State key holding the array of open parent row keys. */
+  readonly expandedStateKey?: string;
   // The static-rows mode's members — `fuaran.table`'s — are not this mode's.
   readonly headers?: never;
   readonly rows?: never;
@@ -3263,6 +3267,9 @@ export const fuaran = {
             // only when declared.
             ...(o.windowStateKey !== undefined ? { windowStateKey: o.windowStateKey } : {}),
             ...(o.rowTotal !== undefined ? { rowTotal: numberBinding(o.rowTotal) } : {}),
+            // Phase 3340 (D117) — hierarchical expandable multi-column treegrid fields.
+            ...(o.parentKeyField !== undefined ? { parentKeyField: o.parentKeyField } : {}),
+            ...(o.expandedStateKey !== undefined ? { expandedStateKey: o.expandedStateKey } : {}),
             ...(onRowClick !== undefined
               ? { onRowClick: (row: unknown) => onRowClick(row as TRow) }
               : {}),
