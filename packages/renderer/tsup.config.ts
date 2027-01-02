@@ -24,6 +24,7 @@ export default defineConfig({
     'src/classNames.ts',
     'src/accessibility.ts',
     'src/treeModel.ts',
+    'src/theme.ts',
   ],
   format: ['esm', 'cjs'],
   dts: true,

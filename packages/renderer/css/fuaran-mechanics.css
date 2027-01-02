@@ -2020,6 +2020,12 @@ html[data-fuaran-disconnected]::before {
   inset-inline-end: var(--fuaran-space-sm, 8px);
 }
 
+/* Mount isolation boundary: establish an independent stacking context for
+   mounted guest subtrees so host and guest overlay stacking never interleave. */
+.fuaran-mount-boundary {
+  isolation: isolate;
+}
+
 .fuaran-codeblock {
   position: relative;
   margin: var(--fuaran-space-md, 12px) 0;

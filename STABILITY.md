@@ -4013,3 +4013,20 @@ Before this repo flips public (public GitHub repository, published-to-npm packag
   `aria-valuemin`/`aria-valuemax`/`aria-valuenow`, `tabindex="0"`), optional `.fuaran-split-collapse-toggle` button,
   Strict-CSP pane flex rules (zero raw inline `style`), and pointer-capture drag + keyboard arrow/`Home`/`End`/collapse
   state writes routed through default-deny `canDispatch`.
+
+### Unreleased — `NodeKind.Mount` and portalled-overlay CSS `--fuaran-*` theme-scope boundary isolation (Phase 3343)
+
+- **`@fuaran-ui/renderer` (strictly additive, zero wire changes):**
+  - Synced `css/fuaran-mechanics.css` (`.fuaran-mount-boundary { isolation: isolate; }`) and `css/fuaran.css`
+    (191-token `.fuaran-mount-boundary:not([data-fuaran-theme-inherit="true"]), .fuaran-mount-placeholder:not([data-fuaran-theme-inherit="true"])`
+    re-anchor rule via `--fuaran-root-*`); `themeToCss` emits matching `--fuaran-root-*` anchors on `:root`.
+  - Exports additive React-free subpath `@fuaran-ui/renderer/theme` and helpers `rootAnchorVarName`, `mergeThemeScope`,
+    `themeScopeDeclarations`, and `mountBoundaryReanchorDeclarations`.
+  - `GuestSeam` gains optional additive hooks `inheritTheme?` (emits `data-fuaran-theme-inherit="true"` and propagates
+    enclosing lexical `Box.themeScope` into the guest) and `guestTheme?` (re-anchors `.fuaran-mount-boundary` to an
+    explicit guest `Theme`); `FuaranRendererProps` and `RenderContext` gain optional `overlayPortalContainer?: Element | null`
+    so `Modal` and `Popover` overlays portalled to `document.body` preserve their merged lexical `Box.themeScope` tokens.
+- **`@fuaran-ui/renderer-server` (strictly additive):** tracks merged lexical `Box.themeScope` across the SSR walk,
+  re-anchors `Mount` placeholders inside an active `Box.themeScope` (leaving standalone `Mount` unchanged), and
+  forwards active lexical scope tokens onto `.fuaran-modal-overlay` and `.fuaran-popover` under both `permissiveCsp`
+  and `strictCsp` (slot `"theme"`, zero raw inline `style` attributes).

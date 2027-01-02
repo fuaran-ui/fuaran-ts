@@ -38,6 +38,11 @@ import {
   sanitizeLinkAnchor,
   sanitizeThemeScope,
 } from '@fuaran-ui/renderer/sanitize';
+import {
+  mergeThemeScope,
+  mountBoundaryReanchorDeclarations,
+  themeScopeDeclarations,
+} from '@fuaran-ui/renderer/theme';
 import type {
   Action,
   Binding,
@@ -323,6 +328,8 @@ interface ServerContext {
    * clearest place the card earns its keep, not an edge case in it.
    */
   readonly cards?: CardStore;
+  /** Phase 3343 — active merged lexical `Box.themeScope` declarations along this render walk. */
+  readonly activeThemeScope?: Readonly<Record<string, string>>;
   /**
    * Phase 1545 — the Content-Security-Policy posture. `permissive` (the default
    * at every entry point) is byte-for-byte the emission this renderer has
@@ -625,17 +632,42 @@ const renderKindInto = (
     case 'FragmentRef':
       renderFragmentRefInto(ctx, node.id, kind.spec.name, out);
       return;
-    case 'Mount':
+    case 'Mount': {
+      const reanchorDecls = mountBoundaryReanchorDeclarations({
+        activeThemeScope: ctx.activeThemeScope,
+      });
+      if (reanchorDecls.length === 0) {
+        pushTextStatic(
+          out,
+          'div',
+          [
+            ['class', 'fuaran-mount-placeholder'],
+            ['data-fuaran-mount-scope', kind.spec.scopeId],
+          ],
+          `[fuaran:mount '${kind.spec.scopeId}' — guest loader not attached]`,
+        );
+        return;
+      }
+      const reanchorPermissive = reanchorDecls.map(([k, v]) => `${k}:${v}`).join(';');
+      const mountCsp = cspStyle(
+        ctx,
+        node.id,
+        'theme',
+        cspDeclarations.themeScope(reanchorDecls),
+        reanchorPermissive,
+      );
       pushTextStatic(
         out,
         'div',
         [
-          ['class', 'fuaran-mount-placeholder'],
+          ['class', `fuaran-mount-placeholder${mountCsp.classSuffix}`],
           ['data-fuaran-mount-scope', kind.spec.scopeId],
+          ...mountCsp.styleAttrs,
         ],
         `[fuaran:mount '${kind.spec.scopeId}' — guest loader not attached]`,
       );
       return;
+    }
   }
 };
 
@@ -738,6 +770,12 @@ const renderLayoutInto = (
             ]
           : [];
 
+      const childThemeScope = mergeThemeScope(ctx.activeThemeScope, themePairs);
+      const childCtx: ServerContext =
+        childThemeScope !== undefined && childThemeScope !== ctx.activeThemeScope
+          ? { ...ctx, activeThemeScope: childThemeScope }
+          : ctx;
+
       if (spec.heading !== undefined) {
         pushOpenStatic(out, roleTag, [
           ['class', `${roleClass}${themeCsp.classSuffix}${brk}`],
@@ -756,7 +794,7 @@ const renderLayoutInto = (
           ...styleAttrs,
           ...refusalAttrs,
         ]);
-        renderChildrenInto(ctx, spec.children, out);
+        renderChildrenInto(childCtx, spec.children, out);
         pushClose(out, 'div');
         pushClose(out, roleTag);
         return;
@@ -769,7 +807,7 @@ const renderLayoutInto = (
         ...refusalAttrs,
         ...(themeRefusalAttrs as Attr[]),
       ]);
-      renderChildrenInto(ctx, spec.children, out);
+      renderChildrenInto(childCtx, spec.children, out);
       pushClose(out, roleTag);
       return;
     }
@@ -992,11 +1030,23 @@ const renderLayoutInto = (
         renderChildrenInto(ctx, layout.spec.children, out);
         out.push('</div>');
       };
+      const scopedDecls = themeScopeDeclarations(ctx.activeThemeScope);
+      const overlayCsp =
+        scopedDecls.length > 0
+          ? cspStyle(
+              ctx,
+              parentNodeId,
+              'theme',
+              cspDeclarations.themeScope(scopedDecls),
+              scopedDecls.map(([k, v]) => `${k}:${v}`).join(';'),
+            )
+          : { classSuffix: '', styleAttrs: [] as readonly Attr[] };
       if (layout.spec.modality === 'Popover') {
-        const popoverAttrs: Attr[] = [['class', 'fuaran-popover']];
+        const popoverAttrs: Attr[] = [['class', `fuaran-popover${overlayCsp.classSuffix}`]];
         if (!isOpen) popoverAttrs.push(['hidden', true]);
         if (layout.spec.anchor !== undefined)
           popoverAttrs.push(['data-fuaran-popover-anchor', layout.spec.anchor]);
+        popoverAttrs.push(...overlayCsp.styleAttrs);
         pushOpenStatic(out, 'div', popoverAttrs);
         out.push('<div class="fuaran-popover-surface" role="dialog">');
         pushSurfaceChildren(
@@ -1028,8 +1078,9 @@ const renderLayoutInto = (
       ];
       if (headingId !== undefined) dialogAttrs.push(['aria-labelledby', headingId]);
       dialogAttrs.push(...remainingSemanticAttrs);
-      const overlayAttrs: Attr[] = [['class', 'fuaran-modal-overlay']];
+      const overlayAttrs: Attr[] = [['class', `fuaran-modal-overlay${overlayCsp.classSuffix}`]];
       if (!isOpen) overlayAttrs.push(['hidden', true]);
+      overlayAttrs.push(...overlayCsp.styleAttrs);
       pushOpenStatic(out, 'div', overlayAttrs);
       pushOpenChecked(out, 'div', dialogAttrs);
       pushSurfaceChildren(

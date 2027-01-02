@@ -62,6 +62,13 @@ export interface FuaranRendererProps<TMsg = unknown> {
   /** Optional theme — injects CSS custom properties as inline variables at the render root. */
   readonly theme?: Theme;
   /**
+   * Phase 3343 — optional DOM container (for example `document.body`) into
+   * which `Modal` and `Popover` overlays portal via `createPortal` while
+   * forwarding their enclosing lexical `Box.themeScope` tokens. Omitting it
+   * keeps overlays in-tree for SSR hydration parity.
+   */
+  readonly overlayPortalContainer?: Element | null;
+  /**
    * Phase 1037 — the ambient destination policy (WIRE_FORMAT §14.1) every
    * emission site consults for a `Link` href, an `Image` src, a DataGrid link
    * column, an `Action.Navigate` route and the markdown body.
@@ -356,6 +363,8 @@ export function FuaranRenderer<TMsg>(props: FuaranRendererProps<TMsg>): ReactEle
   const markdownStreaming = props.markdownStreaming;
   const telemetrySink = props.telemetrySink;
   const sessionContext = props.sessionContext;
+  const theme = props.theme;
+  const overlayPortalContainer = props.overlayPortalContainer;
   const ctx = useMemo<RenderContext<TMsg>>(
     () => ({
       sources,
@@ -375,6 +384,8 @@ export function FuaranRenderer<TMsg>(props: FuaranRendererProps<TMsg>): ReactEle
       ...(markdownStreaming !== undefined ? { markdownStreaming } : {}),
       ...(telemetrySink !== undefined ? { telemetrySink } : {}),
       ...(sessionContext !== undefined ? { sessionContext } : {}),
+      ...(theme !== undefined ? { rootTheme: theme } : {}),
+      ...(overlayPortalContainer !== undefined ? { overlayPortalContainer } : {}),
     }),
     [
       sources,
@@ -390,6 +401,8 @@ export function FuaranRenderer<TMsg>(props: FuaranRendererProps<TMsg>): ReactEle
       markdownStreaming,
       telemetrySink,
       sessionContext,
+      theme,
+      overlayPortalContainer,
     ],
   );
 
@@ -401,7 +414,6 @@ export function FuaranRenderer<TMsg>(props: FuaranRendererProps<TMsg>): ReactEle
 
   const rendered = renderNode(passCtx, props.tree);
 
-  const theme = props.theme;
   const style = useMemo(
     () => (theme === undefined ? undefined : (themeToStyle(theme) as CSSProperties)),
     [theme],

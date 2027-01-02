@@ -27,6 +27,7 @@ import type { MarkSurfacePolicy } from './drawingScene.js';
 import type { MarkdownStreamingPolicy } from './markdown.js';
 import type { ReaderExportPolicy } from './readerExport.js';
 import { checkDestination, describeEgressVerdict, type EgressPolicy } from './egress.js';
+import type { Theme } from './theme.js';
 
 /**
  * Renderer-wide dependencies threaded through every recursive render call.
@@ -141,6 +142,16 @@ export interface RenderContext<TMsg> {
   readonly nodeDepth?: number;
   /** §21: shared per-render-pass budget for expanded fragment nodes & cumulative Skeleton rows. */
   readonly renderBudget?: RenderBudget;
+  /** Phase 3343 — active merged lexical `Box.themeScope` declarations along this render path. */
+  readonly activeThemeScope?: Readonly<Record<string, string>>;
+  /** Phase 3343 — root `Theme` passed to `<FuaranRenderer theme={...}>`, if any. */
+  readonly rootTheme?: Theme;
+  /**
+   * Phase 3343 — optional DOM container (e.g. `document.body`) into which
+   * `Modal` and `Popover` overlays portal via `createPortal` while forwarding
+   * their enclosing lexical `Box.themeScope` tokens.
+   */
+  readonly overlayPortalContainer?: Element | null;
 }
 
 /** Shared per-render-pass budget counters for expanded FragmentRef nodes and cumulative Skeleton rows (§21). */

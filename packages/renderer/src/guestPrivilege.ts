@@ -42,6 +42,7 @@
 import type { CapabilityTag, ChannelDirection, GuestChannel } from '@fuaran-ui/schema';
 
 import type { FuaranRuntime } from './customRegistry.js';
+import type { Theme } from './theme.js';
 
 /**
  * The policy surface of a `NodeKind.Mount`, handed to the host's `GuestSeam`.
@@ -103,6 +104,18 @@ export interface GuestSeam {
     rawBubble: (action: unknown) => void,
   ) => (action: unknown) => void;
   readonly grantTwoWay: (ctx: GuestSeamContext) => boolean;
+  /**
+   * Phase 3343 — opt-in theme-scope inheritance for this mount boundary.
+   * Omitting this hook (or returning `false`) isolates the guest subtree from
+   * ancestor `Box.themeScope` overrides.
+   */
+  readonly inheritTheme?: (ctx: GuestSeamContext) => boolean;
+  /**
+   * Phase 3343 — optional explicit `Theme` to anchor on this mount boundary.
+   * Omitting this hook (or returning `undefined`) re-anchors to the host/root
+   * baseline when isolated.
+   */
+  readonly guestTheme?: (ctx: GuestSeamContext) => Theme | undefined;
 }
 
 /** The msg-agnostic half of a `MountSpec` the privilege derivation reads. */
@@ -155,6 +168,10 @@ export interface GuestPrivilege {
   readonly twoWayGranted: boolean;
   /** The (possibly gated) function a guest dispatch runs through. */
   readonly dispatch: (action: unknown) => void;
+  /** Phase 3343 — whether ancestor `Box.themeScope` overrides may cascade into the guest. */
+  readonly inheritTheme: boolean;
+  /** Phase 3343 — optional explicit `Theme` declared for the guest subtree. */
+  readonly guestTheme?: Theme;
 }
 
 /**
@@ -200,6 +217,8 @@ export const deriveGuestPrivilege = (
   }
 
   const seamCtx: GuestSeamContext = { ...clampedCtx, channel };
+  const inheritTheme = seam?.inheritTheme?.(seamCtx) === true;
+  const guestTheme = seam?.guestTheme?.(seamCtx);
 
   return seam !== undefined
     ? {
@@ -207,11 +226,14 @@ export const deriveGuestPrivilege = (
         channel,
         twoWayGranted,
         dispatch: seam.gateBubble(seamCtx, rawBubble),
+        inheritTheme,
+        ...(guestTheme !== undefined ? { guestTheme } : {}),
       }
     : {
         runtime: unprivilegedGuestRuntime(hostRuntime, spec.scopeId),
         channel,
         twoWayGranted,
         dispatch: rawBubble,
+        inheritTheme: false,
       };
 };

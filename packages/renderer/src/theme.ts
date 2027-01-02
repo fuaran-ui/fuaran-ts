@@ -358,12 +358,23 @@ export const themeToCssVariables = (theme: Theme): Array<readonly [string, strin
  * cannot be ended from inside it even by a slot added later without the token
  * floor.
  */
+/**
+ * Phase 3343 — derive the `--fuaran-root-*` anchor custom-property name for a
+ * `--fuaran-*` theme token so mount boundaries re-anchoring via
+ * `var(--fuaran-root-<suffix>, <default>)` follow custom host `:root` themes.
+ */
+export const rootAnchorVarName = (name: string): string =>
+  name.startsWith('--fuaran-') ? `--fuaran-root-${name.slice(9)}` : name;
+
 export const themeToCss = (theme: Theme): string => {
-  const body = themeToCssVariables(theme)
-    .filter(([, value]) => value !== '')
-    .map(([name, value]) => `  ${name}: ${value};`)
+  const validPairs = themeToCssVariables(theme).filter(([, value]) => value !== '');
+  const body = validPairs.map(([name, value]) => `  ${name}: ${value};`).join('\n');
+  const anchors = validPairs
+    .map(([name, value]) => `  ${rootAnchorVarName(name)}: ${value};`)
     .join('\n');
-  return `:root {\n${body}\n}`.replaceAll('<', '\\3c ').replaceAll('>', '\\3e ');
+  return `:root {\n${body}\n}\n:root {\n${anchors}\n}`
+    .replaceAll('<', '\\3c ')
+    .replaceAll('>', '\\3e ');
 };
 
 /**
@@ -401,6 +412,90 @@ export const scopeBoxTheme = <TMsg>(theme: Theme, target: Node<TMsg>): Node<TMsg
       },
     },
   };
+};
+
+let cachedDefaultThemeVars: ReadonlyMap<string, string> | undefined;
+
+const defaultThemeVarMap = (): ReadonlyMap<string, string> => {
+  if (cachedDefaultThemeVars === undefined) {
+    const map = new Map<string, string>();
+    for (const [name, value] of themeToCssVariables(defaultTheme)) {
+      if (value !== '' && isFuaranCustomPropertyName(name) && isSafeThemeScopeValue(value)) {
+        map.set(name, value);
+      }
+    }
+    cachedDefaultThemeVars = map;
+  }
+  return cachedDefaultThemeVars;
+};
+
+const validThemeMap = (theme: Theme): Map<string, string> => {
+  const map = new Map<string, string>();
+  for (const [name, value] of themeToCssVariables(theme)) {
+    if (value !== '' && isFuaranCustomPropertyName(name) && isSafeThemeScopeValue(value)) {
+      map.set(name, value);
+    }
+  }
+  return map;
+};
+
+/**
+ * Phase 3343 — merge validated inner `Box.themeScope` declarations over an
+ * outer lexical theme scope (inner keys override outer keys).
+ */
+export const mergeThemeScope = (
+  outer: Readonly<Record<string, string>> | undefined,
+  innerPairs: readonly (readonly [string, string])[],
+): Readonly<Record<string, string>> | undefined => {
+  if (innerPairs.length === 0) return outer;
+  const merged: Record<string, string> = outer !== undefined ? { ...outer } : {};
+  for (const [k, v] of innerPairs) merged[k] = v;
+  return merged;
+};
+
+/**
+ * Phase 3343 — deterministic sorted `(property, value)` declarations for an
+ * active lexical `Box.themeScope` record. Empty when no scope is active.
+ */
+export const themeScopeDeclarations = (
+  scope: Readonly<Record<string, string>> | undefined,
+): Array<readonly [string, string]> => {
+  if (scope === undefined) return [];
+  const keys = Object.keys(scope).sort();
+  if (keys.length === 0) return [];
+  return keys.map((k) => [k, scope[k]!] as const);
+};
+
+/**
+ * Phase 3343 — compute deterministic `--fuaran-*` re-anchor declarations for an
+ * isolated `Mount` boundary.
+ */
+export const mountBoundaryReanchorDeclarations = (options: {
+  readonly guestTheme?: Theme | undefined;
+  readonly rootTheme?: Theme | undefined;
+  readonly activeThemeScope?: Readonly<Record<string, string>> | undefined;
+}): Array<readonly [string, string]> => {
+  const { guestTheme, rootTheme, activeThemeScope } = options;
+  if (guestTheme !== undefined) {
+    const merged = validThemeMap(guestTheme);
+    if (activeThemeScope !== undefined) {
+      for (const k of Object.keys(activeThemeScope)) {
+        if (!merged.has(k)) merged.set(k, 'initial');
+      }
+    }
+    return [...merged.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  }
+  const activeKeys = activeThemeScope === undefined ? [] : Object.keys(activeThemeScope).sort();
+  if (activeKeys.length === 0) return [];
+  const rootMap = rootTheme !== undefined ? validThemeMap(rootTheme) : undefined;
+  const defaults = defaultThemeVarMap();
+  return activeKeys.map((k) => {
+    const rootVal = rootMap?.get(k);
+    if (rootVal !== undefined) return [k, rootVal] as const;
+    const defVal = defaults.get(k);
+    if (defVal !== undefined) return [k, `var(${rootAnchorVarName(k)}, ${defVal})`] as const;
+    return [k, 'initial'] as const;
+  });
 };
 
 const mkToneStop = (

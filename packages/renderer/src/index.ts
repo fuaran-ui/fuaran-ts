@@ -466,6 +466,10 @@ export {
   themeToCssVariables,
   themeToStyle,
   scopeBoxTheme,
+  rootAnchorVarName,
+  mergeThemeScope,
+  themeScopeDeclarations,
+  mountBoundaryReanchorDeclarations,
   defaultTheme,
 } from './theme.js';
 

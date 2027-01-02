@@ -91,6 +91,11 @@
       "import": "./dist/treeModel.js",
       "require": "./dist/treeModel.cjs"
     },
+    "./theme": {
+      "types": "./dist/theme.d.ts",
+      "import": "./dist/theme.js",
+      "require": "./dist/theme.cjs"
+    },
     "./css": "./css/fuaran.css",
     "./css/mechanics": "./css/fuaran-mechanics.css",
     "./css/fuaran-mechanics.css": "./css/fuaran-mechanics.css"

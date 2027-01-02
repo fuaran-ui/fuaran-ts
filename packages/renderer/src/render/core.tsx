@@ -13,7 +13,7 @@
 // ============================================================================
 
 import { createContext, useContext, useEffect, useRef } from 'react';
-import type { ReactElement, ReactNode } from 'react';
+import type { CSSProperties, ReactElement, ReactNode } from 'react';
 
 import {
   type Binding,
@@ -39,6 +39,7 @@ import {
 } from '../bindings.js';
 import { collectFragments, createRenderBudget, tryEnterExpandedNode } from '../context.js';
 import { deriveGuestPrivilege } from '../guestPrivilege.js';
+import { mountBoundaryReanchorDeclarations } from '../theme.js';
 import {
   accessibilityAttributes,
   forwardsToSemanticElement,
@@ -180,10 +181,23 @@ export const renderKind = <TMsg,>(
       const guestTree = ctx.runtime.loadGuest?.(spec.scopeId);
       if (guestTree === undefined) {
         // No loader wired (the default / standalone / server case): a Mount is
-        // inert. Byte-identical to the pre-1021 placeholder — the string
-        // renderer emits the same one and the fixture snapshots pin both.
+        // inert. When no ancestor Box.themeScope is active this stays
+        // byte-identical to the pre-1021 placeholder; when an ancestor
+        // Box.themeScope is active, Phase 3343 re-anchors `--fuaran-*` tokens.
+        const placeholderDecls = mountBoundaryReanchorDeclarations({
+          rootTheme: ctx.rootTheme,
+          activeThemeScope: ctx.activeThemeScope,
+        });
+        const placeholderStyle: CSSProperties | undefined =
+          placeholderDecls.length > 0
+            ? (Object.fromEntries(placeholderDecls) as CSSProperties)
+            : undefined;
         return (
-          <div className="fuaran-mount-placeholder" data-fuaran-mount-scope={spec.scopeId}>
+          <div
+            className="fuaran-mount-placeholder"
+            data-fuaran-mount-scope={spec.scopeId}
+            {...(placeholderStyle !== undefined ? { style: placeholderStyle } : {})}
+          >
             {`[fuaran:mount '${spec.scopeId}' — guest loader not attached]`}
           </div>
         );
@@ -198,6 +212,19 @@ export const renderKind = <TMsg,>(
         (action) => ctx.runtime.bubbleGuestAction?.(spec.scopeId, action),
         ctx.runtime.guestSeam,
       );
+
+      const reanchorDecls = privilege.inheritTheme
+        ? privilege.guestTheme !== undefined
+          ? mountBoundaryReanchorDeclarations({ guestTheme: privilege.guestTheme })
+          : []
+        : mountBoundaryReanchorDeclarations({
+            guestTheme: privilege.guestTheme,
+            rootTheme: ctx.rootTheme,
+            activeThemeScope: ctx.activeThemeScope,
+          });
+      const boundaryStyle: CSSProperties | undefined =
+        reanchorDecls.length > 0 ? (Object.fromEntries(reanchorDecls) as CSSProperties) : undefined;
+      const effectiveGuestRootTheme = privilege.guestTheme ?? ctx.rootTheme;
 
       const guestCtx: RenderContext<unknown> = {
         sources: ctx.sources,
@@ -217,10 +244,22 @@ export const renderKind = <TMsg,>(
         ...(ctx.gridDrag !== undefined ? { gridDrag: ctx.gridDrag } : {}),
         ...(ctx.nodeDepth !== undefined ? { nodeDepth: ctx.nodeDepth } : {}),
         ...(ctx.renderBudget !== undefined ? { renderBudget: ctx.renderBudget } : {}),
+        ...(privilege.inheritTheme && ctx.activeThemeScope !== undefined
+          ? { activeThemeScope: ctx.activeThemeScope }
+          : {}),
+        ...(effectiveGuestRootTheme !== undefined ? { rootTheme: effectiveGuestRootTheme } : {}),
+        ...(ctx.overlayPortalContainer !== undefined
+          ? { overlayPortalContainer: ctx.overlayPortalContainer }
+          : {}),
       };
 
       return (
-        <div className="fuaran-mount-boundary" data-fuaran-mount-scope={spec.scopeId}>
+        <div
+          className="fuaran-mount-boundary"
+          data-fuaran-mount-scope={spec.scopeId}
+          {...(privilege.inheritTheme ? { 'data-fuaran-theme-inherit': 'true' } : {})}
+          {...(boundaryStyle !== undefined ? { style: boundaryStyle } : {})}
+        >
           {renderNode(guestCtx, guestTree)}
         </div>
       );

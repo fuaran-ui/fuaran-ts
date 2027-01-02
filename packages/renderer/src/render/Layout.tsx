@@ -8,6 +8,7 @@
 
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactElement, ReactNode } from 'react';
 import { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 
 import type { LayoutKind, Node, SplitPanelSpec, TabHeader } from '@fuaran-ui/schema';
 
@@ -17,6 +18,7 @@ import type { RenderContext } from '../context.js';
 import { runAction, writeBackTo } from '../context.js';
 import { renderChildren, renderNode } from './core.js';
 import { sanitizeCssValueForSlot, sanitizeThemeScope } from '../sanitize.js';
+import { mergeThemeScope, themeScopeDeclarations, themeToStyle } from '../theme.js';
 import { iconHook } from './iconHook.js';
 
 // ─── Popover (Phase 1119) ────────────────────────────────────────────────────
@@ -50,12 +52,14 @@ const PopoverSurface = ({
   anchor,
   dismissable,
   onDismiss,
+  style,
   children,
 }: {
   readonly hidden: boolean;
   readonly anchor?: string;
   readonly dismissable: boolean;
   readonly onDismiss: () => void;
+  readonly style?: CSSProperties;
   readonly children: ReactNode;
 }): ReactElement => {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -140,6 +144,7 @@ const PopoverSurface = ({
       ref={ref}
       {...(hidden ? { hidden: true } : {})}
       {...(anchor !== undefined ? { 'data-fuaran-popover-anchor': anchor } : {})}
+      {...(style !== undefined ? { style } : {})}
     >
       {children}
     </div>
@@ -470,6 +475,12 @@ export const renderLayout = <TMsg,>(
             }
           : {};
 
+      const childThemeScope = mergeThemeScope(ctx.activeThemeScope, themePairs);
+      const childCtx: RenderContext<TMsg> =
+        childThemeScope !== undefined && childThemeScope !== ctx.activeThemeScope
+          ? { ...ctx, activeThemeScope: childThemeScope }
+          : ctx;
+
       if (spec.heading !== undefined) {
         return (
           <Tag
@@ -484,7 +495,7 @@ export const renderLayout = <TMsg,>(
               style={layoutStyle}
               {...Object.fromEntries(refusalAttrs)}
             >
-              {renderChildren(ctx, spec.children)}
+              {renderChildren(childCtx, spec.children)}
             </div>
           </Tag>
         );
@@ -502,7 +513,7 @@ export const renderLayout = <TMsg,>(
           {...keyBindingProps}
           {...Object.fromEntries([...refusalAttrs, ...themeRefusalAttrs])}
         >
-          {renderChildren(ctx, spec.children)}
+          {renderChildren(childCtx, spec.children)}
         </Tag>
       );
     }
@@ -625,6 +636,17 @@ export const renderLayout = <TMsg,>(
           <div className={bodyClass}>{renderChildren(ctx, layout.spec.children)}</div>
         </>
       );
+      const portalContainer =
+        typeof document !== 'undefined' ? (ctx.overlayPortalContainer ?? null) : null;
+      const scopedDecls = themeScopeDeclarations(ctx.activeThemeScope);
+      let overlayStyle: CSSProperties | undefined;
+      if (portalContainer !== null && ctx.rootTheme !== undefined) {
+        const merged: Record<string, string> = themeToStyle(ctx.rootTheme);
+        for (const [k, v] of scopedDecls) merged[k] = v;
+        overlayStyle = merged as CSSProperties;
+      } else if (scopedDecls.length > 0) {
+        overlayStyle = Object.fromEntries(scopedDecls) as CSSProperties;
+      }
       if (layout.spec.modality === 'Popover') {
         // No scrim wrapper, no backdrop click and NO `aria-modal` — that
         // attribute asserts the rest of the page is inert, which here is false,
@@ -634,12 +656,13 @@ export const renderLayout = <TMsg,>(
         // ARIA's non-modal dialog is. Placement and light dismiss are attached
         // to the mounted element by `PopoverSurface`, so the rendered markup is
         // byte-identical to the server's and hydration finds the DOM it expects.
-        return (
+        const popoverEl = (
           <PopoverSurface
             hidden={!isOpen}
             {...(layout.spec.anchor !== undefined ? { anchor: layout.spec.anchor } : {})}
             dismissable={layout.spec.dismissable}
             onDismiss={dismiss}
+            {...(overlayStyle !== undefined ? { style: overlayStyle } : {})}
           >
             <div className="fuaran-popover-surface" role="dialog">
               {surfaceChildren(
@@ -650,6 +673,7 @@ export const renderLayout = <TMsg,>(
             </div>
           </PopoverSurface>
         );
+        return portalContainer !== null ? createPortal(popoverEl, portalContainer) : popoverEl;
       }
       // Phase 2877 — `.fuaran-modal-dialog` is the single semantic dialog
       // element carrying role, `aria-modal`, accessible name, and forwarded
@@ -674,10 +698,11 @@ export const renderLayout = <TMsg,>(
         ...(headingId !== undefined ? { 'aria-labelledby': headingId } : {}),
         ...remainingSemanticAttrs,
       };
-      return (
+      const modalEl = (
         <div
           className="fuaran-modal-overlay"
           {...(!isOpen ? { hidden: true } : {})}
+          {...(overlayStyle !== undefined ? { style: overlayStyle } : {})}
           onClick={(e) => {
             // Phase 2572 — light dismiss on the BACKDROP only: a click inside the
             // dialog bubbles here too, and must not close it.
@@ -694,6 +719,7 @@ export const renderLayout = <TMsg,>(
           </div>
         </div>
       );
+      return portalContainer !== null ? createPortal(modalEl, portalContainer) : modalEl;
     }
 
     case 'ScrollArea': {
